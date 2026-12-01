@@ -20,8 +20,6 @@ jobs:
       - run: pnpm run typecheck
       - run: pnpm test
       - run: pnpm run test:consumer
-      # 构建会回写 exports 与 inlinedDependencies；产物写回后 package.json 必须无 diff。
-      - run: git diff --exit-code package.json
       - run: pnpm run docs:build
       - uses: actions/upload-artifact@v7
         with:

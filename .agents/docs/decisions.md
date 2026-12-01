@@ -88,7 +88,7 @@
 
 **理由**：当前规模不需要 monorepo，playground 与库共享 fixtures、类型和测试工具；tsdown 能直接产出多入口 ESM/CJS 与声明文件，样式文件由构建复制；CJS 使用方不应在同步路径直接 `require()` ESM-only 包。
 
-**约束**：playground 只通过 package 公共入口消费库，导入边界由静态测试与 consumer 隔离脚本检查；新增打包依赖必须同步 `inlinedDependencies` 与 `THIRD_PARTY_LICENSES`；库产物是唯一交付物。
+**约束**：playground 只通过 package 公共入口消费库，导入边界由静态测试与 consumer 隔离脚本检查；新增打包依赖由构建写入 `inlinedDependencies`，并需同步 `THIRD_PARTY_LICENSES`；库产物是唯一交付物。
 
 ## 11. 模板展开作为可选前置阶段
 

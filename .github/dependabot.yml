@@ -19,7 +19,7 @@ updates:
         patterns:
           - "codemirror"
           - "@codemirror/*"
-      # 会被打包进产物的依赖单独成组：升级后必须重新构建并提交 package.json 的 inlinedDependencies
+      # 会被打包进产物的依赖单独成组，评审时能集中确认内联闭包的升级
       inlined:
         patterns:
           - "entities"

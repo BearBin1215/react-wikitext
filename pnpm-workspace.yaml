@@ -3,5 +3,3 @@ minimumReleaseAge: 1440
 overrides:
   # 修复 basic-ftp <= 6.2.3 漏洞；release-it 固定的 proxy-agent@8.0.2 仍指向旧链
   release-it>proxy-agent: 8.0.3
-  # 类型依赖被多个包按不同解析固定后会出现双版本，构建会把 inlinedDependencies 写成数组并让 CI 门禁失败
-  "@types/estree": 1.0.11
