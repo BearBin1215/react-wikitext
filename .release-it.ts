@@ -11,7 +11,10 @@ export default {
     releaseName: "v${version}",
     tokenRef: "GH_TOKEN",
   },
-  npm: false,
+  npm: {
+    // 只跳过 npm publish；npm 插件同时负责写入 package.json 版本号，整体禁用会丢失 bump
+    publish: false,
+  },
   plugins: {
     "@release-it/conventional-changelog": {
       preset: {
