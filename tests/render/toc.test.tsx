@@ -68,6 +68,9 @@ describe("table of contents", () => {
   it("lets __NOTOC__ suppress automatic and explicit TOCs", () => {
     expect(renderView(`${FOUR_HEADINGS}\n\n__NOTOC__`)).not.toContain("wikitext-toc");
     expect(renderView(`__TOC__\n\n${FOUR_HEADINGS}\n\n__NOTOC__`)).not.toContain("wikitext-toc");
+    expect(renderView(`a __TOC__ b\n\n__NOTOC__\n\n${FOUR_HEADINGS}`)).not.toContain(
+      "wikitext-toc",
+    );
   });
 
   it("ignores magic words inside unexpanded templates", () => {

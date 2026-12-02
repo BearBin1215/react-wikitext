@@ -29,6 +29,7 @@ export {
   type WikitextHeadingIdStrategy,
   type WikitextHeadingInfo,
   type WikitextHtmlElement,
+  type WikitextLineBreak,
   type WikitextLink,
   type WikitextLinkKind,
   type WikitextList,

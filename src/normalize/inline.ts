@@ -31,7 +31,8 @@ import { decodeText } from "./text";
 type InlineGeneratedReason = "list-join";
 
 /**
- * 行内片段：要么来自源码语法节点（可附带从源码截取的文本），要么是归一化生成的文本。
+ * 行内片段：来自源码语法节点（可附带从源码截取的文本）、归一化生成的文本，
+ * 或现成的语义节点（例如块级规则产生的 `lineBreak`）。
  * 附带文本时必须给出 `start`，否则区间的起止会对不上；生成片段不允许伪造位置。
  */
 export type InlinePiece =
@@ -44,7 +45,8 @@ export type InlinePiece =
       readonly start: number;
     }
   | { readonly kind: "syntax"; readonly syntax: WikitextSyntaxNode }
-  | { readonly kind: "generated"; readonly text: string; readonly reason: InlineGeneratedReason };
+  | { readonly kind: "generated"; readonly text: string; readonly reason: InlineGeneratedReason }
+  | { readonly kind: "node"; readonly node: WikitextNode };
 
 interface InlineOptions {
   /** 去掉首个文本片段的前缀，例如 `caption=`。 */
@@ -63,6 +65,13 @@ type InlineBuilder = (
 /** 读取片段文本；只有整段语法节点没有文本时返回 undefined。 */
 function pieceText(piece: InlinePiece): string | undefined {
   return "text" in piece ? piece.text : undefined;
+}
+
+/** 是否为附带源码文本的语法片段；区别于整节点语法片段与生成文本。 */
+export function isTextSyntaxPiece(
+  piece: InlinePiece,
+): piece is Extract<InlinePiece, { readonly kind: "syntax"; readonly text: string }> {
+  return piece.kind === "syntax" && "text" in piece;
 }
 
 export function piecesFromNodes(
@@ -711,11 +720,16 @@ export function normalizeInlinePieces(
       appendGeneratedText(state, piece.text);
       continue;
     }
+    if (piece.kind === "node") {
+      flushPending(state);
+      currentChildren(state).push(piece.node);
+      continue;
+    }
     const syntax = piece.syntax;
     if (state.banned.length > 0 && syntax.type !== "html") {
       continue;
     }
-    if ("text" in piece) {
+    if (isTextSyntaxPiece(piece)) {
       appendSourceText(context, state, piece.text, syntax, piece.start);
       continue;
     }
@@ -785,7 +799,7 @@ export function trimInlinePieces(
     if (text !== undefined) {
       const trimmed = text.trimStart();
       const removed = text.length - trimmed.length;
-      if (removed > 0 && first.kind === "syntax" && "text" in first) {
+      if (removed > 0 && isTextSyntaxPiece(first)) {
         result[0] = { ...first, text: trimmed, start: first.start + removed };
       }
     }
@@ -795,7 +809,7 @@ export function trimInlinePieces(
     const text = pieceText(last);
     if (text !== undefined) {
       const trimmed = text.trimEnd();
-      if (trimmed.length !== text.length && last.kind === "syntax" && "text" in last) {
+      if (trimmed.length !== text.length && isTextSyntaxPiece(last)) {
         result[result.length - 1] = { ...last, text: trimmed };
       }
     }
@@ -824,7 +838,7 @@ function applyTrimStart(pieces: readonly InlinePiece[], trimStart: number): Inli
       remaining -= length;
       continue;
     }
-    if (piece.kind === "syntax" && "text" in piece) {
+    if (isTextSyntaxPiece(piece)) {
       result.push({ ...piece, text: text.slice(remaining), start: piece.start + remaining });
     } else if (piece.kind === "generated") {
       result.push({ ...piece, text: text.slice(remaining) });

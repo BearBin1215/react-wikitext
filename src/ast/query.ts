@@ -85,6 +85,7 @@ export function toPlainText(node: WikitextNode): string {
     case "comment":
     case "unknown":
     case "thematicBreak":
+    case "lineBreak":
       return "";
     case "category":
     case "behaviorSwitch":

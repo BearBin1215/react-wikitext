@@ -70,6 +70,7 @@ After the augmentation, register a matching converter during preparation; otherw
 | `text`                                                        | `value` (decoded semantic text)                                                                        |
 | `heading`                                                     | `level` 1–6, `children`                                                                                |
 | `thematicBreak`                                               | —                                                                                                      |
+| `lineBreak`                                                   | — (generated from blank-line runs; no origin)                                                          |
 | `link`                                                        | `kind: "internal" \| "external" \| "bareExternal"`, `target`, optional `page` / `fragment`, `children` |
 | `file`                                                        | `name`, `parameters`, `captionKind`, `attributes`, optional `block`, `children`                        |
 | `list`                                                        | `ordered`, `children`                                                                                  |

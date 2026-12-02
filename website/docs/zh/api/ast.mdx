@@ -70,6 +70,7 @@ declare module "react-wikitext/ast" {
 | `text`                                                        | `value`（已解码语义文本）                                                                          |
 | `heading`                                                     | `level` 1–6、`children`                                                                            |
 | `thematicBreak`                                               | —                                                                                                  |
+| `lineBreak`                                                   | —（由空行规则生成，无来源）                                                                        |
 | `link`                                                        | `kind: "internal" \| "external" \| "bareExternal"`、`target`、可选 `page` / `fragment`、`children` |
 | `file`                                                        | `name`、`parameters`、`captionKind`、`attributes`、可选 `block`、`children`                        |
 | `list`                                                        | `ordered`、`children`                                                                              |

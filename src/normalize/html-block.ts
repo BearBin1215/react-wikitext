@@ -15,7 +15,7 @@ import {
   type InlinePiece,
 } from "./inline";
 import { syntaxAttributes } from "./fields";
-import { decodeRawText } from "./text";
+import { decodeRawText, findBlankLine } from "./text";
 
 const STOP_TAGS = new Set(["heading", "hr", "table", "list", "redirect"]);
 
@@ -109,11 +109,11 @@ export function normalizeHtmlBlock(
   let contentLimit = close ? close.range[0] : endOfInner;
   let effectiveInner = inner;
   if (!close && kind !== "banned" && !RAW_TEXT_BLOCK_TAGS.has(tag)) {
-    const blank = /\n[ \t]*\n/u.exec(source.slice(open.range[1], endOfInner));
+    const blank = findBlankLine(source.slice(open.range[1], endOfInner));
     if (blank) {
       const blankStart = open.range[1] + blank.index;
       contentLimit = blankStart;
-      endOffset = blankStart + blank[0].length;
+      endOffset = blankStart + blank.length;
       effectiveInner = inner.filter((node) => node.range[0] < blankStart);
     }
   }

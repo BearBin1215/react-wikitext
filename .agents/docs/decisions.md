@@ -252,3 +252,17 @@
 **被否方案**：让 executor 返回解析快照（`WikitextView` 无法直接使用，公共约定变得模糊）；继续使用模块级 sink（并发采样串扰，且需要文档提醒宿主不要开启）；playground 改为每次选项变化重编译（失去准备缓存演示，且更慢）。
 
 **约束**：`profile` 只接收普通函数，不能跨 Worker 传递；阶段名由 `WikitextStageName` 统一，编译器与准备阶段共用一张表。playground 与库的接口只允许公共入口，不能从 `src/` 直接导入。
+
+## 24. 空行与段落换行（2026-12）
+
+**决策**：
+
+- 段落装配改为逐行状态机，对齐 MediaWiki `BlockLevelPass` 的 `lastParagraph` / `pendingPTag`：空行按数量生成附着或独立的 `lineBreak`，块级结构会清空待定的段落标签；注释独占行按预处理器规则连同换行吞并；文档根在末尾补一个虚拟空行。
+- 新增生成节点 `lineBreak`，不带 `origin`；HAST 输出 `<br>`。不复用 `htmlElement` 的 `br`，避免伪装成源码 HTML 并与源 `<br>` 混淆。
+- `AST_SCHEMA_VERSION` 保持不变：新增节点类型属于附加变更，旧快照恢复不受影响。
+
+**理由**：空行数量与奇偶直接决定 `<br>` 的位置，必须在语义层保留；放进共享的 `normalizeBlocks` 后，根、`blockquote`、表格单元格与 HTML 块容器的行为一致。注释吞并与 EOF 尾行影响分段计数，简单近似会在边界上产生多余或缺失的 `<br>`。
+
+**被否方案**：在 HAST 或 React 层按源码空白补 `<br>`（语义树没有空行信息）；复用 `htmlElement`（与源 `<br>` 混淆且需要伪造来源）；按空行串长度直接插入独立段落（不匹配 MediaWiki 的附着/独立交替）。
+
+**约束**：与 MediaWiki 仍有若干容器级差异，登记在[路线图](./roadmap.md#21-空行与段落规则的已知偏差)；没有对照证据时不要继续微调这些边界。

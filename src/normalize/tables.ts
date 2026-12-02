@@ -2,7 +2,7 @@ import type { WikitextNode, WikitextSyntaxNode } from "../ast/model";
 import type { NormalizeContext } from "./context";
 import { nodeLocation } from "./context";
 import { trimInlinePieces, piecesFromNodes, normalizeInlinePieces } from "./inline";
-import { splitParagraphText } from "./text";
+import { hasBlankLine } from "./text";
 import { needsBlockNormalization } from "./block-policy";
 import { childOfType, syntaxAttributes } from "./fields";
 
@@ -18,8 +18,7 @@ function cellNeedsBlocks(context: NormalizeContext, inner: WikitextSyntaxNode): 
   }
   return inner.children.some(
     (node) =>
-      node.type === "text" &&
-      splitParagraphText(context.source.slice(node.range[0], node.range[1])).length > 1,
+      node.type === "text" && hasBlankLine(context.source.slice(node.range[0], node.range[1])),
   );
 }
 

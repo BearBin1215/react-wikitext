@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildSyntaxTree } from "@/parse/buildSyntax";
 import type { TokenLike } from "@/parse/loadParser";
 import { parseWikitext, WikitextParseError } from "@/parse";
-import { flattenNodes } from "@/ast";
+import { flattenNodes, toPlainText } from "@/ast";
 import { parse } from "../helpers/parse";
 
 describe("semantic AST construction", () => {
@@ -18,6 +18,20 @@ describe("semantic AST construction", () => {
     expect(template.name).toBe("Template:Tpl");
     expect(template.displayName).toBe("Tpl");
     expect(template.children[0]?.type).toBe("templateParameter");
+  });
+
+  it("emits generated lineBreak nodes for extra blank lines", () => {
+    const doc = parse("a\n\n\nb");
+    expect(doc.ast.children.map((node) => node.type)).toEqual(["paragraph", "paragraph"]);
+    const second = doc.ast.children[1];
+    if (second?.type !== "paragraph") {
+      throw new Error("expected a paragraph");
+    }
+    expect(second.children.map((node) => node.type)).toEqual(["lineBreak", "text"]);
+    const lineBreak = second.children[0]!;
+    expect(lineBreak.origin).toBeUndefined();
+    expect(lineBreak.id).not.toBe("");
+    expect(toPlainText(lineBreak)).toBe("");
   });
 
   it("uses path ids and produces unique ids", () => {

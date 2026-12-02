@@ -234,6 +234,9 @@ export type WikitextEmphasis = WikitextParentBase<"emphasis">;
 /** 水平线。 */
 export type WikitextThematicBreak = WikitextNodeBase<"thematicBreak">;
 
+/** 由空行规则生成的换行；与源码中的 `<br>` 无关。 */
+export type WikitextLineBreak = WikitextNodeBase<"lineBreak">;
+
 /** 链接类型：内部链接、带方括号的外部链接、裸外部链接。 */
 export type WikitextLinkKind = "internal" | "external" | "bareExternal";
 
@@ -436,6 +439,7 @@ export interface WikitextNodeMap {
   strong: WikitextStrong;
   emphasis: WikitextEmphasis;
   thematicBreak: WikitextThematicBreak;
+  lineBreak: WikitextLineBreak;
   link: WikitextLink;
   file: WikitextFile;
   list: WikitextList;

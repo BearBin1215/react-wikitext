@@ -11,17 +11,17 @@ With `/expand`, resolvers, `handlers`, or component overrides, output changes. R
 
 ## Text and blocks
 
-| Construct                         | Status | Default output                         | Notes                                                   |
-| --------------------------------- | ------ | -------------------------------------- | ------------------------------------------------------- |
-| Paragraphs                        | Render | `<p class="wikitext-paragraph">`       | Two or more blank lines split; single newlines collapse |
-| `'''bold'''`, `''italic''`        | Render | `<b>`, `<i>`                           | Both produce `<i><b>…</b></i>`                          |
-| `== Heading ==`, source `h1`–`h6` | Render | `<h1>`–`<h6 class="wikitext-heading">` | Participates in anchors and the TOC                     |
-| `----`                            | Render | `<hr class="wikitext-hr">`             |                                                         |
-| Leading spaces                    | Render | Plain text                             | No preformatted semantics                               |
-| `<!-- comment -->`                | Ignore | No output                              |                                                         |
-| `[[Category:…]]`                  | Render | Category footer                        | Not in the body; sort keys are hidden                   |
-| `__TOC__`, `__NOTOC__`            | Render | TOC control                            | Only affects the TOC                                    |
-| `#REDIRECT` on the first line     | Render | Redirect banner                        | Skips the body; does not load the target                |
+| Construct                         | Status | Default output                         | Notes                                                                                         |
+| --------------------------------- | ------ | -------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Paragraphs                        | Render | `<p class="wikitext-paragraph">`       | Blank lines follow MediaWiki rules; extra blank lines render `<br>`; single newlines collapse |
+| `'''bold'''`, `''italic''`        | Render | `<b>`, `<i>`                           | Both produce `<i><b>…</b></i>`                                                                |
+| `== Heading ==`, source `h1`–`h6` | Render | `<h1>`–`<h6 class="wikitext-heading">` | Participates in anchors and the TOC                                                           |
+| `----`                            | Render | `<hr class="wikitext-hr">`             |                                                                                               |
+| Leading spaces                    | Render | Plain text                             | No preformatted semantics                                                                     |
+| `<!-- comment -->`                | Ignore | No output                              |                                                                                               |
+| `[[Category:…]]`                  | Render | Category footer                        | Not in the body; sort keys are hidden                                                         |
+| `__TOC__`, `__NOTOC__`            | Render | TOC control                            | Only affects the TOC                                                                          |
+| `#REDIRECT` on the first line     | Render | Redirect banner                        | Skips the body; does not load the target                                                      |
 
 ## Lists and tables
 

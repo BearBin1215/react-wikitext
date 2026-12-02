@@ -202,8 +202,9 @@ function paragraphElement(
   context: BuildContext,
   node: Extract<WikitextNode, { type: "paragraph" }>,
 ): ElementContent | ElementContent[] | null {
-  // 段内的 `__TOC__` 提到段落外，避免把块级目录放进 <p>。
-  const markerIndex = node.children.findIndex(isTocSwitch);
+  // 段内的 `__TOC__` 移到段落外，避免把块级目录放进 `<p>`；`__NOTOC__` 或选项关闭时不放目录。
+  const markerIndex =
+    context[TOC_STATE].mode === "marker" ? node.children.findIndex(isTocSwitch) : -1;
   const content =
     markerIndex >= 0
       ? node.children.filter((_child, index) => index !== markerIndex)
@@ -1022,6 +1023,8 @@ function convert(
       return element("i", {}, convertChildren(context, node.children), node);
     case "thematicBreak":
       return element("hr", { className: ["wikitext-hr"], dataNodeId: node.id }, [], node);
+    case "lineBreak":
+      return element("br", {}, [], node);
     case "link":
       return linkElement(context, node);
     case "file":

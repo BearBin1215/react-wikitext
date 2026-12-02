@@ -30,11 +30,14 @@
 ### 3.1 段落与文本
 
 - 一个 text token 可能包含多个段落（例如 `a\n\nb` 是单个 token），不能假设 token 与 `<p>` 1:1。
-- 按 `\n[ \t]*\n(?:[ \t]*\n)*` 切分；单个换行折叠为空格；两个及以上空行切段。
-- 连续的行内 token 与 text 行聚合为 `paragraph`；遇空行、标题、列表、表格、水平线、重定向、块级 HTML 或独占一行的块级结构时结束。
+- 按物理行扫描 text token：行内单个换行折叠为空格；只含空格或制表符的行是空行。
+- 空行按 MediaWiki `BlockLevelPass` 规则计数：1 个空行普通分段；2 个空行把生成的 `lineBreak` 附着在下一段开头；3 个空行生成独立的 `lineBreak` 段落；之后每多 2 个空行增加一个 `lineBreak`，附着与独立交替（4 个为独立 + 附着，依此类推）。
+- 行首空行与行末空行同样计数。文档根在末尾换行后补一个虚拟空行：末尾 1 个换行不分段，2–3 个换行生成 1 个 `<br>` 段落，4–5 个生成 2 个，依此类推；子容器不补计该虚拟空行。
+- 注释独占行（允许前后空格或制表符，可连续多个注释）在行首位于前一换行之后、行尾有换行时整行连同换行被吞并，不参与分段；文档第一行不吞并。注释节点仍保留在语义树中。
+- 类别行按内容行参与分段；行为开关行按空行处理；两者本身都不进入正文。标题吸收的尾部换行（`heading-trail`）不产生 `lineBreak`。
+- 连续的行内 token 与 text 行聚合为 `paragraph`；标题、列表、表格、水平线、重定向、块级 HTML、独占一行的块级结构会结束当前段落并清空待定的段落标签，其后的空行重新计数。
 - 空白文本不产生段落；只有空白缓冲时直接丢弃。
-- 注释、分类、行为开关不切断段落；它们保留为语义节点，但本身不进入正文。
-- 段落是语义节点，带 `origin` 合并区间；不写回源码语法树。
+- 段落是语义节点，带 `origin` 合并区间；不写回源码语法树。空行生成的 `lineBreak` 不带 `origin`。
 
 ### 3.2 标题、水平线与重定向
 
@@ -79,6 +82,7 @@
 - 未知 HTML 分类转换为 `unknown`，`parserType: "html"`，显示源码卡片。
 - `meta`、`link` 不产生元素。
 - 块级 HTML 的子内容：`p`、`h1`–`h6`、`li`、`dt`、`dd`、`td`、`th`、`caption` 以及 `ul`、`ol`、`dl`、`table`、`tr`、`div`、`center`、`blockquote` 等容器，在内容含标题、列表、表格、块级扩展或块级/禁止 HTML 时按块级归一化，否则按行内归一化；`blockquote` 例外，始终按块级归一化，使纯文本内容包在 `<p>` 中（与 MediaWiki 一致）。
+- 按块级归一化的容器内容（`blockquote`、含块级结构的 `div` 等）与根文档共用同一分行与分段规则，但不补计文档末尾的虚拟空行；已知偏差见[路线图](./roadmap.md#21-空行与段落规则的已知偏差)。
 
 ### 3.6 块级扩展与独占一行结构
 
@@ -115,6 +119,7 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 | `heading` | `<h1>`–`<h6 class="wikitext-heading">`，内部为 `<span class="mw-headline">` | 标题锚点在最终整理阶段写入 `span.mw-headline` 的 `id` |
 | `strong` / `emphasis` | `<b>` / `<i>` | 粗斜状态机的输出；粗斜同时开启为 `<i><b>` |
 | `thematicBreak` | `<hr class="wikitext-hr" data-node-id="…">` | |
+| `lineBreak` | `<br>` | 由空行规则生成的换行；节点不带来源 |
 | `link` | `<a>` 或 `<span class="wikitext-link">` | 取决于 resolver 与 URL 校验；外链同时带 `wikitext-ext-link external text/free/autonumber` |
 | `file` | `<figure>` / `<span class="wikitext-file">` | 由格式/对齐决定包装；带 `typeof`、`mw-default-size`、`mw-halign-*`、`mw-file-description`，授权图片附加 `mw-file-element` |
 | `list` / `listItem` | `<ul>`/`<ol>` + `<li>` | 列表带 `wikitext-list--ul`/`wikitext-list--ol`，条目带 `wikitext-list__item` |

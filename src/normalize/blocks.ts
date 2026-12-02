@@ -7,13 +7,14 @@ import { normalizeTable } from "./tables";
 import {
   hasMeaningfulPieces,
   enclosingOrigin,
+  isTextSyntaxPiece,
   normalizeInlinePieces,
   normalizeInlineSyntax,
   piecesFromNodes,
   trimInlinePieces,
   type InlinePiece,
 } from "./inline";
-import { decodeText, splitParagraphText } from "./text";
+import { decodeText, splitTextLines } from "./text";
 import {
   BLOCK_EXT_TAGS,
   INLINE_EXT_TAGS,
@@ -225,6 +226,30 @@ function hasVisibleContent(nodes: readonly WikitextNode[]): boolean {
   );
 }
 
+/** 只含空格或制表符的行视为空行，与 MediaWiki 段落规则一致。 */
+const BLANK_TEXT = /^[ \t]*$/u;
+
+/**
+ * 待定的段落标签，对应 MediaWiki `BlockLevelPass` 的 `pendingPTag`：
+ * `open` 表示待开段落（`<p>`），`break` 表示待分段（`</p><p>`）。
+ */
+type PendingParagraph = "none" | "open" | "break";
+
+/** 当前物理行的状态；跨 text token 延续，直到换行事件结束该行。 */
+interface LineState {
+  /** 本行出现可见内容（文本、链接、模板、类别、块级结构等）。 */
+  visible: boolean;
+  comment: boolean;
+  /** 本行出现行为开关（双下划线魔术字）；只含开关的行视为空行，且不吞并行尾换行。 */
+  hasSwitch: boolean;
+  /** 本行是否紧接换行开始；注释独占行只在这种情况下连同换行吞并。 */
+  beganAfterNewline: boolean;
+}
+
+function lineState(visible: boolean, beganAfterNewline: boolean): LineState {
+  return { visible, comment: false, hasSwitch: false, beganAfterNewline };
+}
+
 export function normalizeBlocks(
   context: NormalizeContext,
   nodes: readonly WikitextSyntaxNode[],
@@ -238,8 +263,13 @@ export function normalizeBlocks(
     );
   }
   const source = context.source;
+  const documentRoot = depth === 0;
   const output: WikitextNode[] = [];
   let buffer: InlinePiece[] = [];
+  let pending: PendingParagraph = "none";
+  let paragraphOpen = false;
+  // 文档首行的注释不吞并换行；子容器的首行由开标签、表格分隔符或列表标记占据，第一个换行只结束该行。
+  let line: LineState = lineState(!documentRoot, false);
 
   const flush = (): void => {
     buffer = trimInlinePieces(buffer);
@@ -257,20 +287,78 @@ export function normalizeBlocks(
     buffer = [];
   };
 
+  const contentLine = (): void => {
+    if (pending === "break") {
+      flush();
+    }
+    pending = "none";
+    paragraphOpen = true;
+  };
+
+  const pushLineBreak = (): void => {
+    buffer.push({ kind: "node", node: { type: "lineBreak", id: "" } });
+  };
+
+  const blankLine = (): void => {
+    if (pending === "break") {
+      flush();
+      pushLineBreak();
+      paragraphOpen = true;
+      pending = "none";
+    } else if (pending === "open") {
+      pushLineBreak();
+      paragraphOpen = true;
+      pending = "none";
+    } else if (paragraphOpen) {
+      pending = "break";
+    } else {
+      pending = "open";
+    }
+  };
+
+  const endLine = (): void => {
+    if (line.visible) {
+      contentLine();
+    } else if (line.comment && !line.hasSwitch && line.beganAfterNewline) {
+      // 注释独占行按 MediaWiki 预处理器规则连同换行吞并；注释节点仍留在语义树中。
+    } else {
+      blankLine();
+    }
+    line = lineState(false, true);
+  };
+
+  const markVisible = (): void => {
+    if (line.visible) {
+      return;
+    }
+    line.visible = true;
+    contentLine();
+  };
+
+  const pushTextPiece = (node: WikitextSyntaxNode, text: string, start: number): void => {
+    const last = buffer[buffer.length - 1];
+    if (
+      last &&
+      isTextSyntaxPiece(last) &&
+      last.syntax === node &&
+      last.start + last.text.length === start
+    ) {
+      // 合并同一 text token 的相邻行，避免每个物理行都生成独立文本节点。
+      buffer[buffer.length - 1] = { ...last, text: last.text + text };
+      return;
+    }
+    buffer.push({ kind: "syntax", syntax: node, text, start });
+  };
+
   const addText = (node: WikitextSyntaxNode, start: number, end: number): void => {
     const text = source.slice(start, end);
-    const parts = splitParagraphText(text);
-    let cursor = 0;
-    for (const [index, part] of parts.entries()) {
-      const at = text.indexOf(part, cursor);
-      const partStart = at < 0 ? start + cursor : start + at;
-      cursor = at < 0 ? cursor : at + part.length;
-      if (index > 0) {
-        flush();
+    for (const segment of splitTextLines(text, start)) {
+      if (!line.visible && !BLANK_TEXT.test(segment.text)) {
+        markVisible();
       }
-      if (part !== "") {
-        // 保留行内空白（例如两个链接之间的单个空格）；段落边缘空白由 flush 裁剪。
-        buffer.push({ kind: "syntax", syntax: node, text: part, start: partStart });
+      pushTextPiece(node, segment.hasNewline ? `${segment.text}\n` : segment.text, segment.start);
+      if (segment.hasNewline) {
+        endLine();
       }
     }
   };
@@ -300,15 +388,32 @@ export function normalizeBlocks(
       continue;
     }
     if (special) {
+      pending = "none";
       flush();
+      paragraphOpen = false;
       output.push(...special.nodes);
       if (special.consumedTo !== undefined) {
         consumedUntil = Math.max(consumedUntil, special.consumedTo);
       }
+      // 列表等结构会连同行尾换行一起结束，下一段文本从新行开始；其余块级行的换行仍留在后续文本里。
+      const blockEnd = special.consumedTo ?? node.range[1];
+      line = lineState(source[blockEnd - 1] !== "\n", true);
       continue;
     }
 
+    if (node.type === "comment") {
+      line.comment = true;
+    } else if (node.type === "double-underscore") {
+      line.hasSwitch = true;
+    } else {
+      markVisible();
+    }
     buffer.push(...piecesFromNodes([node]));
+  }
+
+  if (documentRoot && limit >= source.length && !line.visible) {
+    // MediaWiki 的 explode 会在末尾换行后补一个空行；只在文档根补计，子容器末尾的空行按普通空行处理。
+    blankLine();
   }
   flush();
   return output;
