@@ -7,7 +7,7 @@ description: Status and default output for common wikitext constructs.
 
 This page lists what the default pipeline does with common constructs. **Render** means structured DOM output; **placeholder** means the position is kept but nothing is evaluated; **degrade** means a source card (a placeholder showing the original source text) plus a diagnostic; **blocked** means dangerous content is dropped with a readable hint; **ignore** means it never reaches the body.
 
-With `/expand`, resolvers, `handlers`, or component overrides, output changes. Refer to the dedicated pages for details.
+With `/expand`, resolvers, `handlers`, or component overrides, output changes. Refer to the dedicated pages for details. For the main differences from MediaWiki 1.43, see [Rendering behavior](./rendering.mdx#differences-from-mediawiki).
 
 ## Text and blocks
 
@@ -25,15 +25,15 @@ With `/expand`, resolvers, `handlers`, or component overrides, output changes. R
 
 ## Lists and tables
 
-| Construct                               | Status  | Default output                        | Notes                                                                                              |
-| --------------------------------------- | ------- | ------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `*`, `#`                                | Render  | Nested `<ul>` / `<ol>`                | Continuation lines join the current item; a leading-space line ends the list (table rows excepted) |
-| `;`, `:`                                | Render  | `<dl>` / `<dt>` / `<dd>`              | Supports `; term : definition` and compact forms                                                   |
-| `{\| … \|}`                             | Render  | `<table><caption>…</caption><tbody>…` | Cells use `<th>` / `<td>`                                                                          |
-| Table, row, cell attributes             | Render  | Allowlisted attributes                | `style` keeps a safe subset; event attributes and `id` are dropped                                 |
-| `colspan`, `rowspan`                    | Render  | Logical grid plus filler cells        | Clamped to the table; fillers carry compat classes                                                 |
-| Unmatched nested wikitext table markers | Degrade | Source card                           | The whole table degrades; matched nested tables and nested HTML `<table>` work                     |
-| `data-*` on tables                      | Render  | Safe values kept                      | Reserved names such as `data-node-id` are rejected                                                 |
+| Construct                               | Status  | Default output                        | Notes                                                                          |
+| --------------------------------------- | ------- | ------------------------------------- | ------------------------------------------------------------------------------ |
+| `*`, `#`                                | Render  | Nested `<ul>` / `<ol>`                |                                                                                |
+| `;`, `:`                                | Render  | `<dl>` / `<dt>` / `<dd>`              | Supports `; term : definition` and compact forms                               |
+| `{\| … \|}`                             | Render  | `<table><caption>…</caption><tbody>…` | Cells use `<th>` / `<td>`                                                      |
+| Table, row, cell attributes             | Render  | Allowlisted attributes                | `style` keeps a safe subset; event attributes and `id` are dropped             |
+| `colspan`, `rowspan`                    | Render  | Logical grid plus filler cells        | Clamped to the table; fillers carry compat classes                             |
+| Unmatched nested wikitext table markers | Degrade | Source card                           | The whole table degrades; matched nested tables and nested HTML `<table>` work |
+| `data-*` on tables                      | Render  | Safe values kept                      | Reserved names such as `data-node-id` are rejected                             |
 
 ## Links and media
 
@@ -68,13 +68,15 @@ Magic words inside templates, functions, and arguments do not affect TOC or cate
 | Inline HTML (`b`, `i`, `u`, `span`, `code`, …)            | Render  | Corresponding elements                                       | Attributes are allowlisted                                                                                     |
 | Block-level HTML (`div`, `p`, `blockquote`, …)            | Render  | Corresponding elements                                       | May wrap headings; TOC position follows its block                                                              |
 | Void elements (`br`, `wbr`, `hr`)                         | Render  | Corresponding elements                                       |                                                                                                                |
+| Presentational attributes on `ol`/`li`/`font`             | Ignore  | Attributes dropped                                           | `start`, `reversed`, `type`, `value`, `color`, `size`, and `face` are not allowlisted                          |
 | `meta`, `link`                                            | Ignore  | No output                                                    |                                                                                                                |
 | `script`, `style`, `iframe`, form controls, `svg`         | Blocked | Escaped text, or a readable hint when blocked                | The default config does not parse these tags, so source stays text; if configured as HTML, the pair is dropped |
 | Unknown but not dangerous tags                            | Degrade | Source card                                                  | Not rendered as real elements                                                                                  |
 | `<nowiki>`                                                | Render  | Plain text                                                   | Links and templates are not parsed                                                                             |
-| `<pre>`                                                   | Render  | Whitespace preserved                                         |                                                                                                                |
+| `<noinclude>`, `<includeonly>`, `<onlyinclude>`           | Degrade | Unknown source card                                          | Page rendering does not apply preprocessor semantics; `/expand` handles them only in template-embedding mode   |
+| `<pre>`                                                   | Render  | Whitespace preserved                                         | Treated as plain text inside; nested `<nowiki>` and similar tags are not expanded                              |
 | `<ref>`                                                   | Render  | `<sup class="reference wikitext-ref">` plus grouped endnotes | Named references are reused; `group` groups; duplicates produce diagnostics                                    |
-| `<references>`                                            | Render  | Reference-section position marker                            | The matching group section is moved here; groups without markers stay at the end                               |
+| `<references>`                                            | Render  | Reference-section position marker                            | One section per group; only the first marker for a group takes effect; groups without markers stay at the end  |
 | `<syntaxhighlight>`                                       | Render  | `<pre><code class="language-*">` source                      | Emits a language class; no syntax highlighting                                                                 |
 | `<poem>`                                                  | Render  | `<div class="wikitext-poem">` with `<p>` stanzas             | Blank lines split stanzas; single line breaks use `<br>`                                                       |
 | `templatestyles`, `chem`, `score`, `timeline`, `mapframe` | Degrade | Block-level source card                                      | No stylesheet, formula, score, timeline, or map rendering                                                      |

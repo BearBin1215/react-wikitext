@@ -1,11 +1,15 @@
 # AI 协作文档
 
-用 React 渲染 wikitext 的组件库，附带内部验收台。默认处理链为 parser → 源码语法树（可选）→ 强类型 wiki 语义 AST → HAST → React；另有可选的异步 `/expand` 前置阶段，在解析语义树前用宿主提供的模板表或获取回调展开受支持的模板与纯 wikitext 函数。库产物发布到 npm；playground 是内部验证工具，不构建、不部署、不进入产物。
+用 React 渲染 wikitext 的组件库，附带内部验收台。
+
+默认处理链为 parser → 源码语法树（可选）→ 强类型 wiki 语义 AST → HAST → React；另有可选的异步 `/expand` 前置阶段，在解析语义树前用宿主提供的模板表或获取回调展开受支持的模板与纯 wikitext 函数。
+
+库产物发布到 npm。playground 是内部验证工具，不构建、不部署、不进入产物。
 
 ## 文档索引
 
 - 贡献入口与提交前检查：[`CONTRIBUTING.md`](CONTRIBUTING.md)
-- 面向用户的 Rspress 文档站：`website/`，线上地址 <https://react-wikitext.pages.dev>；公共接口以 [`website/docs/zh/api/index.mdx`](website/docs/zh/api/index.mdx) 为准，中英文页面同步
+- 面向用户的 Rspress 文档站：`website/`，线上地址 `https://react-wikitext.pages.dev`；公共接口以 [`website/docs/zh/api/index.mdx`](website/docs/zh/api/index.mdx) 为准，中英文页面同步
 - 内部文档入口、职责划分、阅读路径与各文档链接：[`.agents/docs/README.md`](.agents/docs/README.md)
 
 ## 行为准则
@@ -14,3 +18,8 @@
 - 除非有明确要求，否则不要把既有实现视为绝对正确；发现更优方案时让用户决定，实践中发现错误时应当修改并告知用户。
 - 发现修复成本较高、但发生概率极低的极端场景漏洞时，告知危害、产生条件和修复代价，不要擅自处理。
 - 不确定的实施细节、使用场景规划，实施成本过高的非核心需求不要自行判断，让用户决定。
+
+## 文档站规范（website/）
+
+- 文档站面向消费方，在不影响消费方的情况下不提及内部实现细节。
+- 随着行为变化修订文档时，不一定只修改语句，可能需要视情况直接删掉内容。例如原本与 MediaWiki 不一致的渲染行为需要在文档站特别提及，修正对齐之后可能就不需要提及、应直接删去原有叙述。

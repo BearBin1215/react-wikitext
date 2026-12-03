@@ -93,7 +93,8 @@ const resolveImage: WikitextImageResolver = (request) => ({
 - `request` 提供 `name`、`parameters`、解析出的 `width` / `height`、`alt` 与 `caption`。
 - `resolveImage` 对每个文件节点（以及 `<gallery>` 中的每一行）各调用一次；源码中有多个图片时，根据 `request.name` 返回各自的地址。
 - 宽高最终限制在 1–4096；解析回调返回的值优先。
-- 生成的 `<img>` 固定带 `loading="lazy"` 与 `decoding="async"`，`alt` 缺省使用文件名。
+- 生成的 `<img>` 固定带 `loading="lazy"` 与 `decoding="async"`。
+- `alt` 依次取 `resolveImage` 返回的 `alt`、`alt=` 参数、说明文字纯文本，最后回退到文件名。
 
 下面的示例并排展示默认占位与授权后的图片：
 
@@ -132,8 +133,9 @@ export default function Demo() {
 ### 文件说明与链接
 
 - 说明优先取显式 `caption=`，否则取未命名说明；说明中的链接、模板占位会递归渲染。
-- 文件参数 `link=` 经 `sanitizeHref` 后生成链接；`class=` 作为附加类名。
-- 行内文件使用 `<span>`，块级文件使用 `<figure>`；外层保留 `mw-default-size`、`mw-halign-*` 等兼容类名。
+- 文件参数 `link=` 非空时直接经 `sanitizeHref` 作为链接地址，不经过 `resolveLink`；为空时仍使用说明页链接。`class=` 作为附加类名。
+- 行内文件使用 `<span>`，块级文件使用 `<figure>`；`mw-halign-*` 按对齐参数输出。
+- `mw-default-size` 仅在 wikitext 与解析回调都没有提供宽度，且格式不是 framed/manualthumb 时输出。
 
 ## 授权与安全
 

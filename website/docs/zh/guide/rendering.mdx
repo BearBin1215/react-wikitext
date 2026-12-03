@@ -52,7 +52,7 @@ export default function Demo() {
 | 构造                       | 默认行为                                                                       | 详见                                          |
 | -------------------------- | ------------------------------------------------------------------------------ | --------------------------------------------- |
 | 段落、行内格式、标题       | 两个及以上空行分段；标题输出 `<h1>`–`<h6>` 并参与目录                          | [文本与块](./syntax-support.mdx#文本与块)     |
-| 列表与定义列表             | `*` / `#` 生成嵌套列表，续行并入当前项；行首空格行结束列表                     | [列表与表格](./syntax-support.mdx#列表与表格) |
+| 列表与定义列表             | `*` / `#` 生成嵌套列表，`;` / `:` 生成定义列表                                 | [列表与表格](./syntax-support.mdx#列表与表格) |
 | 表格                       | `wikitable` 套用 MediaWiki 1.43 外观；普通表格保持浏览器默认，移动端可横向滚动 | [列表与表格](./syntax-support.mdx#列表与表格) |
 | 内部链接、外部链接与裸外链 | 内部链接默认不可导航；外链校验协议；`javascript:` 显示为可读文本               | [链接与图片](./links-and-images.mdx)          |
 | 模板、解析器函数与参数     | 不求值，输出占位；`/expand` 可展开受支持的子集                                 | [模板与函数](./syntax-support.mdx#模板与函数) |
@@ -80,8 +80,8 @@ export default function Demo() {
 
 - 每个 `<ref>` 在所属分组内按渲染顺序编号，生成 `<sup class="reference wikitext-ref">`、`cite-bracket` 编号与 Cite 1.43 的 id。
 - 引用内容汇总为 `<div class="mw-references-wrap wikitext-references" role="doc-endnotes">`；命名引用复用同一条目，分组各自编号。
-- `<references/>` 或 `<references group="x"/>` 决定对应分组引用区的位置；没有占位的分组追加在正文之后、分类底栏之前。注释项按 MediaWiki 结构带回链 `span.mw-cite-backlink` 与 `span.reference-text`。
-- 重复定义与空引用产生诊断；命名引用的上标 id 形如 `cite_ref-name_key-0`、`cite_ref-name_key-1`，匿名引用为 `cite_ref-N`。
+- `<references/>` 或 `<references group="x"/>` 决定对应分组引用区的位置；每个分组只生成一个引用区，同组多个标记只有第一个生效，引用定义在占位前后不影响结果；没有占位的分组追加在正文之后、分类底栏之前。注释项按 MediaWiki 结构带回链 `span.mw-cite-backlink` 与 `span.reference-text`。
+- 重复定义与空引用产生诊断；未定义引用、同名不同内容与嵌套 `<ref>` 不输出可见的 Cite 错误消息。命名引用的上标 id 形如 `cite_ref-name_key-0`、`cite_ref-name_key-1`，匿名引用为 `cite_ref-N`。
 
 ## 目录
 
@@ -135,9 +135,23 @@ export default function Demo() {
 | 图片默认不加载                 | 需要宿主通过图片解析回调授权                                     |
 | 标记不配对的嵌套 wikitext 表格 | 整表降级；标记配对完整的嵌套表格与 HTML `<table>` 嵌套可渲染     |
 | 重复引用定义                   | 保留第一次内容，并产生诊断                                       |
-| 目录能力有限                   | 不滚动联动、不折叠、不吸顶                                       |
+| 目录能力有限                   | 不滚动联动、不吸顶；折叠仅由 CSS 复选框实现                      |
 | 同步解析预算                   | 100 KB 级密集文本可能阻塞主线程；需要 Worker                     |
 | 无编辑器 SDK                   | 不包含 CodeMirror、编辑事务、双向选区或源码重写                  |
 | 无虚拟列表                     | 大文档依赖调用方分页或 Worker 调度                               |
+
+## 与 MediaWiki 的差异
+
+默认管线以 MediaWiki 1.43 为参照，以下是最容易在阅读时注意到的差异：
+
+- 引号状态在同一段落内跨行延续；MediaWiki 在换行处结束。
+- 标题锚点统一使用 `.HH` 转义形式，不生成 MediaWiki 的 html5 主锚点与 legacy 备用锚点；目录文本为纯文本，不复制标题内的行内结构。
+- 引用区按分组聚合，同组多个 `<references/>` 只有第一个生效；不输出 Cite 错误消息，`<references/>` 输出内容时不截断所在段落。
+- 文件的空 `link=` 仍使用说明页链接，非空 `link=` 不经过解析回调；`mw-default-size` 在解析回调提供宽度时不输出；`alt` 的来源见[链接与图片](./links-and-images.mdx)。
+- HTML 不做 HTML5 隐式闭合与 `<tbody>` 插入；`ol`、`li`、`font` 的展示属性会被丢弃。
+- interwiki、语言链接与 `-{…}-` 语言转换不支持，需要解析回调或预处理。
+- `gallery`、`math`、`syntaxhighlight` 等扩展标签使用本库结构或占位，与 MediaWiki 对应扩展的 DOM 不同。
+
+其余能力边界见上方稳定限制。
 
 遇到与默认行为不符的输出，先看[故障排查](./troubleshooting.mdx)。

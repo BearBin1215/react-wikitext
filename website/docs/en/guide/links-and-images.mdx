@@ -93,7 +93,8 @@ const resolveImage: WikitextImageResolver = (request) => ({
 - `request` provides `name`, `parameters`, parsed `width` / `height`, `alt`, and `caption`.
 - `resolveImage` is called once per file node (and once per `<gallery>` line). When the source has multiple images, return the address for each image based on `request.name`.
 - Dimensions are clamped to 1–4096; resolver values take precedence.
-- The generated `<img>` always has `loading="lazy"` and `decoding="async"`; `alt` falls back to the file name.
+- The generated `<img>` always has `loading="lazy"` and `decoding="async"`.
+- `alt` falls back through the resolver's `alt`, the `alt=` parameter, the caption text, and finally the file name.
 
 The preview below shows the default placeholder next to authorized images:
 
@@ -132,8 +133,9 @@ export default function Demo() {
 ### Captions and links
 
 - The caption prefers explicit `caption=`, otherwise the unnamed caption; links and template placeholders inside it render recursively.
-- The file parameter `link=` is sanitized and produces a link; `class=` becomes an extra class.
-- Inline files use `<span>`; block files use `<figure>`. Compatibility classes such as `mw-default-size` and `mw-halign-*` are preserved.
+- A non-empty `link=` is sanitized and used directly as the address without going through `resolveLink`; an empty `link=` keeps the description link. `class=` becomes an extra class.
+- Inline files use `<span>`; block files use `<figure>`. `mw-halign-*` follows the alignment parameter.
+- `mw-default-size` appears only when neither wikitext nor the resolver provides a width and the format is not framed/manualthumb.
 
 ## Authorization and security
 

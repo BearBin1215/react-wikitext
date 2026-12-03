@@ -52,7 +52,7 @@ The default pipeline handles common constructs as follows. See [Syntax support](
 | Construct                               | Default behavior                                                                                                        | Details                                                                 |
 | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | Paragraphs, inline formatting, headings | Two or more blank lines split paragraphs; headings emit `<h1>`–`<h6>` and join the TOC                                  | [Text and blocks](./syntax-support.mdx#text-and-blocks)                 |
-| Lists and definition lists              | `*` / `#` produce nested lists; continuation lines join the current item; leading-space lines end the list              | [Lists and tables](./syntax-support.mdx#lists-and-tables)               |
+| Lists and definition lists              | `*` / `#` produce nested lists; `;` / `:` produce definition lists                                                      | [Lists and tables](./syntax-support.mdx#lists-and-tables)               |
 | Tables                                  | `wikitable` gets the MediaWiki 1.43 appearance; plain tables keep the browser default and scroll horizontally on mobile | [Lists and tables](./syntax-support.mdx#lists-and-tables)               |
 | Internal, external, and bare links      | Internal links are not navigable by default; external links validate protocols; `javascript:` becomes readable text     | [Links and images](./links-and-images.mdx)                              |
 | Templates, parser functions, arguments  | Not evaluated; emitted as placeholders. `/expand` expands the supported subset                                          | [Templates and functions](./syntax-support.mdx#templates-and-functions) |
@@ -80,8 +80,8 @@ File nodes render as a placeholder by default:
 
 - Each `<ref>` is numbered within its group and produces `<sup class="reference wikitext-ref">` with `cite-bracket` markers and Cite 1.43 ids.
 - Reference content is collected into `<div class="mw-references-wrap wikitext-references" role="doc-endnotes">`; named references reuse the same entry and groups number independently.
-- `<references/>` or `<references group="x"/>` places the matching group section; groups without a marker are appended after the body and before the category footer. Notes use MediaWiki's `span.mw-cite-backlink` and `span.reference-text` structure.
-- Duplicate definitions and empty references produce diagnostics; named references use ids such as `cite_ref-name_key-0` and `cite_ref-name_key-1`, while anonymous ones use `cite_ref-N`.
+- `<references/>` or `<references group="x"/>` places the matching group section; each group produces exactly one section, only the first marker for a group takes effect, and definitions before or after the marker do not change the result; groups without a marker are appended after the body and before the category footer. Notes use MediaWiki's `span.mw-cite-backlink` and `span.reference-text` structure.
+- Duplicate definitions and empty references produce diagnostics; undefined references, duplicate names with different content, and nested `<ref>` tags do not emit visible Cite error messages. Named references use ids such as `cite_ref-name_key-0` and `cite_ref-name_key-1`, while anonymous ones use `cite_ref-N`.
 
 ## Table of contents
 
@@ -135,9 +135,23 @@ These limits come from parser capabilities or project scope and will not disappe
 | Images are not loaded by default        | A host resolver must authorize them                                                                                   |
 | Unmatched nested wikitext table markers | The whole table degrades; matched nested tables and nested HTML `<table>` work                                        |
 | Duplicate reference definitions         | The first definition wins and a diagnostic is produced                                                                |
-| Limited table of contents               | No scroll synchronization, collapse, or sticky behavior                                                               |
+| Limited table of contents               | No scroll synchronization or sticky behavior; collapsing is CSS-only                                                  |
 | Synchronous parse limits                | Dense 100 KB text can block the main thread; use a worker                                                             |
 | No editor SDK                           | No CodeMirror, editing transactions, bidirectional selection, or source rewriting                                     |
 | No virtualization                       | Large documents rely on host pagination or worker scheduling                                                          |
+
+## Differences from MediaWiki
+
+The default pipeline uses MediaWiki 1.43 as a reference. These are the differences most likely to be noticed while reading:
+
+- Italic and bold state continues across lines within a paragraph; MediaWiki ends it at each line break.
+- Heading anchors always use the `.HH` escaped form, without MediaWiki's html5 primary anchor and legacy fallback pair; TOC text is plain text and does not copy inline structure from the heading.
+- Reference sections are aggregated per group, and only the first `<references/>` for a group takes effect; no Cite error messages are emitted, and `<references/>` does not split the surrounding paragraph.
+- An empty `link=` on a file keeps the description link, while a non-empty `link=` does not go through the resolver; `mw-default-size` is omitted when the resolver provides a width. See [Links and images](./links-and-images.mdx) for where `alt` comes from.
+- HTML does not get HTML5 implicit closing or `<tbody>` insertion; presentational attributes on `ol`, `li`, and `font` are dropped.
+- Interwiki links, language links, and `-{…}-` language conversion are not supported; use a resolver or preprocess the source.
+- Extension tags such as `gallery`, `math`, and `syntaxhighlight` use this library's structure or placeholders, which differs from the DOM of the corresponding MediaWiki extensions.
+
+See the stable limitations above for other capability boundaries.
 
 If output differs from the default behavior, start with [Troubleshooting](./troubleshooting.mdx).

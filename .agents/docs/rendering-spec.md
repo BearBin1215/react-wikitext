@@ -6,7 +6,7 @@
 
 公共组件与扩展点见[文档站 view 页面](../../website/docs/zh/api/view.mdx)与[react 页面](../../website/docs/zh/api/react.mdx)；测试分工见[开发约定](./development.md)；未实现能力见[路线图](./roadmap.md)。
 
-本文只描述当前实现。支持的节点按规则渲染；未覆盖的语义结构降级为源码卡片，不猜测近似结构。
+本文只描述当前实现。支持的节点按规则渲染；未覆盖的语义结构降级为源码卡片，不猜测近似结构。与 MediaWiki 1.43 的已知差异集中记录在[路线图](./roadmap.md)的 §2.1 与 §3；本文只写当前行为，不逐条对照。
 
 ## 1. 原则
 
@@ -32,12 +32,13 @@
 - 一个 text token 可能包含多个段落（例如 `a\n\nb` 是单个 token），不能假设 token 与 `<p>` 1:1。
 - 按物理行扫描 text token：行内单个换行折叠为空格；只含空格或制表符的行是空行。
 - **行首空格预格式化**：删除注释后行首为空格（制表符不算）、行内没有块级 HTML 标签、且首个非空白内容不是 `{|` 时，该行进入预格式化；每行只去掉第一个前导空格，其余缩进与行尾空白保留。连续行合并为一个 `preformatted` 节点（HAST `<pre>`）；不含前导空格的空行结束预格式化，只含空格的行在已打开的 `<pre>` 内延续并贡献一个空行；注释独占行连同换行被吞并，不打断 `<pre>`。每个预格式化行保留自己的换行，节点末尾补一个换行。行内标记（粗体、链接、模板、行内 HTML）继续解析，不做转义。
-- **预格式化范围**：`blockquote` 内容（含嵌套容器）禁用；wikitext 表格单元格与 `div`、`center` 容器启用，但单元格首行不参与判定（该行以表格标记开头）；列表遇到行首空格行或表格起始行时结束。
+- **预格式化范围**：`blockquote` 内容（含嵌套容器）禁用；wikitext 表格单元格与 `div`、`center` 容器启用，但单元格首行不参与判定（该行以表格标记开头）。
 - 空行按 MediaWiki `BlockLevelPass` 规则计数：1 个空行普通分段；2 个空行把生成的 `lineBreak` 附着在下一段开头；3 个空行生成独立的 `lineBreak` 段落；之后每多 2 个空行增加一个 `lineBreak`，附着与独立交替（4 个为独立 + 附着，依此类推）。
 - 行首空行与行末空行同样计数。文档根在末尾换行后补一个虚拟空行：末尾 1 个换行不分段，2–3 个换行生成 1 个 `<br>` 段落，4–5 个生成 2 个，依此类推；子容器不补计该虚拟空行。
 - 注释独占行（允许前后空格或制表符，可连续多个注释）在行首位于前一换行之后、行尾有换行时整行连同换行被吞并，不参与分段；文档第一行不吞并。注释节点仍保留在语义树中。
 - 类别行按内容行参与分段；行为开关行按空行处理；两者本身都不进入正文。标题吸收的尾部换行（`heading-trail`）不产生 `lineBreak`。
 - 连续的行内 token 与 text 行聚合为 `paragraph`；标题、列表、表格、水平线、重定向、块级 HTML、独占一行的块级结构会结束当前段落并清空待定的段落标签，其后的空行重新计数。
+- 块级结构只在 token 所在位置结束段落：块级 HTML 或扩展标签出现在一行中间时，该行标签之前的文字仍留在上一段。
 - 空白文本不产生段落；只有空白缓冲时直接丢弃。
 - 段落是语义节点，带 `origin` 合并区间；不写回源码语法树。空行生成的 `lineBreak` 不带 `origin`。
 
@@ -59,11 +60,9 @@
   - `:` → `<dl><dd>`
 - 用字符栈比较相邻行的公共前缀，生成嵌套 `list` / `listItem` 或 `definitionList` / `definitionTerm` / `definitionDescription`。
 - 同一行内容使用与该行 range 相交的语法子节点做行内归一化；标记本身不进入正文。
-- **续行**：下一行不以列表标记开头、且不是空行/块级边界时，算作当前列表项的内容，行间折叠为空格。以单个空格开头的行为预格式化行，结束当前列表。
-- **同行块级 HTML**：列表项行内完整开闭的块级 HTML（`div`、`p`、`blockquote`、`center`、`pre`、`table` 等）按块级归一化，作为列表项的子节点；块内仍按普通块级规则处理。未在同一行闭合的块级 HTML 仍按行内处理并降级为 `unknown`；wikitext 表格继续结束列表。同一列表项内未闭合的禁止标签会保持抑制状态，后续块级 HTML 不能绕过其内容丢弃。
+- **单行列表项**：只有以列表标记开头的行属于列表，其余行（空行、标题、表格、块级 HTML、段落文本等）一律结束列表，由块级规则另起段落或其他结构；紧跟的列表标记行开启新列表。在表格单元格内，列表扫描受单元格内容 range 限制。
+- **同行块级 HTML**：列表项行内完整开闭的块级 HTML（`div`、`p`、`blockquote`、`center`、`pre`、`table` 等）按块级归一化，作为列表项的子节点；块内仍按普通块级规则处理。未在同一行闭合的块级 HTML 仍按行内处理并降级为 `unknown`。同一行内未闭合的禁止标签会保持抑制状态，行内后续块级 HTML 不能绕过其内容丢弃。
 - **定义列表拆分**：`;` 行的顶层 `:` 分隔符由语法树的 `dd` token 识别，不要求冒号两侧有空白；链接、URL、模板、HTML 标签属性中的冒号不参与拆分。`;name:Definition` 与 `; term : definition` 都生成 `dt` + `dd`，分隔冒号本身不进入正文。
-- **边界**：空行、标题、表格、块级 HTML、`{|`、行首 `|`/`!`、水平线等结束当前列表；在表格单元格内，列表扫描受单元格内容 range 限制。
-- 无法安全归类的行结束列表并按普通段落处理，不生成错误的嵌套结构。
 
 ### 3.4 表格
 
@@ -71,6 +70,7 @@
 - 直接作为 `table` 子节点的连续 `td` 单元格组成隐式 `tableRow`；遇到显式 `tr` 或表格结束时，结束当前行。
 - 显式 `tr` 只有在包含至少一个 `td` 时才生成 `tableRow`；空行或只含 caption 的行不产生行节点。
 - 单元格内容默认行内归一化；存在列表、定义列表、标题、表格、块级扩展、块级/禁止 HTML、行首空格预格式化行（单元格首行除外），或 text 含空行分段时，改为块级归一化，并把范围限制在单元格内容内。
+- 不含上述块级结构、也没有空行的多行单元格（如 `| a\nb\nc`）按行内处理，换行折叠为空格。
 - 表格属性、行属性、单元格属性从语法属性读取，保留原始 `WikitextAttribute`，安全过滤在 HAST 阶段完成。
 - **wikitext 嵌套表格**：若表格源码范围内 `{|` 数量大于 1 且 `|}` 少于 `{|`，整张表转换为 `unknown`，`reason: "nestedTableUnsupported"`，不伪造嵌套结构。
 - HTML `<table>` 嵌套由 HTML 块级配对处理，可正常渲染。
@@ -80,6 +80,7 @@
 - 只对“开标签 + 块级/禁止/void `hr`”进入块级配对；行内标签留在行内状态机。
 - 按同名标签深度计数配对；中途遇到标题、水平线、表格、列表、重定向等停止标签时停止搜索。`dd`、块级扩展与块级/禁止 HTML 不属于停止标签，仍可进入块级 HTML 的子内容并按块级归一化。
 - 未闭合的已知块级标签在空行或块边界自动闭合；`pre` 等原始文本块与禁止标签不参与空行自动闭合，禁止标签对会在停止标签或范围结束时终止。`pre` 保留原始空白，不按 wiki 结构解析。
+- 配对在停止标签处中止时，容器按中止位置输出；其后的同名闭合标签不会补回该容器，而是作为独立 HTML token 留在后续内容中（在列表项内可能降级为 `unknown` 卡片）。
 - 禁止标签转换为 `htmlElement`，`blocked: true`，内容整对丢弃。
 - 未知 HTML 分类转换为 `unknown`，`parserType: "html"`，显示源码卡片。
 - `meta`、`link` 不产生元素。
@@ -88,16 +89,19 @@
 
 ### 3.6 块级扩展与独占一行结构
 
-- `template`、`parserFunction`、`file` 只有在源码行上独占一行（允许行内前后空白）时才标记为块级；否则留在段落内。
+- `template`、`parserFunction` 只有在源码行上独占一行（允许行内前后空白）时才标记为块级；`file` 是否块级由格式与对齐决定（见 §6.3），块级文件即使出现在行中间也会拆成独立块，前后文字分别成段。
 - 块级扩展标签集合为 `pre`、`gallery`、`syntaxhighlight`、`imagemap`、`templatestyles`、`chem`、`score`、`timeline`、`mapframe`；它们无论出现在行内还是独立成行都标记为块级，未专门支持的标签按块级源码卡片展示。
 - 不在块级集合且没有专门展示的扩展，独立成行时按块级源码卡片处理；其余情况保持行内。`nowiki`、`math` 独立成行时仍保持行内展示。
 
 ## 4. 行内语义归一化
 
 - `text`：单换行折叠为空格，实体解码一次；值写入 `text.value`。
-- `quote`：流式状态机维护 bold/italic 状态；遇到 `quote` 切换状态，连续相同状态的内容包装为 `b` / `i`。粗斜同时开启时输出 `<i><b>…</b></i>`，与 MediaWiki 的引号 DOM 一致。
+- `quote`：流式状态机维护 bold/italic 状态；遇到 `quote` 切换状态，连续相同状态的内容包装为 `b` / `i`。状态在同一个段落内跨物理行延续；粗斜同时开启时输出 `<i><b>…</b></i>`。
 - `html`：行内开/闭标签用栈配对，同名闭合弹出最近开标签；交错标签按就近匹配自动闭合；未闭合标签在块结束时自动闭合；void 标签直接生成自闭合元素；禁止标签进入抑制状态，内容不输出。
-- `link`：内部链接生成 `link(kind: "internal", target, page?, fragment?)`；空标签按 MediaWiki pipe trick 从页面标题提取（`[[Page (context)|]]` → `Page`，命名空间不进入标签），无法提取时回退为目标文本并去掉前导 `:`，不输出空链接。
+- `link`：内部链接生成 `link(kind: "internal", target, page?, fragment?)`；空标签在渲染期按 pipe trick 从页面标题提取（`[[Page (context)|]]` → `Page`，命名空间不进入标签），无法提取时回退为目标文本并去掉前导 `:`，不输出空链接。
+- 没有显式标签（`[[Page]]`）时标签直接使用目标文本，不去掉前导 `:`，因此 `[[:Category:X]]` 显示 `:Category:X`；`title` 仍去掉前导 `:`。
+- 链接目标为空（`[[|x]]`）时不执行反向 pipe trick，目标保持为空，HAST 的 `title` 回退为文档页名。
+- `]]` 之后紧邻的文本作为普通文本输出，不并入链接标签。
 - `ext-link`：外链生成 `link(kind: "external")`；没有标签时保留空 children，由 HAST 阶段按文档顺序生成 `[N]` 和 `autonumber` class。
 - `free-ext-link`：生成 `link(kind: "bareExternal")`，标签为 URL 文本。
 - `template`：生成 `template`，参数作为可遍历的 `templateParameter` 子节点；匿名参数记录 1 基 `index`；`displayName` 去掉命名空间前缀。
@@ -108,6 +112,7 @@
 - `magic-link`：生成 `text`，按源码纯文本输出；`ISBN` / `RFC` / `PMID` 不生成外链。
 - `category`、`double-underscore`、`comment`：生成 `category`、`behaviorSwitch`、`comment`，不进入正文。
 - 其他未知 token：生成 `unknown`，保留 `parserType` 与源码值；不递归复制标记源码。
+- 语言转换标记 `-{…}-` 与 `<noinclude>`/`<includeonly>`/`<onlyinclude>` 等预处理标签在默认解析结果中作为未知 token 生成 `unknown` 源码卡片；`/expand` 只在模板嵌入模式处理 include 标签，不改变页面直出行为。
 
 HTML 标记、属性 token、表格语法 token、列表标记等语法标记不会作为正文节点输出。
 
@@ -194,12 +199,14 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 ```
 
 - 块级判定与 MediaWiki 一致：`thumbnail`、`framed`、`manualthumb` 或任意 `alignment`；块级图片即使出现在源码行中也拆成独立块，前后文字分别成段。行内缩略图不再留在 `<p>` 内。
-- `typeof` 依次为 `mw:File/Thumb`、`mw:File/Frame`、`mw:File/Frameless`、`mw:File`。块级未指定宽度且不是 `framed`/`manualthumb` 时追加 `mw-default-size`，有 `alignment` 时追加 `mw-halign-{alignment}`，`class=` 参数作为附加 class。
+- `typeof` 依次为 `mw:File/Thumb`、`mw:File/Frame`、`mw:File/Frameless`、`mw:File`。
+- 最终宽度未定义（wikitext 与 resolver 都没有提供宽度）且不是 `framed`/`manualthumb` 时追加 `mw-default-size`；resolver 返回宽度时不会追加。有 `alignment` 时追加 `mw-halign-{alignment}`，`class=` 参数作为附加 class。
 - 块级始终输出 `figcaption`（没有说明时为空）；行内不显示说明文字，说明只参与 `alt` 与 `title`。
-- 默认说明页链接由 `resolveLink` 解析 `File:{name}` 得到，命中时包在 `a.mw-file-description.wikitext-file__link` 中；`link=` 参数优先，仍使用 `a.wikitext-file__link`。没有 resolver 时不生成说明页链接。
+- 默认说明页链接由 `resolveLink` 解析 `File:{name}` 得到，命中时包在 `a.mw-file-description.wikitext-file__link` 中；没有 resolver 时不生成说明页链接。
+- 非空 `link=` 参数优先，直接经 `sanitizeHref` 作为地址（不经过 `resolveLink`），`title` 使用文件名；空 `link=` 不生成参数链接，仍使用说明页链接。
 - 参数通过 `getFileParameters` 派生：格式、对齐、垂直对齐、宽高、`upright`、`alt`、`link`、`lang`、`page`、`class`、`border`。
 - 宽高支持 `200`、`200px`、`200x100px`；resolver 的 width/height 优先，最终 clamp 到 1–4096。
-- 只有 `resolveImage(request, context)` 返回 `src` 且通过 http/https 白名单（或显式允许相对图片）时才渲染 `<img class="wikitext-file__image mw-file-element" loading="lazy" decoding="async">`；`alt` 缺省用文件名。
+- 只有 `resolveImage(request, context)` 返回 `src` 且通过 http/https 白名单（或显式允许相对图片）时才渲染 `<img class="wikitext-file__image mw-file-element" loading="lazy" decoding="async">`；`alt` 依次取 resolver 返回的 `alt`、`alt=` 参数、说明文字纯文本、文件名。
 - 库不请求 `upload.wikimedia.org` 或任何远程资源；没有 resolver 时保持占位，授权图片由浏览器加载。
 - 已解析的缩略图与 framed 图片使用 1.43 skinning 视觉：`display:table`、1px 边框与浅色背景、图片 3px 内边距、88.4% 说明文字、默认右浮动（RTL 左浮动）；显式 `mw-halign-*` 覆盖默认浮动。普通行内图片不套缩略图边框，`mw-image-border` 与 `mw-valign-*` 按 MediaWiki 规则生效。
 
@@ -257,6 +264,11 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 - 引用注册表按 `(group, name)` 记录定义：命名引用再次出现时复用同一编号与条目，重复定义只保留第一次内容并产生 `REFERENCE_DUPLICATE_DEFINITION` 诊断；没有内容的引用产生 `REFERENCE_MISSING_CONTENT`。
 - id 采用 Cite 1.43 的全局 key 规则：匿名引用为 `cite_note-{key}` / `cite_ref-{key}`；命名引用为 `cite_note-{name}-{key}` / `cite_ref-{name}_{key}-{occurrence}`（出现序号从 0 开始）。分组不进入 id；组内序号只用于显示。
 - 引用内容默认追加为文末引用区：`<div class="mw-references-wrap wikitext-references" role="doc-endnotes" data-wikitext-references=""><ol class="references wikitext-references__list"><li class="wikitext-references__item" id="cite_note-…"><span class="mw-cite-backlink">…</span> <span class="reference-text">…</span></li></ol></div>`。`<references/>` 或 `<references group="x"/>` 作为占位参与布局，最终整理把对应分组的引用区放到占位处；没有占位的分组仍追加在文末。
+- `<references>` 只读取 `group` 属性；`responsive` 等其他属性不参与渲染，也不产生 Cite 错误。
+- 引用区按分组聚合：每个分组只生成一个引用区。无论引用定义在占位之前还是之后，最终整理都会把它放进该分组第一个占位，并移除同组其余占位。
+- 无 `group` 的占位只匹配默认组，不会消费其他分组的引用区；不同分组的占位分别生效。
+- 不输出 Cite error 的可视消息：未定义命名引用、同名不同内容、嵌套 `<ref>`、非法 `<references>` 参数都不会生成错误提示，只按当前注册表与字段读取结果渲染（可能为空或忽略属性）。
+- `<references/>` 输出内容时不会按块级截断所在段落。
 - 回链位于正文之前：单个引用是 `^` 链接；同一命名引用多次出现时按 `1.0`、`1.1` 顺序生成多个 `<sup>` 链接。回链链接同时带 `wikitext-references__backlink`、`role="doc-backlink"` 与可读名称；恢复快照时会先移除旧回链再重建。
 - 组内条目超过 10 个时引用区追加 `mw-references-columns`。
 - 引用内容按语义子树渲染（链接、列表、表格、模板占位、文本等），这些节点随后进入 HAST 索引，`WikitextFragment` 可以渲染 `ref` 的子节点。引用区内部再次出现的 `ref` 不参与编号，渲染为无序号占位。
@@ -271,7 +283,10 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 - 若存在 `__TOC__` 但没有任何占位能放下（例如被清洗移除），最终整理回退为自动目录，只要文档至少有一个标题。
 - `__NOTOC__` 在任何位置都会关闭目录，优先级高于 `__TOC__`、`__FORCETOC__` 和自动目录；`toc: false` 优先级最高。
 - 未展开的模板、解析器函数与参数中的魔术字不参与目录判断。没有标题时不输出目录。
-- 目录只在最终整理阶段生成一次：`toHast` 只输出占位，阈值与放置都由 finalize 根据最终标题列表决定，包含层级、编号、文本和 `#逻辑锚点` 链接。标题锚点会把 `#`、`%`、`?`、`/` 等片段敏感字符编码为 `.HH`，保证 `id` 与 `href` 一致；`headingIdStrategy: "none"` 时只显示文本，不生成链接。
+- 目录只在最终整理阶段生成一次：`toHast` 只输出占位，阈值与放置都由 finalize 根据最终标题列表决定，包含层级、编号、文本和 `#逻辑锚点` 链接。
+- 标题锚点由标题纯文本生成：去首尾空白、空白折叠为 `_`、控制字符移除，除 `_`、`.`、`:`、`-` 与字母/数字/组合标记外的 ASCII 字符编码为 `.HH`，非 ASCII 字符保留；重复 id 按大小写不敏感追加 `_2`、`_3`。
+- `headingIdStrategy: "none"` 时只显示文本，不生成链接。
+- 目录条目文本是标题的纯文本；标题内的引用上标与行内标记不会在目录中保留结构。
 - `columns > 1` 时目录根节点追加 `wikitext-toc--columns-N` class，由样式表实现多列。
 - DOM 为 `div#toc.toc.wikitext-toc[role="navigation"][aria-labelledby="mw-toc-heading"][data-wikitext-toc="toc"]`；内部依次是 `input#toctogglecheckbox.toctogglecheckbox[type="checkbox"][role="button"]`、`div.toctitle.wikitext-toc__title`（内含 `h2#mw-toc-heading` 与 `span.toctogglespan > label.toctogglelabel[for="toctogglecheckbox"]`）和嵌套的 `ul.wikitext-toc__list`。条目使用 `li.toclevel-N.tocsection-M.wikitext-toc__item`，链接带 `wikitext-toc__link`，编号与文本分别是 `span.tocnumber.wikitext-toc__number`、`span.toctext.wikitext-toc__text`。
 - 实例前缀由视图统一映射，同时覆盖 `id`、`for` 与 `aria-labelledby`；库不附带目录折叠脚本，折叠控件仅提供 MediaWiki 兼容 DOM。样式按 1.43 `toc` 模块：`display:table`、95% 字号、7px 内边距、居中标题、固定宽度折叠控件；复选框通过 CSS 切换目录显示，文案来自 `labels.tocHide` / `labels.tocShow`，可访问名称来自 `labels.tocToggle`。
@@ -289,19 +304,19 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 
 各扩展标签的输出实现在 `extensions.ts`，需要保持的约定：
 
-- `nowiki` 只输出纯文本；`pre` 与 `syntaxhighlight` 使用 `pre` 元素，不做语法高亮。
-- `poem` 按空行分段，段内换行输出 `br`；`gallery` 逐行经 `resolveImage` 出图，未授权时显示文件名与说明。
-- `references` 只输出分组占位，引用区在最终整理阶段生成；`math` 与未专门支持的标签输出源码卡片。
+- `nowiki` 只输出纯文本；`pre` 与 `syntaxhighlight` 使用 `pre` 元素，不做语法高亮。`pre` 的内部原文按纯文本保留，不处理其中的 `<nowiki>` 等标签。
+- `poem` 按空行分段，段内换行输出 `br`；`gallery` 逐行经 `resolveImage` 出图，未授权时显示文件名与说明，DOM 为本库的 `figure` 结构。
+- `references` 只输出分组占位，引用区在最终整理阶段生成；`math` 输出 `<code class="wikitext-math">` 公式源码占位；未专门支持的标签输出源码卡片。
 - 未专门支持的标签保留名称、属性与内部原文，产生 `EXTENSION_UNSUPPORTED`，不递归渲染内部节点。
 - `block` 对块级扩展标签始终为 `true`，其他标签只在独立成行时标记为块级。
 - `semanticComponents.extension` 收到除 `ref` 外的扩展节点；`ref` 走 `reference`，`references` 占位不产生组件调用。
 
 ## 9. 表格细节
 
-- 输出顺序固定为 `table > caption > tbody`；caption 不放入行。
+- wikitext 表格的输出顺序固定为 `table > caption > tbody`，caption 不放入行；源码 HTML 表格保留作者结构，不插入 `tbody`。只有 caption 没有数据行时输出 caption 与空 tbody，不生成占位行。
 - 只有源 `wikitable` class 套用 MediaWiki 网格视觉，普通 wikitext 表格保持浏览器默认外观；移动端表格可横向滚动。
-- 表格布局在 HAST 阶段按逻辑网格计算：`colspan` 限制在空闲列区间内，`rowspan` 限制在剩余行数内，越界声明不会溢出表格。
-- 每行补足到最大逻辑列数，空位生成补位单元格；逻辑列数超过 100 或单表补位超过 1000 时只缩小 span，不补格。
+- 表格布局在 HAST 阶段按逻辑网格计算：`colspan` 限制在空闲列区间内，`rowspan` 限制在剩余行数内，越界声明不会溢出表格。源码 HTML `<table>` 也参与同一布局，因此作者写的 `rowspan` 可能被收敛到表格行数。
+- 每行补足到最大逻辑列数，空位生成补位单元格；逻辑列数超过 100 或单表补位超过 1000 时只缩小 span，不补格。HTML 表格同样参与补位，补位格不带 `wikitext-table__cell` class，且不参与预算省略。
 - 最终 HAST 超过预算时省略行末连续的空补位格并记录 `TABLE_FILLER_BUDGET_EXCEEDED`；省略后仍超限则整页准备失败。
 - 嵌套 wikitext 表格降级为源码卡片；HTML 表格嵌套可正常渲染。
 - class 名称、补位属性与 HTML 表格的差异以 `tableLayout.ts` 与渲染测试为准。
@@ -317,7 +332,8 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 - 行内开/闭标签用栈配对：同名闭合弹出最近开标签；交错标签按就近匹配自动闭合；未闭合标签在块结束时自动闭合。
 - 块级 HTML 按同名深度配对；未闭合的已知块级标签在空行或块边界自动闭合，`pre` 与禁止标签除外。
 - 禁止标签整对丢弃；其内容不能作为 HTML 进入 DOM。
-- 不同名复杂交错不做 HTML5 的完整 adoption agency 算法；无法安全展示时降级为源码卡片。
+- 不执行 HTML5 树构建：不补 `<tbody>`，不实现 `<p>`、`<li>`、`<dt>`、`<dd>`、`<tr>`、`<td>` 等标签的隐式闭合，也不做完整的 adoption agency。源码 HTML 的嵌套结果按配对规则输出，可能与浏览器的解析结果不同。
+- 不同名复杂交错无法安全展示时降级为源码卡片。
 - 未知标签显示 `wikitext-unknown` 卡片，标出 `parserType` 与源码。
 
 ### 10.3 属性
@@ -328,6 +344,7 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 - `style` 只保留排版与外观的安全子集；`url(`、`expression(`、`var(`、`@import`、`!important`、反斜杠与尖括号等声明整条丢弃，并产生 `STYLE_DECLARATION_DROPPED`。
 - 事件属性、`srcdoc` 与源码 `href`/`src` 不进入 HTML 白名单；链接和图片通过 wiki 语法与 resolver 处理。
 - 属性值先做实体解码再校验，禁止实体编码的 `javascript:` 绕过 URL 检查；`colspan`/`rowspan` clamp 到 1–1000。
+- `ol`/`li` 不保留 `start`、`reversed`、`type`、`value`；`font` 不保留 `color`、`size`、`face`。这些属性直接丢弃。
 
 ## 11. 最终清洗与禁止内容
 
@@ -364,7 +381,7 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 
 ### 12.2 实例 id
 
-- 准备阶段生成逻辑标题锚点；语义 `heading` 与 HTML `h1`–`h6` 都参与，重复 id 按大小写不敏感追加 `_2`、`_3`。视图在 `headingIdStrategy === "instance"` 时追加前缀。
+- 准备阶段生成逻辑标题锚点；语义 `heading` 与 HTML `h1`–`h6` 都参与，重复 id 按大小写不敏感追加 `_2`、`_3`。锚点值使用 §7.5 的 `.HH` 转义形式。视图在 `headingIdStrategy === "instance"` 时追加前缀。
 - `idPrefix` 显式传入时使用；未传时由 React `useId` 产生 `wikitext-{id}-` 前缀。
 - 实例映射同时改写标题 `id`、文档内 `#fragment` 链接与 `headers` 属性；不运行插件、resolver 或源码结构识别。
 - `mediawiki` 策略保留裸锚点，适合与宿主约定一致的单实例场景；多实例应使用默认 `instance`。
