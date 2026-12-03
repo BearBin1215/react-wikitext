@@ -9,11 +9,20 @@ import { DEFAULT_MAX_DEPTH } from "../ast/limits";
 import { createPositionIndex, type PositionIndex } from "../ast/position";
 import type { WikitextSourceId } from "../ast/sourceGraph/types";
 
-/** 把一段源码语法节点归一化为块级语义节点；用于 inline 容器内的块级回落。 */
-type NormalizeBlockBuilder = (
+/** 块级归一化选项；只有容器需要覆盖默认行为时传入。 */
+export interface NormalizeBlockOptions {
+  /** 禁用行首空格预格式化；`blockquote` 内容使用。 */
+  readonly disablePreformatted?: boolean;
+  /** 容器首行不参与预格式化；表格单元格使用（该行以表格标记开头）。 */
+  readonly suppressFirstLinePre?: boolean;
+}
+
+/** 把一段源码语法节点归一化为块级语义节点；用于容器内的块级回落。 */
+export type NormalizeBlockBuilder = (
   nodes: readonly WikitextSyntaxNode[],
   limit: number,
   depth: number,
+  options?: NormalizeBlockOptions,
 ) => WikitextNode[];
 
 /** 归一化上下文；源码行索引、块级深度预算与诊断收集都在这里统一提供。 */

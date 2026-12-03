@@ -237,6 +237,12 @@ export type WikitextThematicBreak = WikitextNodeBase<"thematicBreak">;
 /** 由空行规则生成的换行；与源码中的 `<br>` 无关。 */
 export type WikitextLineBreak = WikitextNodeBase<"lineBreak">;
 
+/**
+ * 行首空格产生的预格式化文本块；子节点仍是行内节点，与 MediaWiki 一致。
+ * 与源码 `<pre>`（`htmlElement`）或扩展标签 `pre` 区分，换行以生成文本保存。
+ */
+export type WikitextPreformatted = WikitextParentBase<"preformatted">;
+
 /** 链接类型：内部链接、带方括号的外部链接、裸外部链接。 */
 export type WikitextLinkKind = "internal" | "external" | "bareExternal";
 
@@ -440,6 +446,7 @@ export interface WikitextNodeMap {
   emphasis: WikitextEmphasis;
   thematicBreak: WikitextThematicBreak;
   lineBreak: WikitextLineBreak;
+  preformatted: WikitextPreformatted;
   link: WikitextLink;
   file: WikitextFile;
   list: WikitextList;

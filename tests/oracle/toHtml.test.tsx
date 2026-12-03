@@ -46,6 +46,15 @@ describe("toHtml oracle for structure-stable fixtures", () => {
     "a\n\n<!--c-->\n\nb",
     "a\n__NOTOC__\n\n\nb",
     "[[A|label]] and [https://example.com text]",
+    " foo\n bar",
+    "a\n foo\nb",
+    " foo\n \n bar",
+    " foo\n\t\n bar",
+    " foo\n\t<!--c-->\n bar",
+    "<!-- c --> foo",
+    " {| \n|a\n|}",
+    "a\n {| \n|b\n|}",
+    "* a\n {| \n|b\n|}",
   ];
 
   for (const source of fixtures) {

@@ -47,6 +47,7 @@ export {
   type WikitextPoint,
   type WikitextPosition,
   type WikitextPrimitive,
+  type WikitextPreformatted,
   type WikitextRange,
   type WikitextRedirect,
   type WikitextReference,

@@ -1025,6 +1025,13 @@ function convert(
       return element("hr", { className: ["wikitext-hr"], dataNodeId: node.id }, [], node);
     case "lineBreak":
       return element("br", {}, [], node);
+    case "preformatted":
+      return element(
+        "pre",
+        { className: ["wikitext-pre"], dataNodeId: node.id },
+        convertChildren(context, node.children),
+        node,
+      );
     case "link":
       return linkElement(context, node);
     case "file":

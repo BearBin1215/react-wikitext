@@ -1,6 +1,6 @@
-import type { WikitextNode, WikitextSyntaxNode } from "../ast/model";
+import type { WikitextNode, WikitextRange, WikitextSyntaxNode } from "../ast/model";
 import { WikitextParseError } from "../ast/errors";
-import type { NormalizeContext } from "./context";
+import type { NormalizeBlockOptions, NormalizeContext } from "./context";
 import { nodeLocation } from "./context";
 import { normalizeList } from "./lists";
 import { normalizeTable } from "./tables";
@@ -23,6 +23,7 @@ import {
   isBlockHtmlStart,
 } from "./html";
 import { normalizeHtmlBlock, type BuildBlockNodes } from "./html-block";
+import { analyzePreformattedLine, commentRanges } from "./preformatted";
 import { childOfType, parseFileData, splitTarget, syntaxTextDecoded } from "./fields";
 import { fileLayoutIsBlock } from "../ast/file-options";
 
@@ -154,9 +155,8 @@ function specialBlock(
   nodes: readonly WikitextSyntaxNode[],
   depth: number,
   limit: number,
+  buildBlocks: BuildBlockNodes,
 ): SpecialResult | "skip" | undefined {
-  const buildBlocks: BuildBlockNodes = (inner, innerLimit, innerDepth) =>
-    normalizeBlocks(context, inner, innerLimit, innerDepth);
   switch (node.type) {
     case "html": {
       const tag = htmlTagName(node);
@@ -183,7 +183,8 @@ function specialBlock(
           normalizeTable(
             context,
             node,
-            (inner, innerLimit, innerDepth) => buildBlocks(inner, innerLimit, innerDepth),
+            (inner, innerLimit, innerDepth, innerOptions) =>
+              buildBlocks(inner, innerLimit, innerDepth, innerOptions),
             depth + 1,
           ),
         ],
@@ -244,10 +245,26 @@ interface LineState {
   hasSwitch: boolean;
   /** 本行是否紧接换行开始；注释独占行只在这种情况下连同换行吞并。 */
   beganAfterNewline: boolean;
+  /** 行首空格预格式化；未判定时为 undefined。 */
+  pre?: boolean;
+  /** 预格式化行还需要去掉注释删除后的第一个前导空格。 */
+  trim?: boolean;
+  /** 只含注释的预格式化行连同换行一起吞并，不向 `<pre>` 追加空行。 */
+  swallow?: boolean;
 }
 
 function lineState(visible: boolean, beganAfterNewline: boolean): LineState {
   return { visible, comment: false, hasSwitch: false, beganAfterNewline };
+}
+
+/** 已打开的预格式化块；空值表示当前没有 `<pre>`。 */
+interface PreState {
+  readonly pieces: InlinePiece[];
+  /** 源码包含范围；逐行推进到最后一个预格式化行。 */
+  start: number;
+  end: number;
+  /** 最后一个预格式化行还没有被换行结束；关闭或被 `limit` 截断时需要补上尾随换行。 */
+  awaitingNewline: boolean;
 }
 
 export function normalizeBlocks(
@@ -255,6 +272,7 @@ export function normalizeBlocks(
   nodes: readonly WikitextSyntaxNode[],
   limit = context.source.length,
   depth = 0,
+  options: NormalizeBlockOptions = {},
 ): WikitextNode[] {
   if (depth > context.maxDepth) {
     throw new WikitextParseError(
@@ -263,15 +281,58 @@ export function normalizeBlocks(
     );
   }
   const source = context.source;
+  const { positions } = context;
   const documentRoot = depth === 0;
+  const firstLineIndex = nodes[0] ? positions.lineAt(nodes[0].range[0]) : -1;
   const output: WikitextNode[] = [];
   let buffer: InlinePiece[] = [];
   let pending: PendingParagraph = "none";
   let paragraphOpen = false;
   // 文档首行的注释不吞并换行；子容器的首行由开标签、表格分隔符或列表标记占据，第一个换行只结束该行。
   let line: LineState = lineState(!documentRoot, false);
+  const comments = commentRanges(nodes);
+  // 预格式化块的收集状态放在持有对象里：闭包改写字段不受局部窄化影响。
+  const pre: { current: PreState | null } = { current: null };
+
+  // 嵌套容器继承 `disablePreformatted`（`blockquote` 内的 `div` 同样禁用），
+  // 但首行抑制只属于单元格自身，不向嵌套容器继承。
+  const buildBlocks: BuildBlockNodes = (inner, innerLimit, innerDepth, innerOptions) =>
+    normalizeBlocks(context, inner, innerLimit, innerDepth, {
+      ...options,
+      ...innerOptions,
+      suppressFirstLinePre: innerOptions?.suppressFirstLinePre,
+    });
+
+  const pushPreNewline = (): void => {
+    const state = pre.current;
+    if (!state) {
+      return;
+    }
+    state.pieces.push({ kind: "generated", text: "\n", reason: "pre-newline" });
+    state.awaitingNewline = false;
+  };
+
+  const closePre = (): void => {
+    const state = pre.current;
+    if (!state) {
+      return;
+    }
+    if (state.awaitingNewline) {
+      pushPreNewline();
+    }
+    const range: WikitextRange = [state.start, state.end];
+    const children = normalizeInlinePieces(context, state.pieces, { depth, limit });
+    pre.current = null;
+    output.push({
+      type: "preformatted",
+      id: "",
+      children,
+      ...nodeLocation(context, { origin: { range } }),
+    });
+  };
 
   const flush = (): void => {
+    closePre();
     buffer = trimInlinePieces(buffer);
     if (!hasMeaningfulPieces(buffer)) {
       buffer = [];
@@ -285,6 +346,44 @@ export function normalizeBlocks(
       output.push(...children.filter((child) => child.type !== "text"));
     }
     buffer = [];
+  };
+
+  const openPre = (lineStart: number, lineEnd: number): PreState => {
+    pending = "none";
+    // 与 MediaWiki 一致：遇到预格式化行时先关闭当前段落。
+    flush();
+    paragraphOpen = false;
+    return { pieces: [], start: lineStart, end: lineEnd, awaitingNewline: false };
+  };
+
+  /**
+   * 判定当前物理行是否按行首空格进入预格式化；每行只判定一次。
+   */
+  const beginLine = (offset: number): boolean => {
+    if (line.pre !== undefined) {
+      return line.pre;
+    }
+    const lineIndex = positions.lineAt(offset);
+    const [lineStart, lineEnd] = positions.lineRange(lineIndex);
+    const suppressed =
+      options.disablePreformatted === true ||
+      (options.suppressFirstLinePre === true && lineIndex === firstLineIndex);
+    const analysis = suppressed
+      ? { pre: false, commentOnly: false }
+      : analyzePreformattedLine(context, comments, lineStart, lineEnd, pre.current !== null);
+    line.pre = analysis.pre;
+    if (analysis.commentOnly && pre.current) {
+      // 注释独占行被预处理器连同换行删除，已打开的 `<pre>` 直接延续到下一行。
+      line.swallow = true;
+    } else if (analysis.pre) {
+      const active = (pre.current ??= openPre(lineStart, lineEnd));
+      active.end = Math.max(active.end, lineEnd);
+      active.awaitingNewline = true;
+      line.trim = true;
+    } else if (pre.current) {
+      closePre();
+    }
+    return analysis.pre;
   };
 
   const contentLine = (): void => {
@@ -317,6 +416,13 @@ export function normalizeBlocks(
   };
 
   const endLine = (): void => {
+    if (line.pre) {
+      if (!line.swallow) {
+        pushPreNewline();
+      }
+      line = lineState(false, true);
+      return;
+    }
     if (line.visible) {
       contentLine();
     } else if (line.comment && !line.hasSwitch && line.beganAfterNewline) {
@@ -353,6 +459,33 @@ export function normalizeBlocks(
   const addText = (node: WikitextSyntaxNode, start: number, end: number): void => {
     const text = source.slice(start, end);
     for (const segment of splitTextLines(text, start)) {
+      if (beginLine(segment.start)) {
+        // 注释独占行整行被吞并，行内空白不进入 `<pre>`。
+        if (!line.swallow) {
+          let lineText = segment.text;
+          let lineStart = segment.start;
+          if (line.trim === true && lineText.length > 0) {
+            // 只去掉注释删除后的第一个前导空格，其余缩进与行尾空白都保留。
+            if (lineText.startsWith(" ")) {
+              lineText = lineText.slice(1);
+              lineStart++;
+            }
+            line.trim = false;
+          }
+          if (lineText.length > 0) {
+            pre.current?.pieces.push({
+              kind: "syntax",
+              syntax: node,
+              text: lineText,
+              start: lineStart,
+            });
+          }
+        }
+        if (segment.hasNewline) {
+          endLine();
+        }
+        continue;
+      }
       if (!line.visible && !BLANK_TEXT.test(segment.text)) {
         markVisible();
       }
@@ -383,7 +516,13 @@ export function normalizeBlocks(
       continue;
     }
 
-    const special = specialBlock(context, node, index, nodes, depth, limit);
+    if (beginLine(node.range[0])) {
+      // 预格式化行内的模板、链接、HTML 等仍按行内解析，只由块级规则决定 `<pre>` 包裹。
+      pre.current?.pieces.push(...piecesFromNodes([node]));
+      continue;
+    }
+
+    const special = specialBlock(context, node, index, nodes, depth, limit, buildBlocks);
     if (special === "skip") {
       continue;
     }

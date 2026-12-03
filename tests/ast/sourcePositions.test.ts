@@ -25,19 +25,22 @@ describe("semantic source positions", () => {
   });
 
   it("advances the start of trimmed leading whitespace", () => {
-    const document = parse("  hello");
-    const [text] = texts("  hello");
+    // 行首空格在文档根已是预格式化；容器行内内容的边缘空白仍由 trimInlinePieces 裁剪。
+    const source = "<div> hello</div>";
+    const document = parse(source);
+    const [text] = texts(source);
     if (!text || text.type !== "text") {
       throw new Error("expected a text node");
     }
     expect(text.value).toBe("hello");
-    expect(spanOf(text)).toEqual([2, 7]);
+    expect(spanOf(text)).toEqual([6, 11]);
     expect(getSourceText(document, text)).toBe("hello");
   });
 
   it("leaves generated list joins without origin or position", () => {
-    const document = parse("* a\n  b");
-    const nodes = texts("* a\n  b");
+    const source = "* a\nb";
+    const document = parse(source);
+    const nodes = texts(source);
     expect(nodes.map((node) => (node.type === "text" ? node.value : ""))).toEqual(["a", " ", "b"]);
     const [, join, tail] = nodes;
     if (!join || join.type !== "text" || !tail || tail.type !== "text") {
@@ -45,7 +48,7 @@ describe("semantic source positions", () => {
     }
     expect(join.origin).toBeUndefined();
     expect(join.value).toBe(" ");
-    expect(spanOf(tail)).toEqual([6, 7]);
+    expect(spanOf(tail)).toEqual([4, 5]);
     expect(getSourceText(document, tail)).toBe("b");
   });
 

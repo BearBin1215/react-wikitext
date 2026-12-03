@@ -52,7 +52,7 @@ The default pipeline handles common constructs as follows. See [Syntax support](
 | Construct                               | Default behavior                                                                                                        | Details                                                                 |
 | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | Paragraphs, inline formatting, headings | Two or more blank lines split paragraphs; headings emit `<h1>`–`<h6>` and join the TOC                                  | [Text and blocks](./syntax-support.mdx#text-and-blocks)                 |
-| Lists and definition lists              | `*` / `#` produce nested lists; continuation lines join the current item                                                | [Lists and tables](./syntax-support.mdx#lists-and-tables)               |
+| Lists and definition lists              | `*` / `#` produce nested lists; continuation lines join the current item; leading-space lines end the list              | [Lists and tables](./syntax-support.mdx#lists-and-tables)               |
 | Tables                                  | `wikitable` gets the MediaWiki 1.43 appearance; plain tables keep the browser default and scroll horizontally on mobile | [Lists and tables](./syntax-support.mdx#lists-and-tables)               |
 | Internal, external, and bare links      | Internal links are not navigable by default; external links validate protocols; `javascript:` becomes readable text     | [Links and images](./links-and-images.mdx)                              |
 | Templates, parser functions, arguments  | Not evaluated; emitted as placeholders. `/expand` expands the supported subset                                          | [Templates and functions](./syntax-support.mdx#templates-and-functions) |
@@ -135,7 +135,6 @@ These limits come from parser capabilities or project scope and will not disappe
 | Images are not loaded by default        | A host resolver must authorize them                                                                                   |
 | Unmatched nested wikitext table markers | The whole table degrades; matched nested tables and nested HTML `<table>` work                                        |
 | Duplicate reference definitions         | The first definition wins and a diagnostic is produced                                                                |
-| Leading spaces                          | Treated as normal text; no preformatted semantics                                                                     |
 | Limited table of contents               | No scroll synchronization, collapse, or sticky behavior                                                               |
 | Synchronous parse limits                | Dense 100 KB text can block the main thread; use a worker                                                             |
 | No editor SDK                           | No CodeMirror, editing transactions, bidirectional selection, or source rewriting                                     |

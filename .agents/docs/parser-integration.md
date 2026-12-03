@@ -186,7 +186,7 @@ closed, closing, selfClosing, subtype, extension
 - text token 的 `data` 保留原始实体；语义归一化时用 `entities` 的 `decodeHTML` 解码一次。后续阶段不再解码。
 - 不在文本组件里把 `\n` 转 `<br>`；单换行折叠为空格，空行切段。
 - nowiki/pre 中的实体同样解码，但不再解析其中的 wiki 标记。
-- 行首空格 preformatted text 当前按普通文本处理，见[路线图](./roadmap.md)。
+- 行首空格在语法树中仍是普通 text token；语义归一化生成 `preformatted`，见[渲染规范](./rendering-spec.md#31-段落与文本)。跨行注释/模板的边界见[路线图](./roadmap.md#21-空行与段落规则的已知偏差)。
 
 ## 5. `retainSyntax`
 

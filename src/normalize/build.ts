@@ -22,7 +22,8 @@ export function buildSemanticTree(
     ...(options.maxDepth === undefined ? {} : { maxDepth: options.maxDepth }),
     ...(options.diagnostics === undefined ? {} : { diagnostics: options.diagnostics }),
     ...(options.sourceId === undefined ? {} : { sourceId: options.sourceId }),
-    buildBlocks: (nodes, limit, depth) => normalizeBlocks(context, nodes, limit, depth),
+    buildBlocks: (nodes, limit, depth, blockOptions) =>
+      normalizeBlocks(context, nodes, limit, depth, blockOptions),
   });
   const children = normalizeBlocks(context, syntax.children);
   return {

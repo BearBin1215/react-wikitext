@@ -31,6 +31,8 @@
 
 - 一个 text token 可能包含多个段落（例如 `a\n\nb` 是单个 token），不能假设 token 与 `<p>` 1:1。
 - 按物理行扫描 text token：行内单个换行折叠为空格；只含空格或制表符的行是空行。
+- **行首空格预格式化**：删除注释后行首为空格（制表符不算）、行内没有块级 HTML 标签、且首个非空白内容不是 `{|` 时，该行进入预格式化；每行只去掉第一个前导空格，其余缩进与行尾空白保留。连续行合并为一个 `preformatted` 节点（HAST `<pre>`）；不含前导空格的空行结束预格式化，只含空格的行在已打开的 `<pre>` 内延续并贡献一个空行；注释独占行连同换行被吞并，不打断 `<pre>`。每个预格式化行保留自己的换行，节点末尾补一个换行。行内标记（粗体、链接、模板、行内 HTML）继续解析，不做转义。
+- **预格式化范围**：`blockquote` 内容（含嵌套容器）禁用；wikitext 表格单元格与 `div`、`center` 容器启用，但单元格首行不参与判定（该行以表格标记开头）；列表遇到行首空格行或表格起始行时结束。
 - 空行按 MediaWiki `BlockLevelPass` 规则计数：1 个空行普通分段；2 个空行把生成的 `lineBreak` 附着在下一段开头；3 个空行生成独立的 `lineBreak` 段落；之后每多 2 个空行增加一个 `lineBreak`，附着与独立交替（4 个为独立 + 附着，依此类推）。
 - 行首空行与行末空行同样计数。文档根在末尾换行后补一个虚拟空行：末尾 1 个换行不分段，2–3 个换行生成 1 个 `<br>` 段落，4–5 个生成 2 个，依此类推；子容器不补计该虚拟空行。
 - 注释独占行（允许前后空格或制表符，可连续多个注释）在行首位于前一换行之后、行尾有换行时整行连同换行被吞并，不参与分段；文档第一行不吞并。注释节点仍保留在语义树中。
@@ -57,7 +59,7 @@
   - `:` → `<dl><dd>`
 - 用字符栈比较相邻行的公共前缀，生成嵌套 `list` / `listItem` 或 `definitionList` / `definitionTerm` / `definitionDescription`。
 - 同一行内容使用与该行 range 相交的语法子节点做行内归一化；标记本身不进入正文。
-- **续行**：下一行不以列表标记开头、且不是空行/块级边界时，算作当前列表项的内容，行间折叠为空格。
+- **续行**：下一行不以列表标记开头、且不是空行/块级边界时，算作当前列表项的内容，行间折叠为空格。以单个空格开头的行为预格式化行，结束当前列表。
 - **同行块级 HTML**：列表项行内完整开闭的块级 HTML（`div`、`p`、`blockquote`、`center`、`pre`、`table` 等）按块级归一化，作为列表项的子节点；块内仍按普通块级规则处理。未在同一行闭合的块级 HTML 仍按行内处理并降级为 `unknown`；wikitext 表格继续结束列表。同一列表项内未闭合的禁止标签会保持抑制状态，后续块级 HTML 不能绕过其内容丢弃。
 - **定义列表拆分**：`;` 行的顶层 `:` 分隔符由语法树的 `dd` token 识别，不要求冒号两侧有空白；链接、URL、模板、HTML 标签属性中的冒号不参与拆分。`;name:Definition` 与 `; term : definition` 都生成 `dt` + `dd`，分隔冒号本身不进入正文。
 - **边界**：空行、标题、表格、块级 HTML、`{|`、行首 `|`/`!`、水平线等结束当前列表；在表格单元格内，列表扫描受单元格内容 range 限制。
@@ -68,7 +70,7 @@
 - `td[subtype=caption]` → `tableCaption`；多个 caption 只取第一个。wikitext caption 的属性（如 `align`）保存在 `tableCaption.attributes`，与源码 HTML caption 使用同一属性白名单。
 - 直接作为 `table` 子节点的连续 `td` 单元格组成隐式 `tableRow`；遇到显式 `tr` 或表格结束时，结束当前行。
 - 显式 `tr` 只有在包含至少一个 `td` 时才生成 `tableRow`；空行或只含 caption 的行不产生行节点。
-- 单元格内容默认行内归一化；存在列表、定义列表、标题、表格、块级扩展、块级/禁止 HTML，或 text 含空行分段时，改为块级归一化，并把范围限制在单元格内容内。
+- 单元格内容默认行内归一化；存在列表、定义列表、标题、表格、块级扩展、块级/禁止 HTML、行首空格预格式化行（单元格首行除外），或 text 含空行分段时，改为块级归一化，并把范围限制在单元格内容内。
 - 表格属性、行属性、单元格属性从语法属性读取，保留原始 `WikitextAttribute`，安全过滤在 HAST 阶段完成。
 - **wikitext 嵌套表格**：若表格源码范围内 `{|` 数量大于 1 且 `|}` 少于 `{|`，整张表转换为 `unknown`，`reason: "nestedTableUnsupported"`，不伪造嵌套结构。
 - HTML `<table>` 嵌套由 HTML 块级配对处理，可正常渲染。
@@ -81,7 +83,7 @@
 - 禁止标签转换为 `htmlElement`，`blocked: true`，内容整对丢弃。
 - 未知 HTML 分类转换为 `unknown`，`parserType: "html"`，显示源码卡片。
 - `meta`、`link` 不产生元素。
-- 块级 HTML 的子内容：`p`、`h1`–`h6`、`li`、`dt`、`dd`、`td`、`th`、`caption` 以及 `ul`、`ol`、`dl`、`table`、`tr`、`div`、`center`、`blockquote` 等容器，在内容含标题、列表、表格、块级扩展或块级/禁止 HTML 时按块级归一化，否则按行内归一化；`blockquote` 例外，始终按块级归一化，使纯文本内容包在 `<p>` 中（与 MediaWiki 一致）。
+- 块级 HTML 的子内容：`p`、`h1`–`h6`、`li`、`dt`、`dd`、`td`、`th`、`caption` 以及 `ul`、`ol`、`dl`、`table`、`tr`、`div`、`center`、`blockquote` 等容器，在内容含标题、列表、表格、块级扩展或块级/禁止 HTML 时按块级归一化，否则按行内归一化；`blockquote` 例外，始终按块级归一化并禁用缩进预格式化；`div`、`center` 在内容含行首空格预格式化行时也改为块级归一化。
 - 按块级归一化的容器内容（`blockquote`、含块级结构的 `div` 等）与根文档共用同一分行与分段规则，但不补计文档末尾的虚拟空行；已知偏差见[路线图](./roadmap.md#21-空行与段落规则的已知偏差)。
 
 ### 3.6 块级扩展与独占一行结构
@@ -120,6 +122,7 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 | `strong` / `emphasis` | `<b>` / `<i>` | 粗斜状态机的输出；粗斜同时开启为 `<i><b>` |
 | `thematicBreak` | `<hr class="wikitext-hr" data-node-id="…">` | |
 | `lineBreak` | `<br>` | 由空行规则生成的换行；节点不带来源 |
+| `preformatted` | `<pre class="wikitext-pre">` | 行首空格生成的预格式化；保留换行与缩进，子节点为行内节点 |
 | `link` | `<a>` 或 `<span class="wikitext-link">` | 取决于 resolver 与 URL 校验；外链同时带 `wikitext-ext-link external text/free/autonumber` |
 | `file` | `<figure>` / `<span class="wikitext-file">` | 由格式/对齐决定包装；带 `typeof`、`mw-default-size`、`mw-halign-*`、`mw-file-description`，授权图片附加 `mw-file-element` |
 | `list` / `listItem` | `<ul>`/`<ol>` + `<li>` | 列表带 `wikitext-list--ul`/`wikitext-list--ol`，条目带 `wikitext-list__item` |

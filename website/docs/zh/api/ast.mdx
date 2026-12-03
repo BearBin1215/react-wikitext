@@ -71,6 +71,7 @@ declare module "react-wikitext/ast" {
 | `heading`                                                     | `level` 1–6、`children`                                                                            |
 | `thematicBreak`                                               | —                                                                                                  |
 | `lineBreak`                                                   | —（由空行规则生成，无来源）                                                                        |
+| `preformatted`                                                | `children`（行首空格生成的预格式化，保留换行与缩进）                                               |
 | `link`                                                        | `kind: "internal" \| "external" \| "bareExternal"`、`target`、可选 `page` / `fragment`、`children` |
 | `file`                                                        | `name`、`parameters`、`captionKind`、`attributes`、可选 `block`、`children`                        |
 | `list`                                                        | `ordered`、`children`                                                                              |

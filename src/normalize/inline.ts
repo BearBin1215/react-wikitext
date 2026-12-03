@@ -28,7 +28,7 @@ import { needsBlockNormalization } from "./block-policy";
 import { decodeText } from "./text";
 
 /** 合成文本的来源；合成片段不带 `origin/position`。 */
-type InlineGeneratedReason = "list-join";
+type InlineGeneratedReason = "list-join" | "pre-newline";
 
 /**
  * 行内片段：来自源码语法节点（可附带从源码截取的文本）、归一化生成的文本，
@@ -166,7 +166,16 @@ function appendSourceText(
 }
 
 /** 追加归一化生成的文本；不写 `origin/position`，避免指向无关源码。 */
-function appendGeneratedText(builder: InlineState, raw: string): void {
+function appendGeneratedText(
+  builder: InlineState,
+  raw: string,
+  reason: InlineGeneratedReason,
+): void {
+  if (reason === "pre-newline") {
+    // 预格式化文本内的换行是内容本身，不能被行内规则折叠成空格。
+    builder.pending.push({ type: "text", id: "", value: raw });
+    return;
+  }
   const value = textValue(raw);
   if (value === "") {
     return;
@@ -717,7 +726,7 @@ export function normalizeInlinePieces(
 
   for (const piece of pieces) {
     if (piece.kind === "generated") {
-      appendGeneratedText(state, piece.text);
+      appendGeneratedText(state, piece.text, piece.reason);
       continue;
     }
     if (piece.kind === "node") {

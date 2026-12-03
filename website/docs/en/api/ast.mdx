@@ -71,6 +71,7 @@ After the augmentation, register a matching converter during preparation; otherw
 | `heading`                                                     | `level` 1–6, `children`                                                                                |
 | `thematicBreak`                                               | —                                                                                                      |
 | `lineBreak`                                                   | — (generated from blank-line runs; no origin)                                                          |
+| `preformatted`                                                | `children` (preformatted text from leading spaces; keeps newlines and indentation)                     |
 | `link`                                                        | `kind: "internal" \| "external" \| "bareExternal"`, `target`, optional `page` / `fragment`, `children` |
 | `file`                                                        | `name`, `parameters`, `captionKind`, `attributes`, optional `block`, `children`                        |
 | `list`                                                        | `ordered`, `children`                                                                                  |

@@ -1,5 +1,5 @@
 import type { WikitextNode, WikitextSyntaxNode } from "../ast/model";
-import type { NormalizeContext } from "./context";
+import type { NormalizeBlockBuilder, NormalizeContext } from "./context";
 import { nodeLocation } from "./context";
 import {
   BLOCK_CONTENT_TAGS,
@@ -16,15 +16,12 @@ import {
 } from "./inline";
 import { syntaxAttributes } from "./fields";
 import { decodeRawText, findBlankLine } from "./text";
+import { allowsIndentPre, hasPreformattedLine } from "./preformatted";
 
 const STOP_TAGS = new Set(["heading", "hr", "table", "list", "redirect"]);
 
 /** 块级 HTML 子内容归一化的回调；由调用方注入，避免与 blocks 模块形成循环依赖。 */
-export type BuildBlockNodes = (
-  nodes: readonly WikitextSyntaxNode[],
-  limit: number,
-  depth: number,
-) => WikitextNode[];
+export type BuildBlockNodes = NormalizeBlockBuilder;
 
 interface HtmlBlockResult {
   readonly node: WikitextNode;
@@ -152,15 +149,21 @@ export function normalizeHtmlBlock(
       },
     ];
   } else if (tag === "blockquote") {
-    // MediaWiki 会给 blockquote 的文本内容包上段落。
-    children = buildBlocks(effectiveInner, contentLimit, depth + 1);
+    // MediaWiki 会给 blockquote 的文本内容包上段落，并且不允许行首空格预格式化。
+    children = buildBlocks(effectiveInner, contentLimit, depth + 1, {
+      disablePreformatted: true,
+    });
   } else if (INLINE_CONTENT_BLOCK_TAGS.has(tag) || BLOCK_CONTENT_TAGS.has(tag)) {
-    children = needsBlockNormalization(effectiveInner)
-      ? buildBlocks(effectiveInner, contentLimit, depth + 1)
-      : normalizeInlinePieces(
-          context,
-          trimInlinePieces(piecesWithin(effectiveInner, source, contentLimit)),
-        );
+    // 行内容器（p、li、td 等）不启用缩进预格式化；div/center 含预格式化行时才按块级归一化。
+    const preformatted =
+      allowsIndentPre(tag) && hasPreformattedLine(context, effectiveInner, contentLimit);
+    children =
+      needsBlockNormalization(effectiveInner) || preformatted
+        ? buildBlocks(effectiveInner, contentLimit, depth + 1)
+        : normalizeInlinePieces(
+            context,
+            trimInlinePieces(piecesWithin(effectiveInner, source, contentLimit)),
+          );
   } else {
     children = [];
   }

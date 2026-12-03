@@ -4,6 +4,7 @@ import type { WikitextSourceAttributes, WikitextSourceAttributesMode } from "./t
 /** 块级展示的语义节点类型；依据语义与转换结构，不依据站点 CSS。 */
 const BLOCK_NODE_TYPES: ReadonlySet<string> = new Set([
   "paragraph",
+  "preformatted",
   "heading",
   "list",
   "listItem",

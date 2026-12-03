@@ -1,19 +1,21 @@
 import type { WikitextNode, WikitextSyntaxNode } from "../ast/model";
-import type { NormalizeContext } from "./context";
+import type { NormalizeBlockBuilder, NormalizeContext } from "./context";
 import { nodeLocation } from "./context";
 import { trimInlinePieces, piecesFromNodes, normalizeInlinePieces } from "./inline";
 import { hasBlankLine } from "./text";
 import { needsBlockNormalization } from "./block-policy";
 import { childOfType, syntaxAttributes } from "./fields";
+import { hasPreformattedLine } from "./preformatted";
 
-type BlockBuilder = (
-  nodes: readonly WikitextSyntaxNode[],
-  limit: number,
-  depth: number,
-) => WikitextNode[];
+type BlockBuilder = NormalizeBlockBuilder;
 
 function cellNeedsBlocks(context: NormalizeContext, inner: WikitextSyntaxNode): boolean {
   if (needsBlockNormalization(inner.children)) {
+    return true;
+  }
+  if (
+    hasPreformattedLine(context, inner.children, inner.range[1], { suppressFirstLinePre: true })
+  ) {
     return true;
   }
   return inner.children.some(
@@ -33,7 +35,9 @@ function cellContent(
     return [];
   }
   if (buildBlocks && cellNeedsBlocks(context, inner)) {
-    return buildBlocks(inner.children, inner.range[1], depth + 1);
+    return buildBlocks(inner.children, inner.range[1], depth + 1, {
+      suppressFirstLinePre: true,
+    });
   }
   return normalizeInlinePieces(
     context,

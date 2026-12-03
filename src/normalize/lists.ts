@@ -12,6 +12,7 @@ import {
   trackBannedTag,
 } from "./html";
 import { normalizeHtmlBlock, type BuildBlockNodes } from "./html-block";
+import { commentRanges, isPreformattedLine, isTableStartLine } from "./preformatted";
 import {
   hasMeaningfulPieces,
   normalizeInlinePieces,
@@ -301,6 +302,7 @@ export function normalizeList(
   const { positions, source } = context;
   const startIndex = positions.lineAt(node.range[0]);
   const collected: ListLine[] = [];
+  const comments = commentRanges(nodes);
   let stop = startIndex;
 
   for (let index = startIndex; index < positions.lineCount; index++) {
@@ -322,6 +324,14 @@ export function normalizeList(
       continue;
     }
     if (index === startIndex) {
+      break;
+    }
+    if (isTableStartLine(context, comments, lineStart, end)) {
+      // 行首空白之后是表格起始，表格行不是列表续行。
+      break;
+    }
+    if (isPreformattedLine(context, comments, lineStart, end, false)) {
+      // 行首空格属于预格式化，结束当前列表并由块级规则处理。
       break;
     }
     if (!text.trim() || BLOCK_START.test(text)) {

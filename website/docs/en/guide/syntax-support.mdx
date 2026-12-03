@@ -11,29 +11,29 @@ With `/expand`, resolvers, `handlers`, or component overrides, output changes. R
 
 ## Text and blocks
 
-| Construct                         | Status | Default output                         | Notes                                                                                         |
-| --------------------------------- | ------ | -------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Paragraphs                        | Render | `<p class="wikitext-paragraph">`       | Blank lines follow MediaWiki rules; extra blank lines render `<br>`; single newlines collapse |
-| `'''bold'''`, `''italic''`        | Render | `<b>`, `<i>`                           | Both produce `<i><b>…</b></i>`                                                                |
-| `== Heading ==`, source `h1`–`h6` | Render | `<h1>`–`<h6 class="wikitext-heading">` | Participates in anchors and the TOC                                                           |
-| `----`                            | Render | `<hr class="wikitext-hr">`             |                                                                                               |
-| Leading spaces                    | Render | Plain text                             | No preformatted semantics                                                                     |
-| `<!-- comment -->`                | Ignore | No output                              |                                                                                               |
-| `[[Category:…]]`                  | Render | Category footer                        | Not in the body; sort keys are hidden                                                         |
-| `__TOC__`, `__NOTOC__`            | Render | TOC control                            | Only affects the TOC                                                                          |
-| `#REDIRECT` on the first line     | Render | Redirect banner                        | Skips the body; does not load the target                                                      |
+| Construct                         | Status | Default output                         | Notes                                                                                                                      |
+| --------------------------------- | ------ | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Paragraphs                        | Render | `<p class="wikitext-paragraph">`       | Blank lines follow MediaWiki rules; extra blank lines render `<br>`; single newlines collapse                              |
+| `'''bold'''`, `''italic''`        | Render | `<b>`, `<i>`                           | Both produce `<i><b>…</b></i>`                                                                                             |
+| `== Heading ==`, source `h1`–`h6` | Render | `<h1>`–`<h6 class="wikitext-heading">` | Participates in anchors and the TOC                                                                                        |
+| `----`                            | Render | `<hr class="wikitext-hr">`             |                                                                                                                            |
+| Leading spaces                    | Render | `<pre class="wikitext-pre">`           | Strips one leading space per line; inline markup still parses; not in `blockquote`, table-start lines, or cell first lines |
+| `<!-- comment -->`                | Ignore | No output                              |                                                                                                                            |
+| `[[Category:…]]`                  | Render | Category footer                        | Not in the body; sort keys are hidden                                                                                      |
+| `__TOC__`, `__NOTOC__`            | Render | TOC control                            | Only affects the TOC                                                                                                       |
+| `#REDIRECT` on the first line     | Render | Redirect banner                        | Skips the body; does not load the target                                                                                   |
 
 ## Lists and tables
 
-| Construct                               | Status  | Default output                        | Notes                                                                          |
-| --------------------------------------- | ------- | ------------------------------------- | ------------------------------------------------------------------------------ |
-| `*`, `#`                                | Render  | Nested `<ul>` / `<ol>`                | Continuation lines join the current item                                       |
-| `;`, `:`                                | Render  | `<dl>` / `<dt>` / `<dd>`              | Supports `; term : definition` and compact forms                               |
-| `{\| … \|}`                             | Render  | `<table><caption>…</caption><tbody>…` | Cells use `<th>` / `<td>`                                                      |
-| Table, row, cell attributes             | Render  | Allowlisted attributes                | `style` keeps a safe subset; event attributes and `id` are dropped             |
-| `colspan`, `rowspan`                    | Render  | Logical grid plus filler cells        | Clamped to the table; fillers carry compat classes                             |
-| Unmatched nested wikitext table markers | Degrade | Source card                           | The whole table degrades; matched nested tables and nested HTML `<table>` work |
-| `data-*` on tables                      | Render  | Safe values kept                      | Reserved names such as `data-node-id` are rejected                             |
+| Construct                               | Status  | Default output                        | Notes                                                                                              |
+| --------------------------------------- | ------- | ------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `*`, `#`                                | Render  | Nested `<ul>` / `<ol>`                | Continuation lines join the current item; a leading-space line ends the list (table rows excepted) |
+| `;`, `:`                                | Render  | `<dl>` / `<dt>` / `<dd>`              | Supports `; term : definition` and compact forms                                                   |
+| `{\| … \|}`                             | Render  | `<table><caption>…</caption><tbody>…` | Cells use `<th>` / `<td>`                                                                          |
+| Table, row, cell attributes             | Render  | Allowlisted attributes                | `style` keeps a safe subset; event attributes and `id` are dropped                                 |
+| `colspan`, `rowspan`                    | Render  | Logical grid plus filler cells        | Clamped to the table; fillers carry compat classes                                                 |
+| Unmatched nested wikitext table markers | Degrade | Source card                           | The whole table degrades; matched nested tables and nested HTML `<table>` work                     |
+| `data-*` on tables                      | Render  | Safe values kept                      | Reserved names such as `data-node-id` are rejected                                                 |
 
 ## Links and media
 
