@@ -110,19 +110,8 @@ export function analyzePreformattedLine(
   return { pre: preOpen || masked.text.trim() !== "", commentOnly: false };
 }
 
-/** 该物理行的首个非空白内容是否为 wikitext 表格起始；列表续行据此结束列表。 */
-export function isTableStartLine(
-  context: NormalizeContext,
-  comments: readonly CommentRange[],
-  lineStart: number,
-  lineEnd: number,
-): boolean {
-  const masked = maskLineComments(context.source, lineStart, lineEnd, comments);
-  return masked !== null && TABLE_START.test(masked.text);
-}
-
 /** 该物理行是否按行首空格进入预格式化。 */
-export function isPreformattedLine(
+function isPreformattedLine(
   context: NormalizeContext,
   comments: readonly CommentRange[],
   lineStart: number,

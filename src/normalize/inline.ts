@@ -27,9 +27,6 @@ import {
 import { needsBlockNormalization } from "./block-policy";
 import { decodeText } from "./text";
 
-/** 合成文本的来源；合成片段不带 `origin/position`。 */
-type InlineGeneratedReason = "list-join" | "pre-newline";
-
 /**
  * 行内片段：来自源码语法节点（可附带从源码截取的文本）、归一化生成的文本，
  * 或现成的语义节点（例如块级规则产生的 `lineBreak`）。
@@ -45,7 +42,7 @@ export type InlinePiece =
       readonly start: number;
     }
   | { readonly kind: "syntax"; readonly syntax: WikitextSyntaxNode }
-  | { readonly kind: "generated"; readonly text: string; readonly reason: InlineGeneratedReason }
+  | { readonly kind: "generated"; readonly text: string }
   | { readonly kind: "node"; readonly node: WikitextNode };
 
 interface InlineOptions {
@@ -163,24 +160,6 @@ function appendSourceText(
     return;
   }
   builder.pending.push(makeText(context, value, syntax, { start, end: start + raw.length }));
-}
-
-/** 追加归一化生成的文本；不写 `origin/position`，避免指向无关源码。 */
-function appendGeneratedText(
-  builder: InlineState,
-  raw: string,
-  reason: InlineGeneratedReason,
-): void {
-  if (reason === "pre-newline") {
-    // 预格式化文本内的换行是内容本身，不能被行内规则折叠成空格。
-    builder.pending.push({ type: "text", id: "", value: raw });
-    return;
-  }
-  const value = textValue(raw);
-  if (value === "") {
-    return;
-  }
-  builder.pending.push({ type: "text", id: "", value });
 }
 
 interface HtmlFrame {
@@ -726,7 +705,8 @@ export function normalizeInlinePieces(
 
   for (const piece of pieces) {
     if (piece.kind === "generated") {
-      appendGeneratedText(state, piece.text, piece.reason);
+      // 生成文本不写 `origin/position`，避免指向无关源码。
+      state.pending.push({ type: "text", id: "", value: piece.text });
       continue;
     }
     if (piece.kind === "node") {

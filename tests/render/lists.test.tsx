@@ -12,10 +12,21 @@ describe("lists", () => {
     expect(html).not.toContain("* a");
   });
 
-  it("attaches continuation lines to the current item", () => {
-    const html = render("* first\ncontinued here\n* second");
-    expect(html).toContain("first continued here");
-    expect(html.match(/<li /gu)).toHaveLength(2);
+  it("ends a list at a non-list line and starts a new list after it", () => {
+    const html = render("* 甲\n续行\n* 乙");
+    expect(html).toContain('<li class="wikitext-list__item">甲</li>');
+    expect(html).toContain('<p class="wikitext-paragraph">续行</p>');
+    expect(html).toContain('<li class="wikitext-list__item">乙</li>');
+    expect(html.match(/wikitext-list--ul/gu)).toHaveLength(2);
+    expect(html).not.toContain("甲 续行");
+  });
+
+  it("ends a definition list at a non-list line", () => {
+    const html = render("; term\n续行\n: def");
+    expect(html).toContain('<dt class="wikitext-list__item">term</dt>');
+    expect(html).toContain('<p class="wikitext-paragraph">续行</p>');
+    expect(html).toContain('<dd class="wikitext-list__item">def</dd>');
+    expect(html.match(/wikitext-list--dl/gu)).toHaveLength(2);
   });
 
   it("renders definition lists and splits term from definition", () => {
@@ -88,7 +99,7 @@ describe("lists", () => {
     expect(html).not.toContain("* item");
   });
 
-  it("renders unclassifiable lines after a list as paragraphs", () => {
+  it("renders a stray table-row line after a list as a paragraph", () => {
     const html = render("* item\n| stray");
     expect(html).toContain('<li class="wikitext-list__item">item</li>');
     expect(html).toContain('<p class="wikitext-paragraph">| stray</p>');
@@ -122,27 +133,21 @@ describe("list item block HTML", () => {
     expect(html).not.toContain("wikitext-unknown");
   });
 
-  it("supports block HTML on a continuation line", () => {
+  it("renders a non-list line after a list as its own paragraph and block HTML", () => {
     const html = render("* first\nsecond <div>block</div>");
-    expect(html).toContain("first second");
+    expect(html).toContain('<li class="wikitext-list__item">first</li>');
+    expect(html).toContain('<p class="wikitext-paragraph">second</p>');
     expect(html).toMatch(/<div class="wikitext-html-block wikitext-html-div"[^>]*>block<\/div>/u);
   });
 
-  it("keeps multi-line block HTML unsupported in list items", () => {
-    const html = render("* item <div>\ntext</div>");
+  it("keeps an unclosed block HTML tag on a list line unsupported", () => {
+    const html = render("* item <div>");
     expect(html).toContain("Unsupported node: html");
     expect(html).not.toContain("wikitext-html-div");
   });
 
   it("does not let block HTML escape an unclosed banned tag", () => {
     const html = renderViewWithConfig("* a <script>secret <div>x</div>", scriptConfig);
-    expect(html).toContain("Blocked HTML: script");
-    expect(html).not.toContain("secret");
-    expect(html).not.toContain("wikitext-html-div");
-  });
-
-  it("keeps banned suppression across continuation lines", () => {
-    const html = renderViewWithConfig("* a <script>\nsecret <div>x</div>", scriptConfig);
     expect(html).toContain("Blocked HTML: script");
     expect(html).not.toContain("secret");
     expect(html).not.toContain("wikitext-html-div");

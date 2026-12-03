@@ -308,7 +308,7 @@ export function normalizeBlocks(
     if (!state) {
       return;
     }
-    state.pieces.push({ kind: "generated", text: "\n", reason: "pre-newline" });
+    state.pieces.push({ kind: "generated", text: "\n" });
     state.awaitingNewline = false;
   };
 

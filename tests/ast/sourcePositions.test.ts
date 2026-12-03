@@ -37,17 +37,16 @@ describe("semantic source positions", () => {
     expect(getSourceText(document, text)).toBe("hello");
   });
 
-  it("leaves generated list joins without origin or position", () => {
+  it("ends a list at a non-list line and keeps both text ranges exact", () => {
     const source = "* a\nb";
     const document = parse(source);
     const nodes = texts(source);
-    expect(nodes.map((node) => (node.type === "text" ? node.value : ""))).toEqual(["a", " ", "b"]);
-    const [, join, tail] = nodes;
-    if (!join || join.type !== "text" || !tail || tail.type !== "text") {
-      throw new Error("expected three text nodes");
+    expect(nodes.map((node) => (node.type === "text" ? node.value : ""))).toEqual(["a", "b"]);
+    const [head, tail] = nodes;
+    if (!head || head.type !== "text" || !tail || tail.type !== "text") {
+      throw new Error("expected two text nodes");
     }
-    expect(join.origin).toBeUndefined();
-    expect(join.value).toBe(" ");
+    expect(spanOf(head)).toEqual([2, 3]);
     expect(spanOf(tail)).toEqual([4, 5]);
     expect(getSourceText(document, tail)).toBe("b");
   });

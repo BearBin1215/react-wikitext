@@ -3,7 +3,6 @@ import { WikitextParseError } from "../ast/errors";
 import type { NormalizeContext } from "./context";
 import { nodeLocation } from "./context";
 import {
-  BLOCK_TAG_SOURCE,
   classifyHtmlTag,
   htmlTagName,
   isBlockHtmlStart,
@@ -12,7 +11,6 @@ import {
   trackBannedTag,
 } from "./html";
 import { normalizeHtmlBlock, type BuildBlockNodes } from "./html-block";
-import { commentRanges, isPreformattedLine, isTableStartLine } from "./preformatted";
 import {
   hasMeaningfulPieces,
   normalizeInlinePieces,
@@ -21,16 +19,11 @@ import {
 } from "./inline";
 
 const LIST_PREFIX = /^([*#;:]+)[ \t]*/u;
-const BLOCK_START = new RegExp(
-  `^(?:={1,6}[^=\\n].*={1,6}[ \\t]*$|\\{\\||\\||!|<(?:\\/?)(?:${BLOCK_TAG_SOURCE})\\b|----)`,
-  "iu",
-);
 
 interface ListLine {
-  readonly start: number;
   readonly end: number;
   readonly contentStart: number;
-  readonly chars?: string;
+  readonly chars: string;
 }
 
 type VirtualItemTag = "li" | "dt" | "dd";
@@ -38,7 +31,8 @@ type VirtualBlockTag = "ul" | "ol" | "dl";
 
 interface VirtualItem {
   readonly tag: VirtualItemTag;
-  readonly ranges: Array<{ start: number; end: number }>;
+  /** 本行内容的源码区间；只有子列表的容器项没有区间，位置回退到整个列表。 */
+  range?: { start: number; end: number };
   readonly children: VirtualBlock[];
 }
 
@@ -191,17 +185,13 @@ function itemContent(
     emitted = true;
   };
 
-  item.ranges.forEach((range, index) => {
-    if (index > 0) {
-      // 多行列表项用单个空格连接；合成文本不携带源码位置。
-      pieces.push({ kind: "generated", text: " ", reason: "list-join" });
-    }
-    const startIndex = lowerBound(nodes, range.start);
+  if (item.range) {
+    const startIndex = lowerBound(nodes, item.range.start);
     for (const segment of lineSegments(
       context,
       nodes,
       startIndex,
-      range,
+      item.range,
       depth,
       buildBlocks,
       banned,
@@ -214,7 +204,7 @@ function itemContent(
         pieces.push(...segment.pieces);
       }
     }
-  });
+  }
   flushInline(true);
 
   for (const child of item.children) {
@@ -227,10 +217,11 @@ function blockRange(block: VirtualBlock): WikitextRange {
   let start = Number.POSITIVE_INFINITY;
   let end = 0;
   for (const item of block.items) {
-    for (const range of item.ranges) {
-      start = Math.min(start, range.start);
-      end = Math.max(end, range.end);
+    if (!item.range) {
+      continue;
     }
+    start = Math.min(start, item.range.start);
+    end = Math.max(end, item.range.end);
   }
   return start <= end ? [start, end] : [0, 0];
 }
@@ -254,10 +245,9 @@ function buildBlock(
 ): WikitextNode {
   assertDepth(context, depth);
   const children: WikitextNode[] = block.items.map((item) => {
-    const first = item.ranges[0];
-    const last = item.ranges[item.ranges.length - 1];
-    const range: WikitextRange =
-      first && last ? [first.start, last.end] : [syntax.range[0], syntax.range[1]];
+    const range: WikitextRange = item.range
+      ? [item.range.start, item.range.end]
+      : [syntax.range[0], syntax.range[1]];
     const type =
       item.tag === "li"
         ? "listItem"
@@ -302,7 +292,6 @@ export function normalizeList(
   const { positions, source } = context;
   const startIndex = positions.lineAt(node.range[0]);
   const collected: ListLine[] = [];
-  const comments = commentRanges(nodes);
   let stop = startIndex;
 
   for (let index = startIndex; index < positions.lineCount; index++) {
@@ -311,35 +300,16 @@ export function normalizeList(
       break;
     }
     const end = Math.min(lineEnd, limit);
-    const text = source.slice(lineStart, end);
-    const prefix = LIST_PREFIX.exec(text);
-    if (prefix) {
-      collected.push({
-        start: lineStart,
-        end,
-        contentStart: Math.min(lineStart + prefix[0].length, end),
-        chars: prefix[1]!,
-      });
-      stop = index + 1;
-      continue;
-    }
-    if (index === startIndex) {
+    const prefix = LIST_PREFIX.exec(source.slice(lineStart, end));
+    if (!prefix) {
+      // 非列表行结束列表：MediaWiki 在该行另起段落或块级结构，后续列表标记开启新列表。
       break;
     }
-    if (isTableStartLine(context, comments, lineStart, end)) {
-      // 行首空白之后是表格起始，表格行不是列表续行。
-      break;
-    }
-    if (isPreformattedLine(context, comments, lineStart, end, false)) {
-      // 行首空格属于预格式化，结束当前列表并由块级规则处理。
-      break;
-    }
-    if (!text.trim() || BLOCK_START.test(text)) {
-      break;
-    }
-    // 续行的缩进只是排版，不进入语义文本。
-    const indent = text.length - text.trimStart().length;
-    collected.push({ start: lineStart, end, contentStart: Math.min(lineStart + indent, end) });
+    collected.push({
+      end,
+      contentStart: Math.min(lineStart + prefix[0].length, end),
+      chars: prefix[1]!,
+    });
     stop = index + 1;
   }
 
@@ -352,14 +322,6 @@ export function normalizeList(
   let previousChars: string[] = [];
 
   for (const line of collected) {
-    if (!line.chars) {
-      const deepest = stack[stack.length - 1];
-      if (!deepest) {
-        continue;
-      }
-      deepest.item.ranges.push({ start: line.contentStart, end: line.end });
-      continue;
-    }
     const chars = [...line.chars];
     // 先检查前缀深度，避免为超深列表构造几层虚拟块后才递归。
     assertDepth(context, blockDepth + chars.length);
@@ -386,7 +348,6 @@ export function normalizeList(
       }
       const item: VirtualItem = {
         tag: char === ";" ? "dt" : char === ":" ? "dd" : "li",
-        ranges: [],
         children: [],
       };
       block.items.push(item);
@@ -399,16 +360,16 @@ export function normalizeList(
         ? findDefinitionSeparator(nodes, line.contentStart, line.end)
         : undefined;
     if (separator) {
-      deepest.item.ranges.push({ start: line.contentStart, end: separator.range[0] });
+      deepest.item.range = { start: line.contentStart, end: separator.range[0] };
       const item: VirtualItem = {
         tag: "dd",
-        ranges: [{ start: separator.range[1], end: line.end }],
+        range: { start: separator.range[1], end: line.end },
         children: [],
       };
       deepest.block.items.push(item);
       stack[chars.length - 1] = { block: deepest.block, item, char: ":" };
     } else {
-      deepest.item.ranges.push({ start: line.contentStart, end: line.end });
+      deepest.item.range = { start: line.contentStart, end: line.end };
     }
     previousChars = chars;
   }
