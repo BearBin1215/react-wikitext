@@ -132,7 +132,7 @@ interface WikitextResolvedLink {
 | `{ target }`        | Override the window target                                    |
 | `{ exists: false }` | Add the MediaWiki red-link `new` class and missing-page title |
 
-Besides ordinary internal links, `resolveLink` is also called for image description pages (`File:{name}`), the category footer (category targets and `Special:Categories`) and redirect targets; only the returned `href` is used.
+Besides ordinary internal links, `resolveLink` is also called for image description pages (`File:{name}`), file `link=` parameters, the category footer (category targets and `Special:Categories`) and redirect targets. Description pages, categories and redirects only use the returned `href`; file `link=` also honors the returned `target`.
 
 ### Images
 

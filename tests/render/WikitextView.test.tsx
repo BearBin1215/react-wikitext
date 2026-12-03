@@ -62,6 +62,13 @@ describe("WikitextView links", () => {
     expect(html).not.toContain('title="Page#Section"');
   });
 
+  it("normalizes underscores, whitespace, and the first letter in link titles", () => {
+    const html = renderView("[[foo__bar]] [[ foo   baz ]]");
+    expect(html).toContain('title="Foo bar"');
+    expect(html).toContain('title="Foo baz"');
+    expect(html).toContain(">foo__bar</span>");
+  });
+
   it("fills empty internal link labels with pipe-trick titles", () => {
     const html = renderView("[[Page (disambiguation)|]] [[Page|]] [[Namespace:Page (context)|]]");
     expect(html.match(/>Page<\/span>/gu)).toHaveLength(3);
@@ -241,9 +248,19 @@ describe("WikitextView fallbacks", () => {
     );
   });
 
+  it("normalizes redirect titles and labels", () => {
+    const html = renderView(
+      "#REDIRECT [[some_target#fr_ag]]",
+      {},
+      { resolveLink: (request) => ({ href: `/wiki/${request.target}` }) },
+    );
+    expect(html).toContain('title="Some target"');
+    expect(html).toContain(">Some target#fr ag</a>");
+  });
+
   it("renders red links when the resolver reports a missing page", () => {
     const html = renderView(
-      "[[Missing page]]",
+      "[[missing_page]]",
       {},
       {
         resolveLink: () => ({

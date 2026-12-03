@@ -134,7 +134,7 @@ interface WikitextResolvedLink {
 | `{ target }`        | 覆盖窗口目标                                       |
 | `{ exists: false }` | 追加 MediaWiki 红链 `new` class 与“页面不存在”标题 |
 
-`resolveLink` 除普通内部链接外，还会用于解析图片说明页（`File:{name}`）、分类底栏（分类目标与 `Special:Categories`）和重定向目标；这些调用同样只使用返回的 `href`。
+`resolveLink` 除普通内部链接外，还会用于解析图片说明页（`File:{name}`）、文件 `link=` 参数、分类底栏（分类目标与 `Special:Categories`）和重定向目标；说明页、分类与重定向只使用返回的 `href`，文件 `link=` 还会采用返回的 `target`。
 
 ### 图片
 

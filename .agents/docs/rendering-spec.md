@@ -49,8 +49,8 @@
 - `hr` → `thematicBreak`。
 - `#REDIRECT` 只有首行被 parser 识别为 `redirect`；语义上转换为 `redirect` 节点。
 - HAST 阶段：如果根的第一个语义子节点是 `redirect`，只渲染重定向横幅并跳过后续正文；其他位置出现的 `redirect` 按横幅渲染。
-- 横幅结构为 `div.redirectMsg.wikitext-redirect[role="note"]`，内部依次是 `p.wikitext-redirect__label`（文案后带冒号）、`ul.redirectText.wikitext-redirect__list > li` 与目标元素；`resolveLink` 返回 `href` 时目标是 `a.wikitext-redirect__target`，否则是无地址 `span`；`title` 为目标页（不含片段）。
-- 重定向显示目标文本（含 `#section`），不自动加载目标页。
+- 横幅结构为 `div.redirectMsg.wikitext-redirect[role="note"]`，内部依次是 `p.wikitext-redirect__label`（文案后带冒号）、`ul.redirectText.wikitext-redirect__list > li` 与目标元素；`resolveLink` 返回 `href` 时目标是 `a.wikitext-redirect__target`，否则是无地址 `span`；`title` 为目标页的规范化标题文本（不含片段）。
+- 重定向标签为规范化标题文本加片段（如 `#section`），不自动加载目标页。
 
 ### 3.3 列表
 
@@ -100,7 +100,7 @@
 - `quote`：流式状态机维护 bold/italic 状态；遇到 `quote` 切换状态，连续相同状态的内容包装为 `b` / `i`。状态在同一个段落内跨物理行延续；粗斜同时开启时输出 `<i><b>…</b></i>`。
 - `html`：行内开/闭标签用栈配对，同名闭合弹出最近开标签；交错标签按就近匹配自动闭合；未闭合标签在块结束时自动闭合；void 标签直接生成自闭合元素；禁止标签进入抑制状态，内容不输出。
 - `link`：内部链接生成 `link(kind: "internal", target, page?, fragment?)`；空标签在渲染期按 pipe trick 从页面标题提取（`[[Page (context)|]]` → `Page`，命名空间不进入标签），无法提取时回退为目标文本并去掉前导 `:`，不输出空链接。
-- 没有显式标签（`[[Page]]`）时标签直接使用目标文本，不去掉前导 `:`，因此 `[[:Category:X]]` 显示 `:Category:X`；`title` 仍去掉前导 `:`。
+- 没有显式标签（`[[Page]]`）时标签直接使用目标文本，不去掉前导 `:`，因此 `[[:Category:X]]` 显示 `:Category:X`；`title` 使用规范化标题文本。
 - 链接目标为空（`[[|x]]`）时不执行反向 pipe trick，目标保持为空，HAST 的 `title` 回退为文档页名。
 - `]]` 之后紧邻的文本作为普通文本输出，不并入链接标签。
 - `ext-link`：外链生成 `link(kind: "external")`；没有标签时保留空 children，由 HAST 阶段按文档顺序生成 `[N]` 和 `autonumber` class。
@@ -130,7 +130,7 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 | `lineBreak` | `<br>` | 由空行规则生成的换行；节点不带来源 |
 | `preformatted` | `<pre class="wikitext-pre">` | 行首空格生成的预格式化；保留换行与缩进，子节点为行内节点 |
 | `link` | `<a>` 或 `<span class="wikitext-link">` | 取决于 resolver 与 URL 校验；外链同时带 `wikitext-ext-link external text/free/autonumber` |
-| `file` | `<figure>` / `<span class="wikitext-file">` | 由格式/对齐决定包装；带 `typeof`、`mw-default-size`、`mw-halign-*`、`mw-file-description`，授权图片附加 `mw-file-element` |
+| `file` | `<figure>` / `<span class="wikitext-file">` | 由格式/对齐决定包装；带 `typeof`、`mw-default-size`、`mw-halign-*`；内层为说明页链接（`mw-file-description`）、`link=` 链接或无链接 `span`，授权图片附加 `mw-file-element` |
 | `list` / `listItem` | `<ul>`/`<ol>` + `<li>` | 列表带 `wikitext-list--ul`/`wikitext-list--ol`，条目带 `wikitext-list__item` |
 | `definitionList` / `Term` / `Description` | `<dl>` + `<dt>`/`<dd>` | class `wikitext-list--dl`；术语与说明带 `wikitext-list__item` |
 | `table` / `Caption` / `Row` / `Cell` | `<table>` + `<caption>`/`<tbody>`/`<tr>`/`<th>`/`<td>` | 具体 class 见第 9 节 |
@@ -162,7 +162,7 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 </span>
 ```
 
-`resolveLink` 返回 `href` 时才生成 `<a class="wikitext-link wikitext-link--resolved" href="…" title="Page" data-node-id="…">`。`href` 经 `sanitizeHref` 处理，`allowRelativeLinks` 默认开启。resolver 返回 `label` 时替换纯文本标签；只返回 `label` 时不生成链接。`title` 使用页面部分（不含 `#fragment`，去掉前导 `:`）；片段只进入 href。resolver 返回 `exists: false` 时追加 `new` class，并在 `title` 末尾追加 `labels.pageDoesNotExist`。`semanticComponents.link` 可替换整个链接结构（有 href 或降级文本都适用）。
+`resolveLink` 返回 `href` 时才生成 `<a class="wikitext-link wikitext-link--resolved" href="…" title="Page" data-node-id="…">`。`href` 经 `sanitizeHref` 处理，`allowRelativeLinks` 默认开启。resolver 返回 `label` 时替换纯文本标签；只返回 `label` 时不生成链接。`title` 使用规范化标题文本（页面部分，不含 `#fragment`）：下划线与连续空白折叠为单个空格、去掉前导冒号、首字母大写；片段只进入 href。resolver 返回 `exists: false` 时追加 `new` class，并在 `title` 末尾追加 `labels.pageDoesNotExist`。`semanticComponents.link` 可替换整个链接结构（有 href 或降级文本都适用）。
 
 ### 6.2 外部链接与裸外链
 
@@ -203,8 +203,10 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 - `typeof` 依次为 `mw:File/Thumb`、`mw:File/Frame`、`mw:File/Frameless`、`mw:File`。
 - 最终宽度未定义（wikitext 与 resolver 都没有提供宽度）且不是 `framed`/`manualthumb` 时追加 `mw-default-size`；resolver 返回宽度时不会追加。有 `alignment` 时追加 `mw-halign-{alignment}`，`class=` 参数作为附加 class。
 - 块级始终输出 `figcaption`（没有说明时为空）；行内不显示说明文字，说明只参与 `alt` 与 `title`。
-- 默认说明页链接由 `resolveLink` 解析 `File:{name}` 得到，命中时包在 `a.mw-file-description.wikitext-file__link` 中；没有 resolver 时不生成说明页链接。
-- 非空 `link=` 参数优先，直接经 `sanitizeHref` 作为地址（不经过 `resolveLink`），`title` 使用文件名；空 `link=` 不生成参数链接，仍使用说明页链接。
+- 没有 `link=` 时，默认说明页链接由 `resolveLink` 解析 `File:{name}` 得到，命中时包在 `a.mw-file-description.wikitext-file__link` 中；没有 resolver 时不生成说明页链接。
+- `link=` 与 MediaWiki 1.43 一致：空值不生成链接，图片改由 `span` 包裹，行内图片没有可见说明时说明文字成为该 `span` 的 `title` 提示；URL（含协议相对地址）视为外链，直接使用或由 `resolveLink` 改写，锚点不带 `mw-file-description`；其余值按内部标题解析，先做百分号解码并拆出片段，经 `resolveLink` 得到地址，`title` 取说明文字（没有可见说明时）或目标页的规范化标题文本。
+- `link=` 无法得到可用地址时不生成锚点，图片仍用 `span` 包裹；目标无法解析为标题（例如仅剩冒号）时回退到说明页链接。
+- 图片未解析出地址时保持占位并忽略 `link=`，占位卡片仍按说明页链接处理，与 MediaWiki 的坏文件一致。
 - 参数通过 `getFileParameters` 派生：格式、对齐、垂直对齐、宽高、`upright`、`alt`、`link`、`lang`、`page`、`class`、`border`。
 - 宽高支持 `200`、`200px`、`200x100px`；resolver 的 width/height 优先，最终 clamp 到 1–4096。
 - 只有 `resolveImage(request, context)` 返回 `src` 且通过 http/https 白名单（或显式允许相对图片）时才渲染 `<img class="wikitext-file__image mw-file-element" loading="lazy" decoding="async">`；`alt` 依次取 resolver 返回的 `alt`、`alt=` 参数、说明文字纯文本、文件名。
@@ -295,9 +297,9 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 ### 7.6 分类
 
 - `category` 不进入正文，按源码顺序汇总为文末分类底栏。
-- 只收集不在未展开模板、解析器函数或参数内的分类节点。分类名去掉命名空间前缀，下划线显示为空格；`sortKey` 不显示。
+- 只收集不在未展开模板、解析器函数或参数内的分类节点。分类名去掉命名空间前缀，按规范化标题文本显示；`sortKey` 不显示。
 - 底栏位于引用区之后，DOM 为 `div#catlinks.catlinks.wikitext-categories[role="navigation"][data-mw="interface"]`，内部为 `div#mw-normal-catlinks.mw-normal-catlinks.wikitext-categories__inner`、标题元素、`: ` 分隔与 `ul.wikitext-categories__list`。样式按 1.43 `interface.category`：浅色盒子、1px 边框、5px 内边距、行内列表与项间分隔线。
-- 标题与分类项都尝试通过 `resolveLink` 解析：命中的标题是 `a.wikitext-categories__label`（目标 `Special:Categories`），分类项是 `a.wikitext-link.wikitext-categories__link`；没有地址时降级为同名 `span`。`title` 保留完整分类页名；`sortKey` 不显示。
+- 标题与分类项都尝试通过 `resolveLink` 解析：命中的标题是 `a.wikitext-categories__label`（目标 `Special:Categories`），分类项是 `a.wikitext-link.wikitext-categories__link`；没有地址时降级为同名 `span`。`title` 为规范化分类页名；`sortKey` 不显示。
 - 隐藏分类依赖分类页数据，当前不区分，仍按普通分类输出。
 - 标题文案来自 `labels.categories`；没有分类时不输出底栏。
 

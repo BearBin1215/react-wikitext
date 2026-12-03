@@ -72,7 +72,7 @@ export default function Demo() {
 
 - 缩略图、framed 与带水平对齐的文件用块级 `<figure>`；普通行内文件用 `<span class="wikitext-file">`，即使单独成行也不会升级为块级。缩略图默认右浮动（RTL 左浮动），`mw-halign-*` 可覆盖。
 - 行内文件不显示说明文字；块级始终输出 `figcaption`（可为空）。说明文字来自真实子树，内部链接与模板占位会递归渲染。
-- `resolveLink` 返回 `File:{name}` 时，图片包在 `a.mw-file-description` 中。
+- 没有可用 `link=` 时，`resolveLink` 命中 `File:{name}` 会把图片包在 `a.mw-file-description` 中。
 - 只有 `resolveImage` 返回 `src` 且通过 `http:` / `https:` 校验时才生成 `<img loading="lazy" decoding="async">`；宽高限制在 1–4096。
 - 库不访问 `upload.wikimedia.org` 或任何图片地址。
 
@@ -147,7 +147,7 @@ export default function Demo() {
 - 引号状态在同一段落内跨行延续；MediaWiki 在换行处结束。
 - 标题锚点统一使用 `.HH` 转义形式，不生成 MediaWiki 的 html5 主锚点与 legacy 备用锚点；目录文本为纯文本，不复制标题内的行内结构。
 - 引用区按分组聚合，同组多个 `<references/>` 只有第一个生效；不输出 Cite 错误消息，`<references/>` 输出内容时不截断所在段落。
-- 文件的空 `link=` 仍使用说明页链接，非空 `link=` 不经过解析回调；`mw-default-size` 在解析回调提供宽度时不输出；`alt` 的来源见[链接与图片](./links-and-images.mdx)。
+- 图片的 `mw-default-size` 在解析回调提供宽度时不输出；`alt` 的来源见[链接与图片](./links-and-images.mdx)。
 - HTML 不做 HTML5 隐式闭合与 `<tbody>` 插入；`ol`、`li`、`font` 的展示属性会被丢弃。
 - interwiki、语言链接与 `-{…}-` 语言转换不支持，需要解析回调或预处理。
 - `gallery`、`math`、`syntaxhighlight` 等扩展标签使用本库结构或占位，与 MediaWiki 对应扩展的 DOM 不同。

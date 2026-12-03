@@ -233,11 +233,99 @@ describe("files", () => {
     expect(html).not.toContain("caption=");
   });
 
-  it("honors link= on files", () => {
-    const html = render("[[File:X.png|link=Target]]", () => ({
+  it("resolves link= targets and uses the target as the tooltip", () => {
+    const html = renderView(
+      "[[File:X.png|1px|alt=Test|link=Target]]",
+      {},
+      {
+        resolveImage: () => ({ src: "https://example.com/x.png" }),
+        resolveLink: (request) => ({ href: `/wiki/${request.target}` }),
+      },
+    );
+    expect(html).toContain('<a class="wikitext-file__link" href="/wiki/Target" title="Target">');
+    expect(html).not.toContain("mw-file-description");
+  });
+
+  it("uses the caption as the tooltip for inline custom links", () => {
+    const html = renderView(
+      "[[File:X.png|1px|Cap text|link=Target]]",
+      {},
+      {
+        resolveImage: () => ({ src: "https://example.com/x.png" }),
+        resolveLink: (request) => ({ href: `/wiki/${request.target}` }),
+      },
+    );
+    expect(html).toContain('title="Cap text"');
+  });
+
+  it("keeps the resolved target as the tooltip for visible captions", () => {
+    const html = renderView(
+      "[[File:X.png|thumb|Caption text|link=Target]]",
+      {},
+      {
+        resolveImage: () => ({ src: "https://example.com/x.png" }),
+        resolveLink: (request) => ({ href: `/wiki/${request.target}` }),
+      },
+    );
+    expect(html).toContain('href="/wiki/Target" title="Target"');
+    expect(html).toContain("Caption text");
+  });
+
+  it("splits fragments, decodes escapes, and normalizes link= titles", () => {
+    const html = renderView(
+      "[[File:X.png|1px|link=some__target%20page#Frag]]",
+      {},
+      {
+        resolveImage: () => ({ src: "https://example.com/x.png" }),
+        resolveLink: (request) => ({ href: `/wiki/${request.target}` }),
+      },
+    );
+    expect(html).toContain('href="/wiki/some__target page#Frag"');
+    expect(html).toContain('title="Some target page"');
+  });
+
+  it("links external link= values without going through the description link", () => {
+    const html = render("[[File:X.png|1px|alt=Test|link=https://example.com/x]]", () => ({
       src: "https://example.com/x.png",
     }));
-    expect(html).toContain('href="Target"');
+    expect(html).toContain(
+      '<a class="wikitext-file__link" href="https://example.com/x" rel="nofollow">',
+    );
+    expect(html).toContain("mw-file-element");
+    expect(html).not.toContain("mw-file-description");
+  });
+
+  it("renders no link for empty link= and keeps the caption as the wrapper tooltip", () => {
+    const plain = renderView(
+      "[[File:X.png|1px|alt=Test|link=]]",
+      {},
+      {
+        resolveImage: () => ({ src: "https://example.com/x.png" }),
+        resolveLink: (request) => ({ href: `/wiki/${request.target}` }),
+      },
+    );
+    expect(plain).not.toContain("<a");
+    expect(plain).toContain(
+      '<span><img class="wikitext-file__image mw-file-element" src="https://example.com/x.png" alt="Test"',
+    );
+
+    const captioned = renderView(
+      "[[File:X.png|1px|Cap text|link=]]",
+      {},
+      { resolveImage: () => ({ src: "https://example.com/x.png" }) },
+    );
+    expect(captioned).not.toContain("<a");
+    expect(captioned).toContain('<span title="Cap text"><img');
+  });
+
+  it("ignores link= for unresolved placeholders", () => {
+    const html = renderView(
+      "[[File:X.png|link=Target]]",
+      {},
+      { resolveLink: (request) => ({ href: `/wiki/${request.target}` }) },
+    );
+    expect(html).toContain('href="/wiki/File:X.png"');
+    expect(html).not.toContain('href="/wiki/Target"');
   });
 
   it("applies dimensions from file parameters", () => {

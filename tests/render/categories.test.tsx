@@ -59,6 +59,16 @@ describe("category footer", () => {
     );
   });
 
+  it("normalizes category titles and labels", () => {
+    const html = renderView(
+      "[[category:foo__bar]]",
+      {},
+      { resolveLink: (request) => ({ href: `/wiki/${request.target}` }) },
+    );
+    expect(html).toContain('title="Category:Foo bar"');
+    expect(html).toContain(">Foo bar<");
+  });
+
   it("keeps the footer after serializing and restoring the render document", () => {
     const prepared = prepare("[[Category:Alpha]]", { headingIdStrategy: "mediawiki" });
     const restored = restoreWikitextRenderSnapshot(serializeWikitextRenderSnapshot(prepared));

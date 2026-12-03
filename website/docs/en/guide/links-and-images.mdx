@@ -73,7 +73,7 @@ export default function Demo() {
 
 ### Default behavior
 
-File nodes render as a placeholder by default. Thumbnails, framed images, and images with horizontal alignment use a block `figure` and always emit a `figcaption`; plain inline images use a `span`, and their caption is no longer displayed, only used for `alt` and `title`. Without `resolveImage`, the library never produces `<img>` and never requests an image URL. When `resolveLink` returns a `File:{name}` address, the image is wrapped in `a.mw-file-description`.
+File nodes render as a placeholder by default. Thumbnails, framed images, and images with horizontal alignment use a block `figure` and always emit a `figcaption`; plain inline images use a `span`, and their caption is no longer displayed, only used for `alt` and `title`. Without `resolveImage`, the library never produces `<img>` and never requests an image URL. Without a usable `link=`, a `File:{name}` address from `resolveLink` wraps the image in `a.mw-file-description`.
 
 ### resolveImage
 
@@ -133,7 +133,8 @@ export default function Demo() {
 ### Captions and links
 
 - The caption prefers explicit `caption=`, otherwise the unnamed caption; links and template placeholders inside it render recursively.
-- A non-empty `link=` is sanitized and used directly as the address without going through `resolveLink`; an empty `link=` keeps the description link. `class=` becomes an extra class.
+- `link=` on files follows MediaWiki: an empty value produces no link (for inline images without a visible caption, the caption becomes the `title` hint on the wrapping `span`); URLs and protocol-relative addresses become external links (they may be rewritten by `resolveLink` and never carry `mw-file-description`); any other value is parsed as an internal title and resolved through `resolveLink`, with `title` set to the caption when there is no visible caption and to the target title otherwise. `class=` becomes an extra class.
+- `title` attributes for links, redirects, the category footer, and file `link=` use MediaWiki-style title text: underscores and runs of whitespace collapse to a single space, leading colons are removed, and the first letter is uppercased.
 - Inline files use `<span>`; block files use `<figure>`. `mw-halign-*` follows the alignment parameter.
 - `mw-default-size` appears only when neither wikitext nor the resolver provides a width and the format is not framed/manualthumb.
 

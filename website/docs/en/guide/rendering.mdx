@@ -72,7 +72,7 @@ File nodes render as a placeholder by default:
 
 - Thumbnails, framed images, and images with horizontal alignment use a block `<figure>`; plain inline files use `<span class="wikitext-file">` and do not become block-level merely because they are alone on a line. Thumbnails float right by default (left in RTL); `mw-halign-*` overrides this.
 - Inline files do not display their caption; block files always emit a `figcaption` (possibly empty). Captions come from the real subtree, so links and template placeholders inside them render recursively.
-- When `resolveLink` returns a `File:{name}` address, the image is wrapped in `a.mw-file-description`.
+- Without a usable `link=`, a `File:{name}` address from `resolveLink` wraps the image in `a.mw-file-description`.
 - Only a `src` returned by `resolveImage` and validated as `http:` / `https:` produces `<img loading="lazy" decoding="async">`; dimensions are clamped to 1–4096.
 - The library never contacts `upload.wikimedia.org` or any image URL on its own.
 
@@ -147,7 +147,7 @@ The default pipeline uses MediaWiki 1.43 as a reference. These are the differenc
 - Italic and bold state continues across lines within a paragraph; MediaWiki ends it at each line break.
 - Heading anchors always use the `.HH` escaped form, without MediaWiki's html5 primary anchor and legacy fallback pair; TOC text is plain text and does not copy inline structure from the heading.
 - Reference sections are aggregated per group, and only the first `<references/>` for a group takes effect; no Cite error messages are emitted, and `<references/>` does not split the surrounding paragraph.
-- An empty `link=` on a file keeps the description link, while a non-empty `link=` does not go through the resolver; `mw-default-size` is omitted when the resolver provides a width. See [Links and images](./links-and-images.mdx) for where `alt` comes from.
+- `mw-default-size` on images is omitted when the resolver provides a width. See [Links and images](./links-and-images.mdx) for where `alt` comes from.
 - HTML does not get HTML5 implicit closing or `<tbody>` insertion; presentational attributes on `ol`, `li`, and `font` are dropped.
 - Interwiki links, language links, and `-{…}-` language conversion are not supported; use a resolver or preprocess the source.
 - Extension tags such as `gallery`, `math`, and `syntaxhighlight` use this library's structure or placeholders, which differs from the DOM of the corresponding MediaWiki extensions.
