@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeRawText, decodeText, hasBlankLine, splitTextLines } from "@/normalize/text";
+import { decodeRawText, decodeText, splitTextLines } from "@/normalize/text";
 
 describe("splitTextLines", () => {
   it("splits on newlines and keeps source starts", () => {
@@ -25,20 +25,6 @@ describe("splitTextLines", () => {
 
   it("returns no segments for empty text", () => {
     expect(splitTextLines("", 0)).toEqual([]);
-  });
-});
-
-describe("hasBlankLine", () => {
-  it("detects blank lines with spaces and tabs", () => {
-    expect(hasBlankLine("a\n\nb")).toBe(true);
-    expect(hasBlankLine("a\n \t\nb")).toBe(true);
-    expect(hasBlankLine("a\nb")).toBe(false);
-    expect(hasBlankLine("\n\n")).toBe(true);
-  });
-
-  it("does not treat a single line break as a blank line", () => {
-    expect(hasBlankLine("a\nb\nc")).toBe(false);
-    expect(hasBlankLine("a\n")).toBe(false);
   });
 });
 

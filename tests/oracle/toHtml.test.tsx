@@ -55,6 +55,12 @@ describe("toHtml oracle for structure-stable fixtures", () => {
     " {| \n|a\n|}",
     "a\n {| \n|b\n|}",
     "* a\n {| \n|b\n|}",
+    '{| class="wikitable"\n| a\nb\nc\n|}',
+    "{|\n! h\nb\n|}",
+    "{|\n| a\n\nb\n|}",
+    "{|\n| a\n* x\n* y\n|}",
+    "{|\n| a\n b\nc\n|}",
+    "{|\n| a\n pre\n|}",
   ];
 
   for (const source of fixtures) {

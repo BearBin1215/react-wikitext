@@ -2,27 +2,9 @@ import type { WikitextNode, WikitextSyntaxNode } from "../ast/model";
 import type { NormalizeBlockBuilder, NormalizeContext } from "./context";
 import { nodeLocation } from "./context";
 import { trimInlinePieces, piecesFromNodes, normalizeInlinePieces } from "./inline";
-import { hasBlankLine } from "./text";
-import { needsBlockNormalization } from "./block-policy";
 import { childOfType, syntaxAttributes } from "./fields";
-import { hasPreformattedLine } from "./preformatted";
 
 type BlockBuilder = NormalizeBlockBuilder;
-
-function cellNeedsBlocks(context: NormalizeContext, inner: WikitextSyntaxNode): boolean {
-  if (needsBlockNormalization(inner.children)) {
-    return true;
-  }
-  if (
-    hasPreformattedLine(context, inner.children, inner.range[1], { suppressFirstLinePre: true })
-  ) {
-    return true;
-  }
-  return inner.children.some(
-    (node) =>
-      node.type === "text" && hasBlankLine(context.source.slice(node.range[0], node.range[1])),
-  );
-}
 
 function cellContent(
   context: NormalizeContext,
@@ -34,10 +16,9 @@ function cellContent(
   if (!inner) {
     return [];
   }
-  if (buildBlocks && cellNeedsBlocks(context, inner)) {
-    return buildBlocks(inner.children, inner.range[1], depth + 1, {
-      suppressFirstLinePre: true,
-    });
+  if (buildBlocks) {
+    // 单元格总是按块级归一化：首行不包 `<p>`，续行按普通行规则分段（对齐 MediaWiki BlockLevelPass）。
+    return buildBlocks(inner.children, inner.range[1], depth + 1, { cellFirstLine: true });
   }
   return normalizeInlinePieces(
     context,

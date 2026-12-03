@@ -1,5 +1,5 @@
 import type { WikitextSyntaxNode } from "../ast/model";
-import type { NormalizeBlockOptions, NormalizeContext } from "./context";
+import type { NormalizeContext } from "./context";
 import { BLOCK_TAG_SOURCE } from "./html";
 
 /**
@@ -132,12 +132,11 @@ export function allowsIndentPre(tag: string): boolean {
   return tag === "div" || tag === "center";
 }
 
-/** 内容区间内是否存在缩进预格式化行；html-block、表格单元格据此决定是否按块级归一化。 */
+/** 内容区间内是否存在缩进预格式化行；`div`、`center` 据此决定是否按块级归一化。 */
 export function hasPreformattedLine(
   context: NormalizeContext,
   nodes: readonly WikitextSyntaxNode[],
   limit: number,
-  options: Pick<NormalizeBlockOptions, "suppressFirstLinePre"> = {},
 ): boolean {
   const first = nodes[0];
   const last = nodes[nodes.length - 1];
@@ -149,10 +148,6 @@ export function hasPreformattedLine(
   const { positions } = context;
   const firstLine = positions.lineAt(first.range[0]);
   for (let line = firstLine; line < positions.lineCount; line++) {
-    if (options.suppressFirstLinePre === true && line === firstLine) {
-      // MediaWiki 把单元格首行视为 `<td>` 行，不做预格式化判定。
-      continue;
-    }
     const [lineStart, lineEnd] = positions.lineRange(line);
     if (lineStart > end) {
       break;

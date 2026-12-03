@@ -370,6 +370,8 @@ export function normalizeBlocks(
   const { positions } = context;
   const documentRoot = depth === 0;
   const firstLineIndex = nodes[0] ? positions.lineAt(nodes[0].range[0]) : -1;
+  const cellFirstLine = options.cellFirstLine === true;
+  let cellFirstLineOpen = cellFirstLine;
   const output: WikitextNode[] = [];
   let buffer: InlinePiece[] = [];
   let pending: PendingParagraph = "none";
@@ -388,12 +390,12 @@ export function normalizeBlocks(
   const pre: { current: PreState | null } = { current: null };
 
   // 嵌套容器继承 `disablePreformatted`（`blockquote` 内的 `div` 同样禁用），
-  // 但首行抑制只属于单元格自身，不向嵌套容器继承。
+  // 但首行语义只属于单元格自身，不向嵌套容器继承。
   const buildBlocks: BuildBlockNodes = (inner, innerLimit, innerDepth, innerOptions) =>
     normalizeBlocks(context, inner, innerLimit, innerDepth, {
       ...options,
       ...innerOptions,
-      suppressFirstLinePre: innerOptions?.suppressFirstLinePre,
+      cellFirstLine: innerOptions?.cellFirstLine,
     });
 
   const pushPreNewline = (): void => {
@@ -467,8 +469,7 @@ export function normalizeBlocks(
     const lineIndex = positions.lineAt(offset);
     const [lineStart, lineEnd] = positions.lineRange(lineIndex);
     const suppressed =
-      options.disablePreformatted === true ||
-      (options.suppressFirstLinePre === true && lineIndex === firstLineIndex);
+      options.disablePreformatted === true || (cellFirstLine && lineIndex === firstLineIndex);
     const analysis = suppressed
       ? { pre: false, commentOnly: false }
       : analyzePreformattedLine(context, comments, lineStart, lineEnd, pre.current !== null);
@@ -493,6 +494,37 @@ export function normalizeBlocks(
     }
     pending = "none";
     paragraphOpen = true;
+  };
+
+  /** 直接输出单元格首行缓冲：该行与开标签同处一行，不包 `<p>`。 */
+  const flushCellFirstLine = (): void => {
+    closePre();
+    buffer = trimInlinePieces(buffer);
+    if (!hasMeaningfulPieces(buffer)) {
+      buffer = [];
+      return;
+    }
+    const children = normalizeInlinePieces(context, buffer, { depth, limit });
+    buffer = [];
+    output.push(...children);
+  };
+
+  /** 结束单元格首行：首行内容直接输出，后续行按普通分段处理。 */
+  const endCellFirstLine = (): void => {
+    flushCellFirstLine();
+    paragraphOpen = false;
+    pending = "none";
+    cellFirstLineOpen = false;
+    line = lineState(false, true);
+  };
+
+  /** 输出块级结构前的文字：单元格首行直接输出，其余按段落处理。 */
+  const flushBeforeBlock = (dropEmptyInline = false): void => {
+    if (cellFirstLineOpen) {
+      flushCellFirstLine();
+    } else {
+      flush(dropEmptyInline);
+    }
   };
 
   const pushLineBreak = (): void => {
@@ -542,6 +574,11 @@ export function normalizeBlocks(
   };
 
   const endLine = (newlineOffset: number): void => {
+    if (cellFirstLineOpen) {
+      // 这里处理的换行都属于首行；之后的文本段与语法节点会先结束首行。
+      endCellFirstLine();
+      return;
+    }
     if (line.pre) {
       if (!line.swallow) {
         pushPreNewline();
@@ -599,6 +636,10 @@ export function normalizeBlocks(
   const addText = (node: WikitextSyntaxNode, start: number, end: number): void => {
     const text = source.slice(start, end);
     for (const segment of splitTextLines(text, start)) {
+      if (cellFirstLineOpen && positions.lineAt(segment.start) > firstLineIndex) {
+        // 首行在跨行节点内部结束：按物理行近似，把已缓冲内容作为首行内容直接输出。
+        endCellFirstLine();
+      }
       if (beginLine(segment.start)) {
         // 注释独占行整行被吞并，行内空白不进入 `<pre>`。
         if (!line.swallow) {
@@ -656,6 +697,10 @@ export function normalizeBlocks(
       continue;
     }
 
+    if (cellFirstLineOpen && positions.lineAt(node.range[0]) > firstLineIndex) {
+      endCellFirstLine();
+    }
+
     if (beginLine(node.range[0])) {
       // 预格式化行内的模板、链接、HTML 等仍按行内解析，只由块级规则决定 `<pre>` 包裹。
       pre.current?.pieces.push(...piecesFromNodes([node]));
@@ -673,10 +718,10 @@ export function normalizeBlocks(
       const wasDetached = line.detached;
       if (banned || isReferencesExtension(node)) {
         // 禁止标签对与 `<references/>` 都不从行首断开段落，仍按标签位置结束段落。
-        flush();
+        flushBeforeBlock();
       } else if (line.detached) {
         // 散落文字从上一行延续下来：行尾文字与本行标签前的文字同属一段，不从行首断开。
-        flush();
+        flushBeforeBlock();
       } else {
         // MediaWiki 按行应用段落规则：块级结构出现在一行中间时，段落从该行行首断开，
         // 标签前的本行文字单独成段。
@@ -685,7 +730,7 @@ export function normalizeBlocks(
         buffer = head;
         flush();
         buffer = tail;
-        flush(true);
+        flushBeforeBlock(true);
       }
       paragraphOpen = false;
       output.push(...special.nodes);
@@ -694,6 +739,10 @@ export function normalizeBlocks(
       }
       // 列表等结构会连同行尾换行一起结束，下一段文本从新行开始；其余块级行的换行仍留在后续文本里。
       const blockEnd = special.consumedTo ?? node.range[1];
+      if (cellFirstLineOpen && positions.lineAt(blockEnd - 1) > firstLineIndex) {
+        // 块级结构本身跨过首行，单元格首行到此结束。
+        endCellFirstLine();
+      }
       line = lineState(source[blockEnd - 1] !== "\n", true);
       if (line.visible && (wasDetached || !banned)) {
         // 块级结构之后的同行文字自成一段；禁止标签不会清除已有的散落文字状态。
@@ -727,6 +776,10 @@ export function normalizeBlocks(
   if (documentRoot && limit >= source.length && !line.visible) {
     // MediaWiki 的 explode 会在末尾换行后补一个空行；只在文档根补计，子容器末尾的空行按普通空行处理。
     blankLine();
+  }
+  if (cellFirstLineOpen) {
+    // 首行没有以换行结束（例如单行单元格）：内容仍需直接输出。
+    endCellFirstLine();
   }
   flush();
   return output;

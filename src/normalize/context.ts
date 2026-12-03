@@ -13,8 +13,11 @@ import type { WikitextSourceId } from "../ast/sourceGraph/types";
 export interface NormalizeBlockOptions {
   /** 禁用行首空格预格式化；`blockquote` 内容使用。 */
   readonly disablePreformatted?: boolean;
-  /** 容器首行不参与预格式化；表格单元格使用（该行以表格标记开头）。 */
-  readonly suppressFirstLinePre?: boolean;
+  /**
+   * 表格单元格内容：首行与 `<td>`/`<th>` 开标签同处一行，不参与预格式化，
+   * 内容直接输出、不包 `<p>`；之后的非空续行按普通行规则分段。
+   */
+  readonly cellFirstLine?: boolean;
 }
 
 /** 把一段源码语法节点归一化为块级语义节点；用于容器内的块级回落。 */

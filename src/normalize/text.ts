@@ -36,11 +36,6 @@ export function findBlankLine(
   return match ? { index: match.index, length: match[0].length } : null;
 }
 
-/** 文本中是否包含空行。 */
-export function hasBlankLine(text: string): boolean {
-  return BLANK_LINE.test(text);
-}
-
 function normalizeInlineText(text: string): string {
   return text.replace(/\n/gu, " ");
 }

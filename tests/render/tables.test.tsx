@@ -69,10 +69,69 @@ describe("tables", () => {
 
   it("renders block content inside cells", () => {
     const html = render("{|\n| cell\n* item\n* item2\n|}");
-    expect(html).toContain('<p class="wikitext-paragraph">cell</p>');
+    expect(html).toContain('<td class="wikitext-table__cell">cell<ul class="wikitext-list');
     expect(html).toContain('<ul class="wikitext-list wikitext-list--ul">');
     expect(html.match(/<li /gu)).toHaveLength(2);
     expect(html).not.toContain("* item");
+  });
+
+  it("keeps the first cell line bare and wraps continuation lines in paragraphs", () => {
+    const html = render("{|\n| 第一行\n续行一\n续行二\n|}");
+    expect(html).toContain(
+      '<td class="wikitext-table__cell">第一行<p class="wikitext-paragraph">续行一 续行二</p></td>',
+    );
+  });
+
+  it("splits cell continuation lines into paragraphs at blank lines", () => {
+    const html = render("{|\n| a\nb\n\nc\n|}");
+    expect(html).toContain(
+      '<td class="wikitext-table__cell">a<p class="wikitext-paragraph">b</p><p class="wikitext-paragraph">c</p></td>',
+    );
+  });
+
+  it("wraps only continuation lines of a header cell", () => {
+    const html = render("{|\n! 标题行\n续行\n|}");
+    expect(html).toContain(
+      '<th class="wikitext-table__cell" scope="col">标题行<p class="wikitext-paragraph">续行</p></th>',
+    );
+  });
+
+  it("starts continuation paragraphs after a blank first line", () => {
+    const html = render("{|\n|\n续行\n|}");
+    expect(html).toContain(
+      '<td class="wikitext-table__cell"><p class="wikitext-paragraph">续行</p></td>',
+    );
+  });
+
+  it("keeps caption continuation inline without paragraphs", () => {
+    const html = render("{|\n|+ 说明\n续行\n|-\n| a\n|}");
+    expect(html).toContain('<caption class="wikitext-table__caption">说明 续行</caption>');
+    expect(html).not.toContain('wikitext-table__caption"><p');
+  });
+
+  it("keeps '||' on a continuation line inside the same cell", () => {
+    const html = render("{|\n| a\ncont || b\n|}");
+    expect(html.match(/<td /gu)).toHaveLength(1);
+    expect(html).toContain(
+      '<td class="wikitext-table__cell">a<p class="wikitext-paragraph">cont || b</p></td>',
+    );
+  });
+
+  it("keeps same-line text bare around a block on the cell first line", () => {
+    const html = render("{|\n| 文字 <div>块</div> 后续\n|}");
+    expect(html).toContain(
+      '<td class="wikitext-table__cell">文字<div class="wikitext-html-block wikitext-html-div"',
+    );
+    expect(html).toContain(">块</div>后续</td>");
+    expect(html).not.toContain("wikitext-paragraph");
+  });
+
+  it("keeps a blocked tag pair inline on the cell first line", () => {
+    const html = render("{|\n| a<script>x</script>b\n|}");
+    expect(html).toContain(
+      '<td class="wikitext-table__cell">a&lt;script&gt;x&lt;/script&gt;b</td>',
+    );
+    expect(html).not.toContain("wikitext-paragraph");
   });
 
   it("does not let a cell list consume the next cell", () => {
