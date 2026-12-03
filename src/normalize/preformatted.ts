@@ -29,18 +29,35 @@ export function commentRanges(nodes: readonly WikitextSyntaxNode[]): CommentRang
   return ranges;
 }
 
+/** 删除行内注释后的一段文本；`start` 是该段在源码中的起点。 */
+export interface MaskedLineSegment {
+  readonly text: string;
+  readonly start: number;
+}
+
+/** 删除行内完整注释后的行；`segments` 保留原文偏移，`text` 是各段拼接后的文本。 */
+interface MaskedLine {
+  readonly text: string;
+  readonly hasComment: boolean;
+  readonly segments: readonly MaskedLineSegment[];
+}
+
 /**
- * 删除落在该行内的注释；跨行注释无法在不改变行结构的前提下还原，返回 null。
+ * 删除该行内的注释；跨行注释无法在不改变行结构的前提下还原，返回 null。
  * `hasComment` 表示该行确实包含注释，供注释独占行判定使用。
  */
-function maskLineComments(
+export function maskLineComments(
   source: string,
   lineStart: number,
   lineEnd: number,
   comments: readonly CommentRange[],
-): { readonly text: string; readonly hasComment: boolean } | null {
+): MaskedLine | null {
   if (comments.length === 0) {
-    return { text: source.slice(lineStart, lineEnd), hasComment: false };
+    return {
+      text: source.slice(lineStart, lineEnd),
+      hasComment: false,
+      segments: [{ text: source.slice(lineStart, lineEnd), start: lineStart }],
+    };
   }
   let low = 0;
   let high = comments.length;
@@ -52,7 +69,7 @@ function maskLineComments(
       high = middle;
     }
   }
-  let result = "";
+  const segments: MaskedLineSegment[] = [];
   let cursor = lineStart;
   let hasComment = false;
   for (let index = low; index < comments.length; index++) {
@@ -64,10 +81,19 @@ function maskLineComments(
       return null;
     }
     hasComment = true;
-    result += source.slice(cursor, comment.start);
+    if (comment.start > cursor) {
+      segments.push({ text: source.slice(cursor, comment.start), start: cursor });
+    }
     cursor = comment.end;
   }
-  return { text: result + source.slice(cursor, lineEnd), hasComment };
+  if (cursor < lineEnd) {
+    segments.push({ text: source.slice(cursor, lineEnd), start: cursor });
+  }
+  return {
+    text: segments.map((segment) => segment.text).join(""),
+    hasComment,
+    segments,
+  };
 }
 
 /** 单行的缩进预格式化判定结果。 */

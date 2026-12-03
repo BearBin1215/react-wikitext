@@ -12,6 +12,8 @@ import {
   type BuildContext,
 } from "./primitives";
 
+const GALLERY_COMMENT = /<!--[\s\S]*?-->/gu;
+
 /**
  * 扩展标签的默认渲染。
  *
@@ -94,17 +96,23 @@ export function extensionElement(
         node,
       );
     case "gallery": {
-      const lines = raw
+      const items = raw
         .split("\n")
         .map((line) => line.trim())
-        .filter(Boolean);
+        .filter(Boolean)
+        .flatMap((line) => {
+          const [file = "", ...rest] = line.split("|");
+          // 文件名段含注释或以 # 开头（gallery 注释行）的行整行跳过；其余无效文件名仍显示占位。
+          if (file.includes("<!--") || file.startsWith("#")) {
+            return [];
+          }
+          return [{ file, caption: rest.join("|").replace(GALLERY_COMMENT, "").trim() }];
+        });
       return element(
         "div",
         { className: ["wikitext-gallery"], dataNodeId: node.id },
-        lines.map((line) => {
-          const [file = "", ...rest] = line.split("|");
+        items.map(({ file, caption }) => {
           const name = file.replace(/^(?:File|Image):/iu, "").trim();
-          const caption = rest.join("|").trim();
           // gallery 行不是独立的 file 节点；给 resolver 一个等价的最小文件节点。
           const fileNode: WikitextFile = {
             type: "file",

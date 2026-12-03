@@ -73,6 +73,23 @@ describe("extension tags", () => {
     expect(poem.match(/class="wikitext-poem__stanza"/gu)).toHaveLength(2);
   });
 
+  it("ignores comment lines and # lines in galleries", () => {
+    const html = render("<gallery>File:A.png|A\n<!-- note -->\n# note\nFile:B.png</gallery>");
+    expect(html.match(/class="wikitext-gallery__item /gu)).toHaveLength(2);
+    expect(html).toContain('<figcaption class="wikitext-gallery__caption">A</figcaption>');
+    expect(html).not.toContain("&lt;!--");
+  });
+
+  it("strips comments from gallery captions and skips commented file names", () => {
+    const html = render(
+      "<gallery>File:A.png|A<!-- c -->\nFile:B.png<!-- c -->|B\nFile:C.png</gallery>",
+    );
+    expect(html.match(/class="wikitext-gallery__item /gu)).toHaveLength(2);
+    expect(html).toContain('<figcaption class="wikitext-gallery__caption">A</figcaption>');
+    expect(html).toContain("C.png");
+    expect(html).not.toContain("B.png");
+  });
+
   it("breaks the paragraph at the line start when a block extension appears mid-line", () => {
     const html = render("上一段文字\n前文<gallery>File:A.png</gallery>");
     expect(html).toContain('<p class="wikitext-paragraph">上一段文字</p>');

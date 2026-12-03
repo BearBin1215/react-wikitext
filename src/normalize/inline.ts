@@ -603,6 +603,16 @@ function unknownNode(
   };
 }
 
+/** 注释的语义节点；行内转换与列表项使用相同的节点结构。 */
+export function commentNode(context: NormalizeContext, syntax: WikitextSyntaxNode): WikitextNode {
+  return {
+    type: "comment",
+    id: "",
+    value: syntaxText(syntax),
+    ...nodeLocation(context, { syntax }),
+  };
+}
+
 function symbolNode(
   context: NormalizeContext,
   syntax: WikitextSyntaxNode,
@@ -627,12 +637,7 @@ function symbolNode(
         ...nodeLocation(context, { syntax }),
       };
     case "comment":
-      return {
-        type: "comment",
-        id: "",
-        value: syntaxText(syntax),
-        ...nodeLocation(context, { syntax }),
-      };
+      return commentNode(context, syntax);
     default:
       return undefined;
   }

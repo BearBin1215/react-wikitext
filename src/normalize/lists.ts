@@ -12,11 +12,13 @@ import {
 } from "./html";
 import { normalizeHtmlBlock, type BuildBlockNodes } from "./html-block";
 import {
+  commentNode,
   hasMeaningfulPieces,
   normalizeInlinePieces,
   trimInlinePieces,
   type InlinePiece,
 } from "./inline";
+import { commentRanges, maskLineComments, type MaskedLineSegment } from "./preformatted";
 
 const LIST_PREFIX = /^([*#;:]+)[ \t]*/u;
 
@@ -24,6 +26,10 @@ interface ListLine {
   readonly end: number;
   readonly contentStart: number;
   readonly chars: string;
+  /** 列表标记之前、与标记同行的注释。 */
+  readonly leadingComments: readonly WikitextSyntaxNode[];
+  /** 本行之后、下一列表行之前的注释。 */
+  readonly trailingComments: WikitextSyntaxNode[];
 }
 
 type VirtualItemTag = "li" | "dt" | "dd";
@@ -34,6 +40,10 @@ interface VirtualItem {
   /** 本行内容的源码区间；只有子列表的容器项没有区间，位置回退到整个列表。 */
   range?: { start: number; end: number };
   readonly children: VirtualBlock[];
+  /** 放在项内容之前的注释。 */
+  leadingComments?: WikitextNode[];
+  /** 放在项内容之后的注释。 */
+  trailingComments?: WikitextNode[];
 }
 
 interface VirtualBlock {
@@ -69,6 +79,44 @@ function lowerBound(nodes: readonly WikitextSyntaxNode[], offset: number): numbe
     }
   }
   return low;
+}
+
+/** 完整位于一行内的注释节点；跨行注释不返回，调用方按普通行处理。 */
+function commentsInLine(
+  nodes: readonly WikitextSyntaxNode[],
+  lineStart: number,
+  lineEnd: number,
+): WikitextSyntaxNode[] {
+  const result: WikitextSyntaxNode[] = [];
+  for (let index = lowerBound(nodes, lineStart); index < nodes.length; index++) {
+    const node = nodes[index]!;
+    if (node.range[0] >= lineEnd) {
+      break;
+    }
+    if (node.type === "comment" && node.range[0] >= lineStart && node.range[1] <= lineEnd) {
+      result.push(node);
+    }
+  }
+  return result;
+}
+
+/**
+ * 把删除注释后文本中的下标映射回源码偏移。
+ * 位于片段边界上时取后一片段的起点；达到各段累计长度时返回行尾。
+ */
+function sourceOffsetOf(
+  segments: readonly MaskedLineSegment[],
+  index: number,
+  lineEnd: number,
+): number {
+  let remaining = index;
+  for (const segment of segments) {
+    if (remaining < segment.text.length) {
+      return segment.start + remaining;
+    }
+    remaining -= segment.text.length;
+  }
+  return lineEnd;
 }
 
 function findDefinitionSeparator(
@@ -171,7 +219,7 @@ function itemContent(
   depth: number,
   buildBlocks: BuildBlockNodes,
 ): WikitextNode[] {
-  const children: WikitextNode[] = [];
+  const children: WikitextNode[] = [...(item.leadingComments ?? [])];
   const banned: string[] = [];
   let pieces: InlinePiece[] = [];
   let emitted = false;
@@ -210,6 +258,7 @@ function itemContent(
   for (const child of item.children) {
     children.push(buildBlock(context, child, nodes, syntax, depth + 1, buildBlocks));
   }
+  children.push(...(item.trailingComments ?? []));
   return children;
 }
 
@@ -291,7 +340,9 @@ export function normalizeList(
 ): ListResult {
   const { positions, source } = context;
   const startIndex = positions.lineAt(node.range[0]);
+  const comments = commentRanges(nodes);
   const collected: ListLine[] = [];
+  let pendingComments: WikitextSyntaxNode[] = [];
   let stop = startIndex;
 
   for (let index = startIndex; index < positions.lineCount; index++) {
@@ -300,15 +351,38 @@ export function normalizeList(
       break;
     }
     const end = Math.min(lineEnd, limit);
-    const prefix = LIST_PREFIX.exec(source.slice(lineStart, end));
+    const raw = source.slice(lineStart, end);
+    const masked = maskLineComments(source, lineStart, end, comments) ?? {
+      // 跨行注释改变行结构：与缩进预格式化一致，按物理行处理。
+      text: raw,
+      hasComment: false,
+      segments: [{ text: raw, start: lineStart }],
+    };
+    if (masked.hasComment && masked.text.trim() === "") {
+      // 注释独占行被预处理器连同换行删除，不打断列表；注释节点保留在语义树中。
+      pendingComments.push(...commentsInLine(nodes, lineStart, end));
+      continue;
+    }
+    const prefix = LIST_PREFIX.exec(masked.text);
     if (!prefix) {
       // 非列表行结束列表：MediaWiki 在该行另起段落或块级结构，后续列表标记开启新列表。
       break;
     }
+    const contentStart = sourceOffsetOf(masked.segments, prefix[0].length, end);
+    if (collected.length > 0) {
+      collected[collected.length - 1]!.trailingComments.push(...pendingComments);
+    }
+    pendingComments = [];
     collected.push({
       end,
-      contentStart: Math.min(lineStart + prefix[0].length, end),
+      contentStart,
       chars: prefix[1]!,
+      leadingComments: commentsInLine(nodes, lineStart, end).filter(
+        // 列表起始行之前的注释已由块级主循环输出，这里只取列表内部行首的注释；
+        // 标记之后、内容起点之前的注释归入本项，内容起点之后的由行内归一化处理。
+        (comment) => comment.range[0] >= node.range[0] && comment.range[1] <= contentStart,
+      ),
+      trailingComments: [],
     });
     stop = index + 1;
   }
@@ -355,10 +429,16 @@ export function normalizeList(
     }
 
     const deepest = stack[chars.length - 1]!;
+    if (line.leadingComments.length > 0) {
+      deepest.item.leadingComments = line.leadingComments.map((comment) =>
+        commentNode(context, comment),
+      );
+    }
     const separator =
       deepest.char === ";"
         ? findDefinitionSeparator(nodes, line.contentStart, line.end)
         : undefined;
+    let lastItem = deepest.item;
     if (separator) {
       deepest.item.range = { start: line.contentStart, end: separator.range[0] };
       const item: VirtualItem = {
@@ -368,8 +448,14 @@ export function normalizeList(
       };
       deepest.block.items.push(item);
       stack[chars.length - 1] = { block: deepest.block, item, char: ":" };
+      lastItem = item;
     } else {
       deepest.item.range = { start: line.contentStart, end: line.end };
+    }
+    if (line.trailingComments.length > 0) {
+      lastItem.trailingComments = line.trailingComments.map((comment) =>
+        commentNode(context, comment),
+      );
     }
     previousChars = chars;
   }

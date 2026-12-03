@@ -137,4 +137,53 @@ describe("semantic AST construction", () => {
     expect(anonymous?.type === "templateParameter" ? anonymous.anonymous : undefined).toBe(true);
     expect(anonymous?.type === "templateParameter" ? anonymous.index : undefined).toBe(1);
   });
+
+  it("keeps comment-only lines inside a list and attaches comments once", () => {
+    const doc = parse("* a\n<!-- c -->\n* b");
+    expect(doc.ast.children.map((node) => node.type)).toEqual(["list"]);
+    const list = doc.ast.children[0]!;
+    if (list.type !== "list") {
+      throw new Error("expected a list");
+    }
+    expect(list.children.map((node) => node.type)).toEqual(["listItem", "listItem"]);
+    const [first, second] = list.children;
+    expect(first?.type === "listItem" ? first.children.map((node) => node.type) : []).toEqual([
+      "text",
+      "comment",
+    ]);
+    expect(second?.type === "listItem" ? second.children.map((node) => node.type) : []).toEqual([
+      "text",
+    ]);
+    expect(flattenNodes(doc.ast).filter((node) => node.type === "comment")).toHaveLength(1);
+  });
+
+  it("attaches a comment before a following list marker to that item", () => {
+    const doc = parse("* a\n<!-- c -->* b");
+    const list = doc.ast.children[0]!;
+    if (list.type !== "list") {
+      throw new Error("expected a list");
+    }
+    expect(list.children).toHaveLength(2);
+    const second = list.children[1]!;
+    expect(second.type === "listItem" ? second.children.map((node) => node.type) : []).toEqual([
+      "comment",
+      "text",
+    ]);
+  });
+
+  it("keeps comments before the list start and after the list end outside the list", () => {
+    const leading = parse("<!-- c -->* a\n* b");
+    expect(leading.ast.children.map((node) => node.type)).toEqual(["comment", "list"]);
+    const trailing = parse("* a\n<!-- c -->");
+    expect(trailing.ast.children.map((node) => node.type)).toEqual(["list", "comment"]);
+  });
+
+  it("does not turn a swallowed comment line into extra whitespace", () => {
+    const doc = parse("a\n<!-- c -->\nb");
+    const paragraph = doc.ast.children[0];
+    if (paragraph?.type !== "paragraph") {
+      throw new Error("expected a paragraph");
+    }
+    expect(toPlainText(paragraph)).toBe("a b");
+  });
 });

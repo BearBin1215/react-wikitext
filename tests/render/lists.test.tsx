@@ -59,6 +59,44 @@ describe("lists", () => {
     expect(html).toContain('<p class="wikitext-paragraph">second paragraph</p>');
   });
 
+  it("keeps one list across comment-only lines", () => {
+    const html = render("* a\n<!-- c -->\n* b");
+    expect(html.match(/wikitext-list--ul/gu)).toHaveLength(1);
+    expect(html.match(/<li /gu)).toHaveLength(2);
+    expect(html).not.toContain("<!--");
+  });
+
+  it("keeps nested and definition lists across comment-only lines", () => {
+    const nested = render("* a\n** b\n<!-- c -->\n** c");
+    expect(nested.match(/wikitext-list--ul/gu)).toHaveLength(2);
+    expect(nested.match(/<li /gu)).toHaveLength(3);
+    const dl = render("; t1\n<!-- c -->\n; t2\n: d");
+    expect(dl.match(/wikitext-list--dl/gu)).toHaveLength(1);
+    expect(dl).toContain('<dt class="wikitext-list__item">t1</dt>');
+    expect(dl).toContain('<dt class="wikitext-list__item">t2</dt>');
+    expect(dl).toContain('<dd class="wikitext-list__item">d</dd>');
+  });
+
+  it("keeps a list across a comment before the marker on a following line", () => {
+    const html = render("* a\n<!-- c -->* b");
+    expect(html.match(/wikitext-list--ul/gu)).toHaveLength(1);
+    expect(html.match(/<li /gu)).toHaveLength(2);
+  });
+
+  it("renders a list whose first marker follows a comment on the same line", () => {
+    const html = render("<!-- c -->* a\n* b");
+    expect(html.match(/wikitext-list--ul/gu)).toHaveLength(1);
+    expect(html.match(/<li /gu)).toHaveLength(2);
+  });
+
+  it("ends a list at a blank or non-list line after a comment-only line", () => {
+    const blank = render("* a\n<!-- c -->\n\n* b");
+    expect(blank.match(/wikitext-list--ul/gu)).toHaveLength(2);
+    const text = render("* a\n<!-- c -->\nplain\n* b");
+    expect(text).toContain('<p class="wikitext-paragraph">plain</p>');
+    expect(text.match(/wikitext-list--ul/gu)).toHaveLength(2);
+  });
+
   it("ends a list at a heading", () => {
     const html = render("* item\n== Heading ==\ntext");
     expect(html).toContain('<h2 class="wikitext-heading"');

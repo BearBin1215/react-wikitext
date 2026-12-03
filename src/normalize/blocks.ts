@@ -573,6 +573,45 @@ export function normalizeBlocks(
     return false;
   };
 
+  /**
+   * 注释独占行吞并时，删除该行留下的空白与换行，
+   * 避免折叠出多余空格（对齐 MediaWiki 预处理器）。
+   */
+  const dropCommentLine = (newlineOffset: number): void => {
+    const last = buffer[buffer.length - 1];
+    if (
+      last &&
+      isTextSyntaxPiece(last) &&
+      last.text.endsWith("\n") &&
+      last.start + last.text.length === newlineOffset + 1
+    ) {
+      const text = last.text.slice(0, -1);
+      if (text === "") {
+        buffer.pop();
+      } else {
+        buffer[buffer.length - 1] = { ...last, text };
+      }
+    }
+    for (let index = buffer.length - 1; index >= 0; index--) {
+      const piece = buffer[index]!;
+      if (!isTextSyntaxPiece(piece)) {
+        continue;
+      }
+      const trimmed = piece.text.replace(/[ \t]+$/u, "");
+      if (trimmed !== piece.text) {
+        if (trimmed === "") {
+          buffer.splice(index, 1);
+        } else {
+          buffer[index] = { ...piece, text: trimmed };
+        }
+      }
+      const current = buffer[index];
+      if (current && isTextSyntaxPiece(current) && current.text.endsWith("\n")) {
+        break;
+      }
+    }
+  };
+
   const endLine = (newlineOffset: number): void => {
     if (cellFirstLineOpen) {
       // 这里处理的换行都属于首行；之后的文本段与语法节点会先结束首行。
@@ -603,7 +642,8 @@ export function normalizeBlocks(
     if (line.visible) {
       contentLine();
     } else if (line.comment && !line.hasSwitch && line.beganAfterNewline) {
-      // 注释独占行按 MediaWiki 预处理器规则连同换行吞并；注释节点仍留在语义树中。
+      // 注释独占行不分段；注释节点仍留在语义树中。
+      dropCommentLine(newlineOffset);
     } else {
       blankLine();
     }
