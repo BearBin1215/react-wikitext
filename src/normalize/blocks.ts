@@ -20,6 +20,7 @@ import {
   INLINE_EXT_TAGS,
   classifyHtmlTag,
   htmlTagName,
+  isBlockHtmlClosing,
   isBlockHtmlStart,
 } from "./html";
 import { normalizeHtmlBlock, type BuildBlockNodes } from "./html-block";
@@ -227,6 +228,13 @@ function hasVisibleContent(nodes: readonly WikitextNode[]): boolean {
   );
 }
 
+/** 没有内容、也不带自闭合标记的行内元素；未闭合的行内标签在断开段落时会生成这种空元素。 */
+function isEmptyInlineElement(node: WikitextNode): boolean {
+  return (
+    node.type === "htmlElement" && !node.block && !node.selfClosing && node.children.length === 0
+  );
+}
+
 /** 只含空格或制表符的行视为空行，与 MediaWiki 段落规则一致。 */
 const BLANK_TEXT = /^[ \t]*$/u;
 
@@ -245,6 +253,11 @@ interface LineState {
   hasSwitch: boolean;
   /** 本行是否紧接换行开始；注释独占行只在这种情况下连同换行吞并。 */
   beganAfterNewline: boolean;
+  /**
+   * 散落文字状态：块级结构之后的同行文字自成一段，并可延续到后续仍含
+   * 块级结构的行（对应 MediaWiki 把这类文字包成段落的行为）。
+   */
+  detached: boolean;
   /** 行首空格预格式化；未判定时为 undefined。 */
   pre?: boolean;
   /** 预格式化行还需要去掉注释删除后的第一个前导空格。 */
@@ -254,7 +267,7 @@ interface LineState {
 }
 
 function lineState(visible: boolean, beganAfterNewline: boolean): LineState {
-  return { visible, comment: false, hasSwitch: false, beganAfterNewline };
+  return { visible, comment: false, hasSwitch: false, beganAfterNewline, detached: false };
 }
 
 /** 已打开的预格式化块；空值表示当前没有 `<pre>`。 */
@@ -265,6 +278,79 @@ interface PreState {
   end: number;
   /** 最后一个预格式化行还没有被换行结束；关闭或被 `limit` 截断时需要补上尾随换行。 */
   awaitingNewline: boolean;
+}
+
+/**
+ * 把段落缓冲在 `boundary` 处切成“此前各行”与“本行标签前”两部分。
+ * 合并过的文本片段按源码偏移切分；空行生成的 `lineBreak` 等节点片段属于此前各行。
+ */
+function splitBufferAt(
+  buffer: readonly InlinePiece[],
+  boundary: number,
+): [InlinePiece[], InlinePiece[]] {
+  const head: InlinePiece[] = [];
+  const tail: InlinePiece[] = [];
+  let tailStarted = false;
+  for (const piece of buffer) {
+    if (tailStarted) {
+      tail.push(piece);
+      continue;
+    }
+    if (piece.kind === "node") {
+      head.push(piece);
+      continue;
+    }
+    const start = isTextSyntaxPiece(piece)
+      ? piece.start
+      : piece.kind === "syntax"
+        ? piece.syntax.range[0]
+        : 0;
+    if (start >= boundary) {
+      tailStarted = true;
+      tail.push(piece);
+      continue;
+    }
+    if (isTextSyntaxPiece(piece)) {
+      const end = piece.start + piece.text.length;
+      if (end > boundary) {
+        const cut = boundary - piece.start;
+        head.push({ ...piece, text: piece.text.slice(0, cut) });
+        tail.push({ ...piece, text: piece.text.slice(cut), start: boundary });
+        tailStarted = true;
+        continue;
+      }
+    }
+    // 跨行的非文本节点按起点归入此前各行，避免把同一节点拆成两段。
+    head.push(piece);
+  }
+  return [head, tail];
+}
+
+/** 禁止标签对：整个标签对的内容被丢弃，不参与行级分段。 */
+function isBannedHtml(node: WikitextSyntaxNode): boolean {
+  return node.type === "html" && classifyHtmlTag(htmlTagName(node)) === "banned";
+}
+
+/** `<references/>` 的段落截断已登记为已知偏差，不参与行级分段。 */
+function isReferencesExtension(node: WikitextSyntaxNode): boolean {
+  return node.type === "ext" && htmlTagName(node) === "references";
+}
+
+/**
+ * 节点是否属于行级分段结构：块级 HTML（含未配对的闭合标签）、块级扩展标签
+ * 与块级文件。
+ */
+function breaksParagraphLine(context: NormalizeContext, node: WikitextSyntaxNode): boolean {
+  if (node.type === "html") {
+    return !isBannedHtml(node) && (isBlockHtmlClosing(node) || isBlockHtmlStart(node));
+  }
+  if (node.type === "ext") {
+    return !isReferencesExtension(node) && BLOCK_EXT_TAGS.has(htmlTagName(node));
+  }
+  if (node.type === "file") {
+    return fileLayoutIsBlock(parseFileData(context, node).parameters);
+  }
+  return false;
 }
 
 export function normalizeBlocks(
@@ -291,6 +377,13 @@ export function normalizeBlocks(
   // 文档首行的注释不吞并换行；子容器的首行由开标签、表格分隔符或列表标记占据，第一个换行只结束该行。
   let line: LineState = lineState(!documentRoot, false);
   const comments = commentRanges(nodes);
+  // 散落文字可以延续到仍含块级结构的后续行；预先标记这些行，行尾据此判断是否延续。
+  const blockLines = new Set<number>();
+  for (const node of nodes) {
+    if (breaksParagraphLine(context, node)) {
+      blockLines.add(positions.lineAt(node.range[0]));
+    }
+  }
   // 预格式化块的收集状态放在持有对象里：闭包改写字段不受局部窄化影响。
   const pre: { current: PreState | null } = { current: null };
 
@@ -331,7 +424,11 @@ export function normalizeBlocks(
     });
   };
 
-  const flush = (): void => {
+  /**
+   * 结束待定段落并输出。`dropEmptyInline` 用于从行首断开段落时标签前的文字：
+   * 只剩空的行内元素（通常是未闭合的行内标签）时不生成段落。
+   */
+  const flush = (dropEmptyInline = false): void => {
     closePre();
     buffer = trimInlinePieces(buffer);
     if (!hasMeaningfulPieces(buffer)) {
@@ -339,13 +436,17 @@ export function normalizeBlocks(
       return;
     }
     const children = normalizeInlinePieces(context, buffer, { depth, limit });
+    buffer = [];
+    if (dropEmptyInline && children.length > 0 && children.every(isEmptyInlineElement)) {
+      output.push(...children);
+      return;
+    }
     if (hasVisibleContent(children)) {
       output.push(paragraphNode(context, children));
     } else {
       // 分类、行为开关和注释不进入正文；单独成行时保留为根级节点供 HAST 与 playground 消费。
       output.push(...children.filter((child) => child.type !== "text"));
     }
-    buffer = [];
   };
 
   const openPre = (lineStart: number, lineEnd: number): PreState => {
@@ -415,11 +516,50 @@ export function normalizeBlocks(
     }
   };
 
-  const endLine = (): void => {
+  /**
+   * 换行后的散落文字是否延续：跳过至多一个空行后，下一行仍包含行级分段结构。
+   * 连续两个空行会生成待定段落，这段文字到此结束。
+   */
+  const bareRunContinues = (newlineOffset: number): boolean => {
+    let lineIndex = positions.lineAt(newlineOffset + 1);
+    let blanks = 0;
+    while (lineIndex < positions.lineCount) {
+      const [start, end] = positions.lineRange(lineIndex);
+      if (start >= limit) {
+        return false;
+      }
+      const text = source.slice(start, Math.min(end, limit));
+      if (BLANK_TEXT.test(text)) {
+        if (++blanks > 1) {
+          return false;
+        }
+        lineIndex++;
+        continue;
+      }
+      return blockLines.has(lineIndex);
+    }
+    return false;
+  };
+
+  const endLine = (newlineOffset: number): void => {
     if (line.pre) {
       if (!line.swallow) {
         pushPreNewline();
       }
+      line = lineState(false, true);
+      return;
+    }
+    if (line.detached) {
+      if (bareRunContinues(newlineOffset)) {
+        // 散落文字延续到下一块级行：本行行尾文字与下一行标签前的文字同属一段，空行不参与分段计数。
+        line = lineState(false, true);
+        line.detached = true;
+        return;
+      }
+      // 块级结构之后的同行文字如果存在，就单独成段；下一行重新开始分段。
+      flush();
+      paragraphOpen = false;
+      pending = "none";
       line = lineState(false, true);
       return;
     }
@@ -482,7 +622,7 @@ export function normalizeBlocks(
           }
         }
         if (segment.hasNewline) {
-          endLine();
+          endLine(segment.start + segment.text.length);
         }
         continue;
       }
@@ -491,7 +631,7 @@ export function normalizeBlocks(
       }
       pushTextPiece(node, segment.hasNewline ? `${segment.text}\n` : segment.text, segment.start);
       if (segment.hasNewline) {
-        endLine();
+        endLine(segment.start + segment.text.length);
       }
     }
   };
@@ -528,7 +668,25 @@ export function normalizeBlocks(
     }
     if (special) {
       pending = "none";
-      flush();
+      const banned = isBannedHtml(node);
+      // 同一行可能出现多个块级结构；先记下处理前的状态，禁止标签不会清除它。
+      const wasDetached = line.detached;
+      if (banned || isReferencesExtension(node)) {
+        // 禁止标签对与 `<references/>` 都不从行首断开段落，仍按标签位置结束段落。
+        flush();
+      } else if (line.detached) {
+        // 散落文字从上一行延续下来：行尾文字与本行标签前的文字同属一段，不从行首断开。
+        flush();
+      } else {
+        // MediaWiki 按行应用段落规则：块级结构出现在一行中间时，段落从该行行首断开，
+        // 标签前的本行文字单独成段。
+        const boundary = positions.lineRange(positions.lineAt(node.range[0]))[0];
+        const [head, tail] = splitBufferAt(buffer, boundary);
+        buffer = head;
+        flush();
+        buffer = tail;
+        flush(true);
+      }
       paragraphOpen = false;
       output.push(...special.nodes);
       if (special.consumedTo !== undefined) {
@@ -537,7 +695,23 @@ export function normalizeBlocks(
       // 列表等结构会连同行尾换行一起结束，下一段文本从新行开始；其余块级行的换行仍留在后续文本里。
       const blockEnd = special.consumedTo ?? node.range[1];
       line = lineState(source[blockEnd - 1] !== "\n", true);
+      if (line.visible && (wasDetached || !banned)) {
+        // 块级结构之后的同行文字自成一段；禁止标签不会清除已有的散落文字状态。
+        line.detached = true;
+      }
       continue;
+    }
+
+    if (isBlockHtmlClosing(node)) {
+      // 未配对的块级闭合标签同样从行首断开段落；标签前、后的本行文字留在同一段。
+      if (!line.detached) {
+        const boundary = positions.lineRange(positions.lineAt(node.range[0]))[0];
+        const [head, tail] = splitBufferAt(buffer, boundary);
+        buffer = head;
+        flush();
+        buffer = tail;
+      }
+      line.detached = true;
     }
 
     if (node.type === "comment") {

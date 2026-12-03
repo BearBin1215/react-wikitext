@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ParserConfig } from "@/configs";
 import { configWithHtmlTags } from "../helpers/configs";
-import { renderView, renderViewWithConfig } from "../helpers/parse";
+import { renderedParagraphs, renderView, renderViewWithConfig } from "../helpers/parse";
 
 function render(source: string, config?: ParserConfig): string {
   return config ? renderViewWithConfig(source, config) : renderView(source);
@@ -120,5 +120,82 @@ describe("block HTML pairing", () => {
     expect(html).toContain("Blocked HTML: script");
     expect(html).toContain("Blocked HTML: iframe");
     expect(html).toContain("visible");
+  });
+});
+
+describe("line-based paragraph breaks around block HTML", () => {
+  it("breaks the paragraph at the start of the line containing the block tag", () => {
+    expect(renderedParagraphs("上一段文字\n前文<div>块</div>")).toEqual(["上一段文字", "前文"]);
+    expect(render("上一段文字\n前文<div>块</div>")).toContain(
+      '<p class="wikitext-paragraph">前文</p><div class="wikitext-html-block wikitext-html-div"',
+    );
+  });
+
+  it("keeps text after the block in its own paragraph and restarts the next line", () => {
+    expect(renderedParagraphs("前文<div>块</div>后文\n接着")).toEqual(["前文", "后文", "接着"]);
+    expect(renderedParagraphs("前文<div>块</div>后文\n接着\n续行")).toEqual([
+      "前文",
+      "后文",
+      "接着 续行",
+    ]);
+  });
+
+  it("leaves paragraphs without block tags merged across lines", () => {
+    expect(renderedParagraphs("上一段文字\n前文<span>行内</span>后文")).toEqual([
+      "上一段文字 前文<span>行内</span>后文",
+    ]);
+  });
+
+  it("keeps blank-line parity around the break", () => {
+    expect(renderedParagraphs("a\n\n\nb<div>x</div>")).toEqual(["a", "<br/>", "b"]);
+    expect(renderedParagraphs("上一段文字\n前文<div>一</div>中间<div>二</div>")).toEqual([
+      "上一段文字",
+      "前文",
+      "中间",
+    ]);
+  });
+
+  it("breaks before a stray block closing tag and restarts the next line", () => {
+    const html = render("上一段文字\n前文</div>后文\n接着");
+    expect(html).toContain('<p class="wikitext-paragraph">上一段文字</p>');
+    expect(html).toContain('<p class="wikitext-paragraph">接着</p>');
+    expect(html.match(/<p class="wikitext-paragraph">/gu)).toHaveLength(3);
+  });
+
+  it("continues bare text into a following line that also contains a block", () => {
+    expect(renderedParagraphs("前文<div>x</div>后文\n再前文<div>y</div>")).toEqual([
+      "前文",
+      "后文 再前文",
+    ]);
+    expect(renderedParagraphs("前文<div>x</div>后文\n\n再前文<div>y</div>")).toEqual([
+      "前文",
+      "后文 再前文",
+    ]);
+    expect(render("前文<div>x</div>后文\n再前文<div>y</div>")).toContain(
+      '<p class="wikitext-paragraph">后文 再前文</p><div class="wikitext-html-block wikitext-html-div"',
+    );
+  });
+
+  it("ends bare text before two blank lines or a plain line", () => {
+    expect(renderedParagraphs("前文<div>x</div>后文\n\n\n再前文<div>y</div>")).toEqual([
+      "前文",
+      "后文",
+      "<br/>",
+      "再前文",
+    ]);
+    expect(renderedParagraphs("前文<div>x</div>后文\n再前文")).toEqual(["前文", "后文", "再前文"]);
+  });
+
+  it("continues bare text across a following stray closing tag", () => {
+    const html = render("前文<div>x</div>后文\n再前文</div>后文2");
+    // 未配对的闭合标签渲染为源码卡片；它不会断开所在段落。
+    expect(html.match(/<p class="wikitext-paragraph">/gu)).toHaveLength(2);
+    expect(html).toMatch(/<p class="wikitext-paragraph">后文[\s\S]*再前文[\s\S]*后文2<\/p>/u);
+  });
+
+  it("does not wrap a lone unclosed inline tag in an empty paragraph", () => {
+    expect(renderedParagraphs("<u><div>x</div></u>")).toEqual([]);
+    expect(renderedParagraphs("文字\n\n<u><div>x</div></u>")).toEqual(["文字"]);
+    expect(render("<u><div>x</div></u>")).toContain('<div class="wikitext-html-block');
   });
 });

@@ -76,6 +76,13 @@ export function isBlockHtmlStart(node: WikitextSyntaxNode): boolean {
   return kind === "block" || kind === "banned" || (kind === "void" && tag === "hr");
 }
 
+/** 闭合标签是否按块级 HTML 处理；行级分段与未配对闭合标签共用这一判断。 */
+export function isBlockHtmlClosing(node: WikitextSyntaxNode): boolean {
+  return (
+    node.type === "html" && isClosingHtml(node) && classifyHtmlTag(htmlTagName(node)) === "block"
+  );
+}
+
 export const BLOCK_EXT_TAGS: ReadonlySet<string> = new Set([
   "pre",
   "references",

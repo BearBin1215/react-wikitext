@@ -126,6 +126,18 @@ describe("files", () => {
     expect(plain).not.toContain("wikitext-file__caption");
   });
 
+  it("breaks the paragraph at the line start before a mid-line thumbnail", () => {
+    const html = renderView(
+      "上一段文字\n前文[[File:X.png|thumb|Caption]]",
+      {},
+      {
+        resolveImage: () => ({ src: "https://example.com/x.png" }),
+      },
+    );
+    expect(html).toContain('<p class="wikitext-paragraph">上一段文字</p>');
+    expect(html).toContain('<p class="wikitext-paragraph">前文</p><figure');
+  });
+
   it("maps frame and frameless formats to MediaWiki types and wrappers", () => {
     const framed = renderView(
       "[[File:X.png|frame|Caption]]",

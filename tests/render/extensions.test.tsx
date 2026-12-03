@@ -73,6 +73,12 @@ describe("extension tags", () => {
     expect(poem.match(/class="wikitext-poem__stanza"/gu)).toHaveLength(2);
   });
 
+  it("breaks the paragraph at the line start when a block extension appears mid-line", () => {
+    const html = render("上一段文字\n前文<gallery>File:A.png</gallery>");
+    expect(html).toContain('<p class="wikitext-paragraph">上一段文字</p>');
+    expect(html).toContain('<p class="wikitext-paragraph">前文</p><div class="wikitext-gallery"');
+  });
+
   it("renders unknown extensions as block source cards when standalone", () => {
     const html = render('<templatestyles src="x"/>');
     expect(html).toContain("Unsupported node: ext");
