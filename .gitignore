@@ -12,8 +12,10 @@ pnpm-debug.log*
 .DS_Store
 .env
 .env.*
+.tmp*
 .vscode
 
+.agents/references
 .opencode
 .codex-review
 .qoder

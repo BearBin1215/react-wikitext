@@ -260,7 +260,7 @@
     "is-plain-obj": "4.1.0",
     "mdast-util-from-markdown": "2.1.0",
     "mdast-util-mdx-jsx": "3.2.1",
-    "mdast-util-to-markdown": "2.2.3",
+    "mdast-util-to-markdown": "2.2.5",
     "micromark-util-types": "2.0.3",
     "property-information": "7.2.0",
     "space-separated-tokens": "2.0.2",
