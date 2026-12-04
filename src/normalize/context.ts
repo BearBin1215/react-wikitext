@@ -18,6 +18,14 @@ export interface NormalizeBlockOptions {
    * 内容直接输出、不包 `<p>`；之后的非空续行按普通行规则分段。
    */
   readonly cellFirstLine?: boolean;
+  /**
+   * 块级结构两侧的散落文字是否包成段落，默认 `true`。
+   *
+   * MediaWiki 的 `BlockLevelPass` 不包这些文字，随后 HTML 整理阶段只给
+   * body/blockquote 下的裸文本补 `<p>`；表格单元格与 `blockquote` 以外的
+   * 块级 HTML 容器内保持行内输出。该选项不向嵌套容器继承，每个容器需要自行指定。
+   */
+  readonly blockGapParagraphs?: boolean;
 }
 
 /** 把一段源码语法节点归一化为块级语义节点；用于容器内的块级回落。 */

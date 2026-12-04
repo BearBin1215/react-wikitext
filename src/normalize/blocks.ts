@@ -254,8 +254,8 @@ interface LineState {
   /** 本行是否紧接换行开始；注释独占行只在这种情况下连同换行吞并。 */
   beganAfterNewline: boolean;
   /**
-   * 散落文字状态：块级结构之后的同行文字自成一段，并可延续到后续仍含
-   * 块级结构的行（对应 MediaWiki 把这类文字包成段落的行为）。
+   * 散落文字状态：块级结构之后的同行文字与后续块级行标签前的文字连续处理，
+   * 可延续到后续仍含块级结构的行；是否包成段落由 `blockGapParagraphs` 决定。
    */
   detached: boolean;
   /** 行首空格预格式化；未判定时为 undefined。 */
@@ -371,6 +371,7 @@ export function normalizeBlocks(
   const documentRoot = depth === 0;
   const firstLineIndex = nodes[0] ? positions.lineAt(nodes[0].range[0]) : -1;
   const cellFirstLine = options.cellFirstLine === true;
+  const blockGapParagraphs = options.blockGapParagraphs !== false;
   let cellFirstLineOpen = cellFirstLine;
   const output: WikitextNode[] = [];
   let buffer: InlinePiece[] = [];
@@ -390,12 +391,13 @@ export function normalizeBlocks(
   const pre: { current: PreState | null } = { current: null };
 
   // 嵌套容器继承 `disablePreformatted`（`blockquote` 内的 `div` 同样禁用），
-  // 但首行语义只属于单元格自身，不向嵌套容器继承。
+  // 但首行语义与散落文字分段只属于当前容器，不向嵌套容器继承。
   const buildBlocks: BuildBlockNodes = (inner, innerLimit, innerDepth, innerOptions) =>
     normalizeBlocks(context, inner, innerLimit, innerDepth, {
       ...options,
       ...innerOptions,
       cellFirstLine: innerOptions?.cellFirstLine,
+      blockGapParagraphs: innerOptions?.blockGapParagraphs,
     });
 
   const pushPreNewline = (): void => {
@@ -496,10 +498,13 @@ export function normalizeBlocks(
     paragraphOpen = true;
   };
 
-  /** 直接输出单元格首行缓冲：该行与开标签同处一行，不包 `<p>`。 */
-  const flushCellFirstLine = (): void => {
+  /**
+   * 直接输出缓冲：不包段落，用于单元格首行与不包段落的容器中的散落文字。
+   * `trimEnd` 为假时保留行尾空白，使首行与后续行的文字之间仍有空格分隔。
+   */
+  const flushBare = (trimEnd = true): void => {
     closePre();
-    buffer = trimInlinePieces(buffer);
+    buffer = trimInlinePieces(buffer, { start: true, end: trimEnd });
     if (!hasMeaningfulPieces(buffer)) {
       buffer = [];
       return;
@@ -509,21 +514,45 @@ export function normalizeBlocks(
     output.push(...children);
   };
 
+  /** 缓冲区最后一个文本片段是否以换行结束；注释等非文本片段不参与判断。 */
+  const bufferEndsWithNewline = (): boolean => {
+    for (let index = buffer.length - 1; index >= 0; index--) {
+      const piece = buffer[index]!;
+      if (!isTextSyntaxPiece(piece)) {
+        continue;
+      }
+      return piece.text.endsWith("\n");
+    }
+    return false;
+  };
+
   /** 结束单元格首行：首行内容直接输出，后续行按普通分段处理。 */
   const endCellFirstLine = (): void => {
-    flushCellFirstLine();
+    flushBare(!bufferEndsWithNewline());
     paragraphOpen = false;
     pending = "none";
     cellFirstLineOpen = false;
     line = lineState(false, true);
   };
 
-  /** 输出块级结构前的文字：单元格首行直接输出，其余按段落处理。 */
-  const flushBeforeBlock = (dropEmptyInline = false): void => {
-    if (cellFirstLineOpen) {
-      flushCellFirstLine();
+  /**
+   * 输出块级结构前的文字：单元格首行与不包段落的容器直接输出，其余按段落处理。
+   * `forceParagraph` 供禁止标签与 `<references/>` 使用：即使容器不包段落，它们仍按标签位置结束段落。
+   */
+  const flushBeforeBlock = (dropEmptyInline = false, forceParagraph = false): void => {
+    if (cellFirstLineOpen || (!forceParagraph && !blockGapParagraphs)) {
+      flushBare();
     } else {
       flush(dropEmptyInline);
+    }
+  };
+
+  /** 输出当前散落文字：包成段落或直接输出，由容器的 `blockGapParagraphs` 决定。 */
+  const flushDetached = (): void => {
+    if (blockGapParagraphs) {
+      flush();
+    } else {
+      flushBare();
     }
   };
 
@@ -632,8 +661,8 @@ export function normalizeBlocks(
         line.detached = true;
         return;
       }
-      // 块级结构之后的同行文字如果存在，就单独成段；下一行重新开始分段。
-      flush();
+      // 块级结构之后的同行文字到此结束，下一行重新开始分段。
+      flushDetached();
       paragraphOpen = false;
       pending = "none";
       line = lineState(false, true);
@@ -758,13 +787,13 @@ export function normalizeBlocks(
       const wasDetached = line.detached;
       if (banned || isReferencesExtension(node)) {
         // 禁止标签对与 `<references/>` 都不从行首断开段落，仍按标签位置结束段落。
-        flushBeforeBlock();
+        flushBeforeBlock(false, true);
       } else if (line.detached) {
-        // 散落文字从上一行延续下来：行尾文字与本行标签前的文字同属一段，不从行首断开。
+        // 散落文字从上一行延续下来：行尾文字与本行标签前的文字同属一段散落文字，不从行首断开。
         flushBeforeBlock();
       } else {
         // MediaWiki 按行应用段落规则：块级结构出现在一行中间时，段落从该行行首断开，
-        // 标签前的本行文字单独成段。
+        // 标签前的本行文字按容器的散落文字规则输出。
         const boundary = positions.lineRange(positions.lineAt(node.range[0]))[0];
         const [head, tail] = splitBufferAt(buffer, boundary);
         buffer = head;
@@ -785,14 +814,14 @@ export function normalizeBlocks(
       }
       line = lineState(source[blockEnd - 1] !== "\n", true);
       if (line.visible && (wasDetached || !banned)) {
-        // 块级结构之后的同行文字自成一段；禁止标签不会清除已有的散落文字状态。
+        // 块级结构之后的同行文字进入散落文字状态；禁止标签不会清除已有的散落文字状态。
         line.detached = true;
       }
       continue;
     }
 
     if (isBlockHtmlClosing(node)) {
-      // 未配对的块级闭合标签同样从行首断开段落；标签前、后的本行文字留在同一段。
+      // 未配对的块级闭合标签同样从行首断开段落；标签前后的本行文字连续输出。
       if (!line.detached) {
         const boundary = positions.lineRange(positions.lineAt(node.range[0]))[0];
         const [head, tail] = splitBufferAt(buffer, boundary);
@@ -821,6 +850,11 @@ export function normalizeBlocks(
     // 首行没有以换行结束（例如单行单元格）：内容仍需直接输出。
     endCellFirstLine();
   }
-  flush();
+  if (line.detached) {
+    // 容器在散落文字中途结束（例如未闭合的块级 HTML 延续到范围末尾）：同样按容器规则输出。
+    flushDetached();
+  } else {
+    flush();
+  }
   return output;
 }

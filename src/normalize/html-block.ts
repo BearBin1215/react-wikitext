@@ -152,14 +152,16 @@ export function normalizeHtmlBlock(
     // MediaWiki 会给 blockquote 的文本内容包上段落，并且不允许行首空格预格式化。
     children = buildBlocks(effectiveInner, contentLimit, depth + 1, {
       disablePreformatted: true,
+      blockGapParagraphs: true,
     });
   } else if (INLINE_CONTENT_BLOCK_TAGS.has(tag) || BLOCK_CONTENT_TAGS.has(tag)) {
     // 行内容器（p、li、td 等）不启用缩进预格式化；div/center 含预格式化行时才按块级归一化。
+    // 容器与单元格一样不在块级结构两侧包段落：HTML 整理阶段只给 body/blockquote 补 `<p>`。
     const preformatted =
       allowsIndentPre(tag) && hasPreformattedLine(context, effectiveInner, contentLimit);
     children =
       needsBlockNormalization(effectiveInner) || preformatted
-        ? buildBlocks(effectiveInner, contentLimit, depth + 1)
+        ? buildBlocks(effectiveInner, contentLimit, depth + 1, { blockGapParagraphs: false })
         : normalizeInlinePieces(
             context,
             trimInlinePieces(piecesWithin(effectiveInner, source, contentLimit)),

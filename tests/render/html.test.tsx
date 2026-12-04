@@ -112,6 +112,19 @@ describe("block HTML pairing", () => {
     expect(html).not.toMatch(/<p[^>]*><div/gu);
   });
 
+  it("keeps text around a nested block bare in a block container", () => {
+    const html = render("<div>\na\nb <div>x</div> c\nd\n</div>");
+    expect(html).toContain('<p class="wikitext-paragraph">a</p>');
+    expect(html).toContain('b<div class="wikitext-html-block wikitext-html-div"');
+    expect(html).toContain('>x</div>c<p class="wikitext-paragraph">d</p>');
+  });
+
+  it("keeps paragraphs around nested blocks inside blockquote", () => {
+    const html = render("<blockquote>\na\nb <div>x</div> c\nd\n</blockquote>");
+    expect(html).toContain('<p class="wikitext-paragraph">b</p>');
+    expect(html).toContain('<p class="wikitext-paragraph">c</p>');
+  });
+
   it("drops banned tags as a pair when configured", () => {
     const config = configWithHtmlTags(["script", "iframe"]);
     const html = render('<script>alert(1)</script>\n<iframe src="x"></iframe>\nvisible', config);

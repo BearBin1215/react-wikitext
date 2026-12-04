@@ -119,7 +119,7 @@ describe("indent preformatted text", () => {
 
   it("does not preformat the first line of a table cell", () => {
     const html = renderView('{| class="wikitable"\n |a\n pre?\n|}');
-    expect(html).toContain('<td class="wikitext-table__cell">a<pre class="wikitext-pre"');
+    expect(html).toContain('<td class="wikitext-table__cell">a <pre class="wikitext-pre"');
     expect(html.match(/<pre /gu)).toHaveLength(1);
     expect(textContent(html)).toContain("pre?\n");
 

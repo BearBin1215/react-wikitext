@@ -18,7 +18,11 @@ function cellContent(
   }
   if (buildBlocks) {
     // 单元格总是按块级归一化：首行不包 `<p>`，续行按普通行规则分段（对齐 MediaWiki BlockLevelPass）。
-    return buildBlocks(inner.children, inner.range[1], depth + 1, { cellFirstLine: true });
+    // HTML 整理阶段不会为单元格内的裸文本补 `<p>`，块级结构两侧的散落文字同样直接输出。
+    return buildBlocks(inner.children, inner.range[1], depth + 1, {
+      cellFirstLine: true,
+      blockGapParagraphs: false,
+    });
   }
   return normalizeInlinePieces(
     context,
