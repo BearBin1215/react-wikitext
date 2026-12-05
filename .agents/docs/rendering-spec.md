@@ -11,7 +11,7 @@
 ## 1. 原则
 
 1. **React 元素优先**：不把 wikitext 或 parser 的 HTML 通过 `dangerouslySetInnerHTML` 注入。
-2. **结构在语义阶段形成**：段落、列表项、表格行、配对后的 HTML 是语义 AST 结构，React 层不再扫描源码。
+2. **结构在语义阶段形成**：段落、列表项、表格行、配对后的 HTML 是语义 AST 结构，React 层不扫描源码。
 3. **解析与展示分离**：源码语法树服务 playground 与 oracle；语义 AST 决定显示结构；HAST 是通用 HTML 中间层。
 4. **不伪造展开结果**：模板、解析器函数、文件等没有求值的一律明确占位，不输出误导性内容；使用 `/expand` 时只有展开失败后保留的调用继续占位。
 5. **未知节点可降级**：不认识的语义类型显示原始源码卡片，不抛错、不整页崩溃。
@@ -47,9 +47,9 @@
 
 - `heading` → `heading` 节点，`level` 限制在 1–6；标题内容走行内归一化。
 - `hr` → `thematicBreak`。
-- `#REDIRECT` 只有首行被 parser 识别为 `redirect`；语义上转换为 `redirect` 节点。
+- `redirect` token 转换为 `redirect` 节点；识别条件见[解析器接入 §4.2](./parser-integration.md#42-关键-token-事实)。
 - HAST 阶段：如果根的第一个语义子节点是 `redirect`，只渲染重定向横幅并跳过后续正文；其他位置出现的 `redirect` 按横幅渲染。
-- 横幅结构为 `div.redirectMsg.wikitext-redirect[role="note"]`，内部依次是 `p.wikitext-redirect__label`（文案后带冒号）、`ul.redirectText.wikitext-redirect__list > li` 与目标元素；`resolveLink` 返回 `href` 时目标是 `a.wikitext-redirect__target`，否则是无地址 `span`；`title` 为目标页的规范化标题文本（不含片段）。
+- 横幅结构为 `div.redirectMsg.wikitext-redirect[role="note"]`，内部依次是 `p.wikitext-redirect__label`（文案后带冒号）、`ul.redirectText.wikitext-redirect__list > li` 与目标元素；`resolveLink` 返回 `href` 时目标是 `a.wikitext-redirect__target`，否则是无地址 `span`；`title` 为目标页的规范化标题文本（不含片段，规则见 §6.1）。
 - 重定向标签为规范化标题文本加片段（如 `#section`），不自动加载目标页。
 
 ### 3.3 列表
@@ -81,13 +81,13 @@
 
 ### 3.5 HTML 块
 
-- 只对“开标签 + 块级/禁止/void `hr`”进入块级配对；行内标签留在行内状态机。
+- 只有块级标签、禁止标签与 void `hr` 的开标签进入块级配对；行内标签留在行内状态机。
 - 按同名标签深度计数配对；中途遇到标题、水平线、表格、列表、重定向等停止标签时停止搜索。`dd`、块级扩展与块级/禁止 HTML 不属于停止标签，仍可进入块级 HTML 的子内容并按块级归一化。
 - 未闭合的已知块级标签在空行或块边界自动闭合；`pre` 等原始文本块与禁止标签不参与空行自动闭合，禁止标签对会在停止标签或范围结束时终止。`pre` 保留原始空白，不按 wiki 结构解析。
 - 配对在停止标签处中止时，容器按中止位置输出；其后的同名闭合标签不会补回该容器，而是作为独立 HTML token 留在后续内容中（在列表项内可能降级为 `unknown` 卡片）。
 - 禁止标签转换为 `htmlElement`，`blocked: true`，内容整对丢弃。
 - 未知 HTML 分类转换为 `unknown`，`parserType: "html"`，显示源码卡片。
-- `meta`、`link` 不产生元素。
+- `meta`、`link` 不在解析器识别的 HTML 标签集合中，作为源码文本输出（与 MediaWiki 一致）。
 - 块级 HTML 的子内容：`p`、`h1`–`h6`、`li`、`dt`、`dd`、`td`、`th`、`caption` 以及 `ul`、`ol`、`dl`、`table`、`tr`、`div`、`center`、`blockquote` 等容器，在内容含标题、列表、表格、块级扩展或块级/禁止 HTML 时按块级归一化，否则按行内归一化；`blockquote` 例外，始终按块级归一化并禁用缩进预格式化；`div`、`center` 在内容含行首空格预格式化行时也改为块级归一化。
 - 按块级归一化的容器内容（`blockquote`、含块级结构的 `div` 等）与根文档共用同一分行与分段规则，但不补计文档末尾的虚拟空行；块级结构两侧的散落文字只在 `blockquote` 内容中包段落（与文档根一致），其他容器直接输出行内节点。已知偏差见[路线图](./roadmap.md#21-空行与段落规则的已知偏差)。
 
@@ -130,7 +130,7 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 | --- | --- | --- |
 | `root` | 子节点序列 | 根不生成包裹元素；视图另加 `wikitext-view` 容器 |
 | `paragraph` | `<p class="wikitext-paragraph">` | 段落内容递归 |
-| `text` | text 节点 | 已解码，不再二次解码 |
+| `text` | text 节点 | 已解码，不二次解码 |
 | `heading` | `<h1>`–`<h6 class="wikitext-heading">`，内部为 `<span class="mw-headline">` | 标题锚点在最终整理阶段写入 `span.mw-headline` 的 `id` |
 | `strong` / `emphasis` | `<b>` / `<i>` | 引号状态机的输出；嵌套顺序由引号状态决定（`<i><b>` 或 `<b><i>`） |
 | `thematicBreak` | `<hr class="wikitext-hr" data-node-id="…">` | |
@@ -139,12 +139,12 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 | `link` | `<a>` 或 `<span class="wikitext-link">` | 取决于 resolver 与 URL 校验；外链同时带 `wikitext-ext-link external text/free/autonumber` |
 | `file` | `<figure>` / `<span class="wikitext-file">` | 由格式/对齐决定包装；带 `typeof`、`mw-default-size`、`mw-halign-*`；内层为说明页链接（`mw-file-description`）、`link=` 链接或无链接 `span`，授权图片附加 `mw-file-element` |
 | `list` / `listItem` | `<ul>`/`<ol>` + `<li>` | 列表带 `wikitext-list--ul`/`wikitext-list--ol`，条目带 `wikitext-list__item` |
-| `definitionList` / `Term` / `Description` | `<dl>` + `<dt>`/`<dd>` | class `wikitext-list--dl`；术语与说明带 `wikitext-list__item` |
-| `table` / `Caption` / `Row` / `Cell` | `<table>` + `<caption>`/`<tbody>`/`<tr>`/`<th>`/`<td>` | 具体 class 见第 9 节 |
+| `definitionList` / `definitionTerm` / `definitionDescription` | `<dl>` + `<dt>`/`<dd>` | class `wikitext-list--dl`；术语与说明带 `wikitext-list__item` |
+| `table` / `tableCaption` / `tableRow` / `tableCell` | `<table>` + `<caption>`/`<tbody>`/`<tr>`/`<th>`/`<td>` | class 以 `tableLayout.ts` 与渲染测试为准 |
 | `template` / `parserFunction` | `<details>` 或 `<span>` 占位 | 块级参数列表；行内 badge |
 | `argument` | `<span class="wikitext-argument">` | 显示 `{{{name}}}` 与默认值 |
 | `reference` | `<sup class="reference wikitext-ref">` + `cite-bracket` 编号链接 | Cite 1.43 id 规则；链接到文末 `cite_note-…`；`title` 为原始内容 |
-| `extension` | 按名称映射 | `nowiki`/`pre`/`math`/`syntaxhighlight`/`gallery`/`ref`/`references` |
+| `extension` | 按名称映射 | `nowiki`/`pre`/`math`/`syntaxhighlight`/`gallery`/`references` |
 | `unknown` | `<section>`/`<span>` 源码卡片 | 嵌套表格使用 `wikitext-table--degraded` |
 | `htmlElement` | 对应标签或禁止占位 | 块级加 `wikitext-html-block wikitext-html-{tag}`；h1–h6 另加 `wikitext-heading` 并参与锚点 |
 | `redirect` | `<div class="redirectMsg wikitext-redirect">` | 横幅；内部为 `p.wikitext-redirect__label` + `ul.redirectText`；目标可经 `resolveLink` 生成 `<a>` |
@@ -155,7 +155,7 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 
 由语义节点转换出的元素或文本可通过 HAST `data.wikitext = { id, type, origin?, generated? }` 关联语义节点；需要源码定位的元素同时带 `data-node-id`。目录、引用区、分类底栏和填充单元格等生成结构不保证带这些标记。两者都由库生成，源码 HTML 无法注入。
 
-`data-node-id` 是公开输出，不是内部调试属性：标题、链接、文件、模板、引用、列表、表格及其行/单元格、未知节点与重定向横幅都会写入，宿主页面可用于定位或高亮。playground 树行使用独立的 `data-tree-node-id`，两者不再混用；未带 `data-node-id` 的元素仍可通过 `data.wikitext.id` 关联语义节点。
+`data-node-id` 是公开输出，不是内部调试属性：标题、链接、文件、模板、引用、列表、表格及其行/单元格、未知节点与重定向横幅都会写入，宿主页面可用于定位或高亮。playground 树行使用独立的 `data-tree-node-id`，与 `data-node-id` 分开；未带 `data-node-id` 的元素仍可通过 `data.wikitext.id` 关联语义节点。
 
 ## 6. 链接与图片
 
@@ -206,7 +206,7 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 </span>
 ```
 
-- 块级判定与 MediaWiki 一致：`thumbnail`、`framed`、`manualthumb` 或任意 `alignment`；块级图片即使出现在源码行中也拆成独立块，前后文字的段落归属按所在容器的散落文字规则处理（§3.1）。行内缩略图不再留在 `<p>` 内。
+- 块级判定与 MediaWiki 一致：`thumbnail`、`framed`、`manualthumb` 或任意 `alignment`；行内缩略图不留在 `<p>` 内。块级图片的拆分与段落归属见 §3.6。
 - `typeof` 依次为 `mw:File/Thumb`、`mw:File/Frame`、`mw:File/Frameless`、`mw:File`。
 - `mw-default-size` 按 wikitext 源码判断：没有写出有效宽度（大于 0）且不是 `framed`/`manualthumb` 时追加，resolver 返回的最终宽度不影响该判断。有 `alignment` 时追加 `mw-halign-{alignment}`，`class=` 参数作为附加 class。
 - 块级始终输出 `figcaption`（没有说明时为空）；行内不显示说明文字，说明只参与 `alt` 与 `title`。
@@ -259,12 +259,12 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 
 ### 7.3 展开后的文档
 
-- `compilation.snapshot` 已经过重新解析；展开产生的标题、段落、列表、表格、链接与 HTML 按本规范正常渲染，不再进入模板占位。
+- `/expand` 的编译结果 `WikitextCompilation.snapshot` 已经过重新解析；展开产生的标题、段落、列表、表格、链接与 HTML 按本规范正常渲染，不进入模板占位。
 - 展开阶段无法处理的调用、缺失模板、循环和预算超限通常保留原始调用文本，并继续使用模板、函数或参数占位；连保留源码都超过长度上限时整次抛错。
 - 整体回退时 `snapshot` 使用原始 LF 快照（`status: "fallback"`，`attemptedSourceId` 指向被放弃的展开源），渲染结果与未展开时一致；展开诊断仍会进入渲染诊断。
 - 展开结果和模板源码都不跳过语义归一化、HAST 转换与最终清洗。
 - `{{!}}` 与 `{{=}}` 在展开阶段变成普通字符，因此不会改变参数分隔，也不会产生额外的占位节点。
-- 纯函数范围包括 `#if`、`#ifeq`、`#switch`、`#iferror`、`#expr`、`#ifexpr`、`#len`、`#sub`、`#replace`、`#titleparts`、`#padleft`、`#padright`、`#urlencode`、`#urldecode`、`#lc`、`#uc`、`#lcfirst`、`#ucfirst` 与 `#tag`；表达式错误产生 `EXPRESSION_ERROR`。`#invoke`、`#time`、`#ifexist` 等站点状态函数保留原文并产生 `UNSUPPORTED_CALL`。
+- 纯函数范围包括 `#if`、`#ifeq`、`#switch`、`#iferror`、`#expr`、`#ifexpr`、`#len`、`#sub`、`#replace`、`#titleparts`、`#padleft`、`#padright`、`#urlencode`、`#urldecode`、`#lc`、`#uc`、`#lcfirst`、`#ucfirst`、`#trim` 与 `#tag`；表达式错误产生 `EXPRESSION_ERROR`。`#invoke`、`#time`、`#ifexist` 等站点状态函数保留原文并产生 `UNSUPPORTED_CALL`。
 - `#expr` 复用上游的 MediaWiki 表达式求值器：支持 `+ - * / div mod fmod ^ round e`、比较运算、`and`/`or`/`not` 与数学函数；`^` 左结合，`round` 的优先级低于 `+`/`-`，`div` 是 `/` 的别名。`%` 不是 MediaWiki 运算符，按表达式错误处理。结果格式化为最多 14 位有效数字的紧凑数字字符串；结果为非有限数时同样产生 `EXPRESSION_ERROR`。
 - 展开诊断在视图层没有专门组件；宿主通过 `snapshot.diagnostics` 与 `snapshot.graph.invocations` 定位保留调用。
 
@@ -278,8 +278,8 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 - 引用区按分组聚合：每个分组只生成一个引用区。无论引用定义在占位之前还是之后，最终整理都会把它放进该分组第一个占位，并移除同组其余占位。
 - 无 `group` 的占位只匹配默认组，不会消费其他分组的引用区；不同分组的占位分别生效。
 - 不输出 Cite error 的可视消息：未定义命名引用、同名不同内容、嵌套 `<ref>`、非法 `<references>` 参数都不会生成错误提示，只按当前注册表与字段读取结果渲染（可能为空或忽略属性）。
-- `<references/>` 输出内容时不会按块级截断所在段落。
-- 回链位于正文之前：单个引用是 `^` 链接；同一命名引用多次出现时按 `1.0`、`1.1` 顺序生成多个 `<sup>` 链接。回链链接同时带 `wikitext-references__backlink`、`role="doc-backlink"` 与可读名称；恢复快照时会先移除旧回链再重建。
+- `<references/>` 总在标签位置结束当前段落；分组尚无引用时输出为空。
+- 回链位于引用内容之前：单个引用是 `^` 链接；同一命名引用多次出现时按 `1.0`、`1.1` 顺序生成多个 `<sup>` 链接。回链链接同时带 `wikitext-references__backlink`、`role="doc-backlink"` 与可读名称；恢复快照时会先移除旧回链再重建。
 - 组内条目超过 10 个时引用区追加 `mw-references-columns`。
 - 引用内容按语义子树渲染（链接、列表、表格、模板占位、文本等），这些节点随后进入 HAST 索引，`WikitextFragment` 可以渲染 `ref` 的子节点。引用区内部再次出现的 `ref` 不参与编号，渲染为无序号占位。
 - `semanticComponents.reference` 可替换 `<sup>`，并通过 `number` 读取序号；引用区仍会生成。`semanticComponents.extension` 覆盖其他扩展标签，不覆盖 `ref`。
@@ -328,19 +328,17 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 - 表格布局在 HAST 阶段按逻辑网格计算：`colspan` 限制在空闲列区间内，`rowspan` 限制在剩余行数内，越界声明不会溢出表格。源码 HTML `<table>` 也参与同一布局，因此作者写的 `rowspan` 可能被收敛到表格行数。
 - 每行补足到最大逻辑列数，空位生成补位单元格；逻辑列数超过 100 或单表补位超过 1000 时只缩小 span，不补格。HTML 表格同样参与补位，补位格不带 `wikitext-table__cell` class，且不参与预算省略。
 - 最终 HAST 超过预算时省略行末连续的空补位格并记录 `TABLE_FILLER_BUDGET_EXCEEDED`；省略后仍超限则整页准备失败。
-- 嵌套 wikitext 表格降级为源码卡片；HTML 表格嵌套可正常渲染。
 - class 名称、补位属性与 HTML 表格的差异以 `tableLayout.ts` 与渲染测试为准。
 
 ## 10. HTML 白名单、配对与禁止内容
 
 ### 10.1 分类
 
-标签按行内、块级与 void 分类，白名单定义在 `sanitize.ts`；`meta` 与 `link` 不产生元素。脚本、表单、`iframe`/`object`/`embed`、SVG 与 MathML 等可执行或嵌入内容属于禁止项，整对丢弃并显示可读占位。未知但非危险的标签按源码卡片展示。
+标签按行内、块级与 void 分类，白名单定义在 `sanitize.ts`；`meta` 与 `link` 由解析器保留为源码文本，不产生元素。脚本、表单、`iframe`/`object`/`embed`、SVG 与 MathML 等可执行或嵌入内容属于禁止项，整对丢弃并显示可读占位。未知但非危险的标签按源码卡片展示。
 
 ### 10.2 配对
 
-- 行内开/闭标签用栈配对：同名闭合弹出最近开标签；交错标签按就近匹配自动闭合；未闭合标签在块结束时自动闭合。
-- 块级 HTML 按同名深度配对；未闭合的已知块级标签在空行或块边界自动闭合，`pre` 与禁止标签除外。
+- 行内与块级的配对规则见 §3.5 与 §4。
 - 禁止标签整对丢弃；其内容不能作为 HTML 进入 DOM。
 - 不执行 HTML5 树构建：不补 `<tbody>`，不实现 `<p>`、`<li>`、`<dt>`、`<dd>`、`<tr>`、`<td>` 等标签的隐式闭合，也不做完整的 adoption agency。源码 HTML 的嵌套结果按配对规则输出，可能与浏览器的解析结果不同。
 - 不同名复杂交错无法安全展示时降级为源码卡片。
@@ -392,7 +390,7 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 ### 12.2 实例 id
 
 - 准备阶段生成逻辑标题锚点；语义 `heading` 与 HTML `h1`–`h6` 都参与，重复 id 按大小写不敏感追加 `_2`、`_3`。锚点值使用 §7.5 的 `.HH` 转义形式。视图在 `headingIdStrategy === "instance"` 时追加前缀。
-- `idPrefix` 显式传入时使用；未传时由 React `useId` 产生 `wikitext-{id}-` 前缀。
+- `idPrefix` 会过滤为 `[A-Za-z0-9_-]` 并截断到 128 字符；清洗后为空或未传入时，回退到由 React `useId` 产生的 `wikitext-{id}-` 前缀。
 - 实例映射同时改写标题 `id`、文档内 `#fragment` 链接与 `headers` 属性；不运行插件、resolver 或源码结构识别。
 - `mediawiki` 策略保留裸锚点，适合与宿主约定一致的单实例场景；多实例应使用默认 `instance`。
 
@@ -411,16 +409,16 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 - 表格生成真实 `<caption>`、`<tbody>`、`<th>`；`<th>` 没有显式 `scope` 时补 `scope="col"`，显式值保留。
 - 外链有可读文本，新窗口通过 `target`/`rel` 表达。
 - 引用编号链接有 `aria-label` 与序号文本；引用区使用 `role="doc-endnotes"`；注释项回链使用 `role="doc-backlink"`；目录使用 `aria-labelledby` 指向目录标题，目录与分类底栏使用 `role="navigation"`，其 `ul` 补 `role="list"`。
-- 图片 `alt` 依次使用 resolver 值、`alt=` 参数、说明文字纯文本、文件名。
+- 图片始终提供 `alt`，取值顺序见 §6.3。
 - 降级表格、块级禁止 HTML 与重定向横幅带 `role="note"`；行内禁止 HTML 与普通未知节点源码卡片不带 `role`，依赖可读文本。
-- 代码块使用 `<pre><code>`，保留可复制文本。
+- 代码块保留可复制文本；`syntaxhighlight` 使用 `<pre><code>`，`pre` 扩展使用 `<pre>` 纯文本。
 - 渲染错误使用 `role="alert"`。
 - AST 树使用 `role="tree"`/`treeitem`、`aria-expanded`、`aria-selected`，支持方向键与 Home/End。
 - 折叠控件是带 `aria-hidden` 的指针辅助元素；键盘通过 treeitem 的左右方向键完成，不额外增加按钮焦点。
 - 选中行使用背景色与左侧强调条。
 - 调试面板的代码块可聚焦，便于键盘滚动。
-- 组件覆盖自行提供的交互属于宿主责任。默认视图与 `/devtools` 调试面板的 axe（WCAG 2.1 A/AA）与键盘用例由 `tests/consumer/browser/a11y.spec.ts` 在生产 consumer 宿主中执行；屏幕阅读器人工抽查仍未完成，见[路线图](./roadmap.md)。
-- 引用上标与回链使用下划线区分，不只依赖颜色；`incomplete` 的逐项归类与宿主责任说明由无障碍用例保存。
+- 组件覆盖自行提供的交互属于宿主责任；默认视图与 `/devtools` 的无障碍验收见[开发约定](./development.md#42-consumer-与浏览器验收)。
+- 引用上标与回链使用下划线区分，不只依赖颜色。
 
 ## 14. 样式
 

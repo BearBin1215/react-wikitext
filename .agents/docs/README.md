@@ -31,15 +31,15 @@
 - 初次接手：[总体架构](./architecture.md) → [开发约定](./development.md) → [文档站 API 参考](../../website/docs/zh/api/index.mdx)。
 - 修改显示行为：先读[渲染规范](./rendering-spec.md)，再查文档站 API 参考中的组件、resolver 与 policy。
 - 修改解析或升级 `wikiparser-node`：读[解析器接入](./parser-integration.md)，按版本升级清单执行。
-- 接入 unified 或自定义 HAST 处理：读文档站的 [unified](../../website/docs/zh/api/unified.mdx) 页面；最终安全阶段只能由库完成。
+- 接入 unified 或自定义 HAST 处理：读文档站的 [unified](../../website/docs/zh/api/unified.mdx) 页面；最终清洗与整理只能由库完成。
 - 需要在渲染前展开模板或部分解析器函数：读文档站的 [expand](../../website/docs/zh/api/expand.mdx) 页面。
 - 需要查看解析结果或节点详情：读文档站的 [devtools](../../website/docs/zh/api/devtools.mdx) 页面。
 - 查“为什么这样做”：[设计决策](./decisions.md)；查“还不能做什么”：[路线图](./roadmap.md)。
-- 实现实时预览或 Worker 执行：读文档站的 [preview](../../website/docs/zh/api/preview.mdx) 与 [worker](../../website/docs/zh/api/worker.mdx)，调度与取消约束见[总体架构](./architecture.md#3-处理管线)。
+- 实现实时预览或 Worker 执行：读文档站的 [preview](../../website/docs/zh/api/preview.mdx) 与 [worker](../../website/docs/zh/api/worker.mdx)，调度与取消约束见[总体架构](./architecture.md#8-性能与规模)。
 
 ## 文档约定
 
 - 只写“当前怎么做”和“如何验收”。已完成的一次性方案不保留：结论写入规范与决策，过程留在提交记录。
-- 不维护容易漂移的完整测试清单、固定性能数值、重复的能力表，也不复述配置文件里的步骤；测试以 `tests/` 为准，数值以 `pnpm bench` 输出为准。
-- 规范文档不写 TODO；未完成事项只进[路线图](./roadmap.md)。
+- 不维护容易漂移的完整测试清单、固定性能数值与重复的能力表；测试以 `tests/` 为准，数值以 `pnpm bench` 输出为准。
+- 规范文档不写 TODO。
 - 决策记录不复述代码或实施文档已经表达的现状。

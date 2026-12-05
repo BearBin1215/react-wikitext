@@ -30,7 +30,7 @@
 - 不依赖 `json()`、`lint()`、`toHtml()`、`querySelectorAll()`、`getAttr()`。
 - 原生 range 不存在，必须由适配器重建；属性必须从 `*-attr` 子 token 提取。
 - Node 完整版只作为开发期 oracle，不进入运行时。
-- parser 会把 CRLF 归一化为 LF；坐标相关逻辑必须先归一化源码。
+- parser 会把 CRLF 归一化为 LF，坐标处理见 §3。
 
 ## 2. 加载方式
 
@@ -42,8 +42,8 @@
 import * as ParserBundle from "wikiparser-node/bundle/bundle.min.js";
 import { WikitextParseError } from "../ast/errors";
 
-// sideEffects:false 且没有 ESM export：`void` 不足以保留 IIFE。
-// 运行时读取是让打包器保留模块的副作用锚点；长度同时用于诊断。
+// 包声明了 sideEffects:false，bundle 又没有 ESM 导出，`void` 不足以阻止打包器移除模块。
+// 因此在模块加载时读取一次全局对象，确保 IIFE 得到执行。
 const parserBundleKeys = Object.keys(ParserBundle as Record<string, unknown>).length;
 
 const capturedParser = (globalThis as { Parser?: UpstreamParser }).Parser;
@@ -67,6 +67,7 @@ export function getBrowserParser(): UpstreamParser {
 - 不可用时抛 `WikitextParseError("PARSER_UNAVAILABLE")`，错误信息包含 bundle 命名空间键数量，便于定位打包器移除 IIFE。
 - `wikiparser-node` 是运行时依赖；库构建把包及其深层导入保持 external，由 consumer 打包器负责加载。CJS 产物不会内联 IIFE。
 - 不要改用副作用导入、`void` 读取、`?url` + `<script>` 或 `?raw` + `eval`；这些方案会引入 CSP、Worker 与打包器差异。
+- Vite 8 会移除只被 `void` 读取的导入；必须保留对 bundle 命名空间的运行时读取（`Object.keys`），才能让打包器保留 IIFE。
 - 只有 `src/parse/loadParser.ts` 加载默认 parser；`/ast`、`/hast`、`/unified`、`/view`、`/configs` 都不加载它。自定义 adapter 工厂位于 `src/parser/`，`/ast` 与 `/parse` 都从它导出，该模块本身不加载默认 parser。
 
 ## 3. 默认适配器与配置快照
@@ -77,10 +78,11 @@ export function getBrowserParser(): UpstreamParser {
 Parser.parse(wikitext, include?, maxStage?, config?, page?)
 ```
 
-默认适配器位于 `src/parse/adapter.ts`，调用：
+默认适配器位于 `src/parse/adapter.ts`，核心调用：
 
 ```ts
 const snapshot = normalizeConfig(config);
+addParserFunctionAliases(snapshot);
 const rootToken = getBrowserParser().parse(
   source,            // 已 LF 归一化
   false,             // include = false
@@ -102,7 +104,8 @@ return buildSyntaxTree(rootToken, source, context.limits);
 
 - **必须先做 LF 归一化**：parser 内部会把 CRLF 归一化，但 token `toString()` 不含 `\r`；用原源码反查 range 会整体错位。
 - 上游 `config/*.json` 没有 `excludes` 字段；浏览器 parse 会读取它，缺失会报 `excludes is not iterable`，因此 `normalizeConfig` 补 `excludes: []`。
-- 不按数组字段混合合并站点配置；调用方传入 config 时整体深拷贝使用，只补 `excludes` 并展开 `doubleUnderscore`。
+- 上游默认配置缺少部分 `#函数` 别名；默认适配器在配置快照中补齐 `#urlencode`、`#lc`、`#uc`、`#lcfirst`、`#ucfirst`、`#padleft`、`#padright`，只改快照，不改写共享配置。
+- 不按数组字段混合合并站点配置；调用方传入 config 时整体深拷贝使用。
 - 库公开 `MEDIAWIKI_CONFIG`，来源是 `wikiparser-node@1.48.2` 的 `config/default.json` 快照；原始上游配置 JSON 不单独导出，来源记录在源码注释中。
 - 最小配置不作为公共导出；测试与 playground 直接读取上游 `wikiparser-node/config/minimum.json`。在它下面 ref/gallery/图片参数会退化，相关测试会显式覆盖这种差异。
 - `pageName` 用于页面上下文（如 `{{PAGENAME}}`）；库不擅自造页面名。
@@ -116,10 +119,10 @@ const cloned = structuredClone(config);
 if (!Array.isArray(cloned.excludes)) {
   cloned.excludes = [];
 }
-const [insensitive, sensitive, insensitiveMap, sensitiveMap] = cloned.doubleUnderscore;
-if (insensitive.length === 0) insensitive.push(...Object.keys(insensitiveMap));
-if (sensitive.length === 0) sensitive.push(...Object.keys(sensitiveMap));
+normalizeDoubleUnderscore(cloned);
 ```
+
+`normalizeDoubleUnderscore` 在数组形式为空时，从映射表补齐 `doubleUnderscore` 的键。
 
 最小校验覆盖浏览器 parse 必需字段：对象、`html` 三数组元组、`parserFunction` 四元组、`doubleUnderscore` 四元组且后两项为对象、`namespaces`/`nsid`/`img` 为对象、`ext` 为数组。缺失时抛 `WikitextParseError("INVALID_CONFIG")`。不做完整 schema 校验；config 是可信输入，完整校验成本高且容易与上游变化耦合。
 
@@ -164,8 +167,6 @@ closed, closing, selfClosing, subtype, extension
 
 `buildSyntaxTree` 用父节点文本与 `child.toString()` 的顺序查找重建 range：重复文本必须从上次 cursor 继续查找，`indexOf` 返回 `-1` 时保留 cursor。根节点长度必须等于归一化源码长度。零长度节点的锚点规则由实现与 range fixture 固定，修改时以 `tests/parser/` 的 oracle 为准。
 
-`image-parameter` 的 `name` 与值分属不同 token 且不带 `=`；参数以 `=` 开头时，子 token 从等号之后搜索。
-
 ### 4.4 属性提取
 
 浏览器包大多数 token 没有 `getAttr()`，但 `html-attrs` / `table-attrs` / `ext-attrs` 的子 token 结构稳定：
@@ -183,9 +184,9 @@ closed, closing, selfClosing, subtype, extension
 ### 4.5 文本与实体
 
 - `getSourceText(snapshot, node)` 返回 `origin` 所属文本源（`sourceId`）的切片；页面节点的来源是归一化 LF，模板节点指向模板原文或有效正文。
-- text token 的 `data` 保留原始实体；语义归一化时用 `entities` 的 `decodeHTML` 解码一次。后续阶段不再解码。
+- text token 的 `data` 保留原始实体；语义归一化时用 `entities` 的 `decodeHTML` 解码一次。后续阶段不解码。
 - 不在文本组件里把 `\n` 转 `<br>`；单换行折叠为空格，空行切段。
-- nowiki/pre 中的实体同样解码，但不再解析其中的 wiki 标记。
+- nowiki/pre 中的实体同样解码，但不解析其中的 wiki 标记。
 - 行首空格在语法树中仍是普通 text token；语义归一化生成 `preformatted`，见[渲染规范](./rendering-spec.md#31-段落与文本)。跨行注释/模板的边界见[路线图](./roadmap.md#21-空行与段落规则的已知偏差)。
 
 ## 5. `retainSyntax`
@@ -205,7 +206,7 @@ closed, closing, selfClosing, subtype, extension
 - `maxSyntaxNodes`、`maxDepth`：传入 adapter 构造；adapter 返回后再次校验。
 - `maxSemanticNodes`：语义 AST 构建并分配 id 后检查。
 
-有效值按优先级合并：单次解析选项覆盖创建时 `defaults`，`defaults` 覆盖共享默认值。这些预算都必须是正整数；`0`、负数、小数与非有限值统一抛 `INVALID_CONFIG`。工厂把 `maxSyntaxNodes` 与 `maxDepth` 作为独立对象传给 `context.limits`；默认适配器转交 `buildSyntaxTree`，在计数或深度超限时停止后续构造。构造器未收到预算时使用共享默认值。工厂随后仍校验返回树的结构、range 与预算；忽略 `limits` 的自定义 adapter 继续可用，但返回超预算树仍会被拒绝。超限统一抛 `WikitextParseError("SOURCE_TOO_COMPLEX")` 或 `SOURCE_TOO_LONG`。`parser.resolveOptions()` 与快照的 `meta.limits` 暴露同一份生效值。
+有效值按优先级合并：单次解析选项覆盖创建时 `defaults`，`defaults` 覆盖共享默认值。这些预算都必须是正的安全整数；`0`、负数、小数、超出安全整数范围与非有限值统一抛 `INVALID_CONFIG`。工厂把 `maxSyntaxNodes` 与 `maxDepth` 作为独立对象传给 `context.limits`；默认适配器转交 `buildSyntaxTree`，在计数或深度超限时停止后续构造。构造器未收到预算时使用共享默认值。工厂随后仍校验返回树的结构、range 与预算；忽略 `limits` 的自定义 adapter 继续可用，但返回超预算树仍会被拒绝。超限统一抛 `WikitextParseError("SOURCE_TOO_COMPLEX")` 或 `SOURCE_TOO_LONG`。`parser.resolveOptions()` 与快照的 `meta.limits` 暴露同一份生效值。
 
 上游 token 解析会先同步完成，传入构造预算只能提前停止本包语法树构造，不能取消上游解析；调高预算也不表示支持任意深度。准备阶段对插件处理后的工作树再次执行固定预算（值与语义见[文档站 prepare 页面](../../website/docs/zh/api/prepare.mdx)）；恢复渲染快照使用独立的固定 HAST 预算。同步解析无法中途取消；调用方需要 Worker、缓存或降低上限。
 
@@ -236,27 +237,13 @@ Node 完整版只用于测试，提供 `json()` 原生 range 和 `toHtml()`：
 9. 运行渲染 fixture、pipeline/unified 测试与 playground e2e；更新 HTML 配对/表格隐式行 fixture。
 10. 构建生产 consumer 并运行 `pnpm test:consumer:browser`，确认 Vite/webpack 的页面与 Worker 在压缩产物中仍能解析；只检查字符串不足以证明 parser 可用。
 11. 检查 Node 版 `toHtml` oracle 输出是否变化；不要用它覆盖表格语义。
-12. 更新 `MEDIAWIKI_CONFIG` 快照、`PARSER_VERSION`、`NOTICE`、`THIRD_PARTY_LICENSES` 与 README 版本号。
+12. 更新 `MEDIAWIKI_CONFIG` 快照、`PARSER_VERSION`、`NOTICE` 与 `THIRD_PARTY_LICENSES`。
 13. 启动 playground 并运行 e2e，确认 parser 在开发态可用。
 14. 运行 `pnpm bench`，在相同环境对比报告中的 parse/prepare/render/expand 变化；数值变化记录到摘要，不作为唯一升级门槛。
 15. 任何一步失败都应先回退版本；差异未查清时不要升级。
 
-运行检查时使用 `package.json` 中的脚本与 [CONTRIBUTING](../../CONTRIBUTING.md) 的提交前清单；边界由 `tests/parser/static.test.ts`、`tests/parser/entryIsolation.test.ts`、consumer 隔离脚本与生产浏览器用例覆盖。
+运行检查时使用 `package.json` 中的脚本与 [CONTRIBUTING](../../CONTRIBUTING.md) 的提交前清单；边界由静态导入检查、入口隔离测试、consumer 隔离脚本与生产浏览器用例覆盖。
 
-## 9. 上游能力限制
-
-- 浏览器包无原生 range、lint、`toHtml()`、`json()`、`querySelectorAll()`；属性 API 大多被裁剪。
-- IIFE 全局变量存在多版本冲突风险；Vite 8 下 `void` 导入会被移除，必须使用运行时读取锚点。
-- parser 会把 CRLF 归一化为 LF；坐标相关逻辑必须使用归一化源码。
-- HTML 是扁平开/闭 token；表格有隐式表头行、caption 特殊单元格；语义归一化必须处理这些形态。
-- 单元格内嵌套 wikitext 表格不会被 parser 保留为嵌套结构；归一化检测到不配对的开闭标记时降级为源码卡片。HTML `<table>` 嵌套仍可渲染。
-- 一个 text token 可以跨多个段落；段落只能在语义层拆分。
-- 100 KB 密集文本同步解析会长时间阻塞；需要 Worker 与节点上限。
-- 上游 config 缺 `excludes`，必须适配。
-- 预览由本项目实现，不使用 parser 的 `toHtml()`；保真度由渲染覆盖范围决定。
-
-这些限制来自上游或项目边界，不会随开发推进消失；未完成能力见[路线图](./roadmap.md)。
-
-## 10. 许可证
+## 9. 许可证
 
 `wikiparser-node` 为 GPL-3.0-or-later；本项目随之为 GPL-3.0-or-later。上游通过 npm 依赖引入，不把上游代码复制进仓库，也不改写 IIFE。完整合规信息见[开发约定](./development.md)与 `THIRD_PARTY_LICENSES`。

@@ -18,7 +18,7 @@
 
 **决策**：采用 `parser → 源码语法树 → wiki 语义 AST → HAST → React`。源码语法树可选保留；语义 AST 是公共显示模型；HAST 是框架无关的 HTML 中间层。
 
-**理由**：上游 token 形态与公共语义 API 解耦；段落、列表项、表格行与 HTML 配对在语义阶段形成，React 层不再扫描源码；HAST 能复用 rehype、`hast-util-sanitize` 与 JSX runtime，同时保持准备结果可序列化、可进入 Worker、可交给其他消费方；`/ast`、`/hast`、`/unified` 不依赖 React 与 parser，可分别测试与缓存。
+**理由**：上游 token 形态与公共语义 API 解耦；段落、列表项、表格行与 HTML 配对在语义阶段形成，React 层不扫描源码；HAST 能复用 rehype、`hast-util-sanitize` 与 JSX runtime，同时保持准备结果可序列化、可进入 Worker、可交给其他消费方；`/ast`、`/hast`、`/unified` 不依赖 React，也不加载默认 parser，可分别测试与缓存。
 
 **约束**：语义转换必须保留 `origin`（`sourceId` + `start`/`end`），生成节点不伪造来源；不另存第二份行列；实体只在语义转换时解码一次；不引入 mdast，也不声称任意 remark 插件可处理 wikitext。
 
@@ -30,7 +30,7 @@
 
 **理由**：源码组件必须解析源码，放在根入口符合库的主用途；只渲染的宿主仍可通过 `/view` 避免全局 `Parser` 初始化；解析器接口与默认实现分离，自定义 adapter 可输出相同语法树而不加载 IIFE；配置在工厂创建时快照，避免每次解析隐式修改全局配置。
 
-**约束**：精确锁定单一版本，不提供兼容区间，也不支持多版本并存或隔离加载；`loadParser` 在模块加载时捕获 `globalThis.Parser`，宿主页面已有同名全局会被覆盖，1.0 明确声明该全局污染限制；解析前统一 LF；CRLF 与展开造成的位置差异由来源图的 `normalize`/`invocation`/`value` 片段显式记录，经 `mapSourceSpan` 映射，禁止直接对原文 `slice`；Node 完整版只用于 oracle；替换 parser 需要单独验证语法事实与 oracle 基线。
+**约束**：精确锁定单一版本，不提供兼容区间，也不支持多版本并存或隔离加载；`loadParser` 在模块加载时捕获 `globalThis.Parser`，宿主页面已有同名全局会被覆盖；解析前统一 LF；CRLF 与展开造成的位置差异由来源图的 `normalize`/`invocation`/`value` 片段显式记录，经 `mapSourceSpan` 映射，禁止直接对原文 `slice`；Node 完整版只用于 oracle；替换 parser 需要单独验证语法事实与 oracle 基线。
 
 ## 4. 强类型语义 AST 与来源
 
@@ -46,13 +46,13 @@
 
 **理由**：插件能读取和改写真实语义字段，同时保留原始解析快照；unified 是成熟处理流程，同步与异步返回类型不混用。单独导出 parse / rehype / finalize 插件时，运行时无法阻止插件排在最终清洗之后：后续插件返回新树会让快照与实际输出分叉，原地修改会把未清洗内容带进已完成的快照。把最终阶段收进处理器后，顺序由构造方式保证，而不是靠文档约定。
 
-**约束**：同步准备遇到异步插件抛 `ASYNC_PLUGIN_IN_SYNC_PATH`，不静默忽略；插件后的语义树重新检查节点数与深度并重分配 id，查询缓存随之失效；`/unified` 不再导出 raw 插件，宿主无法把插件排在清洗之后；`toc` 只在准备设置中出现一次；处理器每次运行创建新的 VFile，运行之间不共享状态。
+**约束**：同步准备遇到异步插件抛 `ASYNC_PLUGIN_IN_SYNC_PATH`，不静默忽略；插件后的语义树重新检查节点数与深度并重分配 id，查询缓存随之失效；`/unified` 不导出 raw 插件，宿主无法把插件排在清洗之后；目录相关设置只在准备选项中出现，解析选项不重复定义；处理器每次运行创建新的 VFile，运行之间不共享状态。
 
 **被否方案**：保留公开的 raw 插件并依赖调用方排序；在 finalize 上增加运行时标记来事后检测乱序（无法检测原地修改）；任意命名生命周期、隐藏全局插件或 middleware 注册表。
 
 ## 6. resolver 只返回数据
 
-**决策**：链接 resolver 返回 `{ href?, label?, target? } | null | undefined`；图片 resolver 返回 `{ src, alt?, width?, height? } | null | undefined`。resolver 不返回 ReactNode。
+**决策**：链接与图片 resolver 只返回纯数据对象、`null` 或 `undefined`，不返回 ReactNode；三种返回值的含义在两者间保持一致。
 
 **理由**：HAST 转换不依赖 React，准备结果可序列化、可进入 Worker、可交给其他渲染器；富 React label 通过 `semanticComponents.link` 覆盖，转换层只接收普通数据；各个 resolver 共用同一条空值规则：`undefined` 表示没有意见、交给默认行为，`null` 表示明确不处理（链接不生成导航，图片保持占位），对象表示自定义数据，避免依赖真假值推断。图片 resolver 接受 `undefined`，与链接 resolver 保持对称。
 
@@ -112,7 +112,7 @@
 - 列表项只支持同行块级 HTML（`div`、`pre`、`table` 等），不支持多行块内容或 wikitext 表格。
 - wikitext 嵌套表格降级为源码卡片。
 - 扩展标签统一使用 `extension` 语义节点，包括没有专门默认展示的标签；未专门支持的标签保留名称、属性与内部原文，按块级或行内源码卡片展示。
-- 默认输出的 DOM 结构尽量贴近 MediaWiki 1.43 的结构与 class，包括表格布局属性、引用编号、文件尺寸与位置、重定向结构与 HTML 标题锚点；具体 DOM 由[渲染规范](./rendering-spec.md)定义。源码 `id` 与事件属性丢弃；`style` 只保留安全子集的排版声明，非法声明产生诊断。
+- 默认输出的 DOM 结构尽量贴近 MediaWiki 1.43 的结构与 class；具体 DOM 由[渲染规范](./rendering-spec.md)定义。源码 `id` 与事件属性丢弃；`style` 只保留安全子集的排版声明，非法声明产生诊断。
 - 以下能力明确为非目标：自定义展开函数 hook、独立 Node/构建期展开后端、编辑器 SDK、大文档虚拟列表。
 
 **理由**：优先覆盖常见阅读路径；目录交互、引用分组、嵌套表格解析和复杂表格布局的成本明显高于当前收益。扩展标签共用同一种节点形状，宿主可以用现成的语义组件按名称接管站点扩展标签，也避免同一类标签同时出现在 `extension` 与 `unknown` 中。
@@ -121,7 +121,7 @@
 
 ## 12.1 兼容基线与技术决定
 
-- 预算超限时整页失败（`SOURCE_TOO_COMPLEX`），不截断节点；截断会伪造结构与来源。
+- 解析预算超限时整页失败（`SOURCE_TOO_COMPLEX`），不截断节点；截断会伪造结构与来源。
 - 产物 target 为 ES2022，依赖 `structuredClone`，不提供 fallback（快照需要保留 `undefined` 与普通对象语义）。Node 与浏览器基线以 `package.json` 与 CI 为准。
 - parser 全局约束见[解析器与渲染入口解耦](#3-解析器与渲染入口解耦)；`style` 子集规则见[渲染规范](./rendering-spec.md#103-属性)。
 
@@ -140,7 +140,7 @@
 | 展开源码不可信 | 重新解析 + 现有语义清洗 + 不执行 HTML、不内建 Lua |
 | 展开递归或结果膨胀 | 循环检测 + 深度、调用次数与长度预算 + Worker |
 | 展开结果坐标错位 | 单一来源图 + 带 `sourceId` 的 span + 诊断主 `location` + `mapSourceSpan` 覆盖率 |
-| ESM-only 工具在 CJS 失败 | 强制打包 + `isolate-ast/hast/unified.cjs` + 类型 consumer |
+| ESM-only 工具在 CJS 失败 | 强制打包 + `tests/consumer/isolate-*.cjs` + 类型 consumer |
 | CJS 产物取到 `node:*` 分支 | tsdown `inputOptions.platform = "browser"` + `check-cjs-externals.mjs` |
 | 恢复快照被当作不可信输入 | 明确 policy/labels/authorizedImages 属于可信边界；文档与类型注释同源 |
 | GPL 合规遗漏 | LICENSE/NOTICE/THIRD_PARTY_LICENSES + 发布前检查 |
@@ -150,13 +150,13 @@
 **决策**：
 
 - 行内片段是判别联合：来自源码的片段必须同时提供 `text` 与 `start`，裁剪时同步前移起点；列表连接空格等合成文本走 `generated` 分支，不带 `origin/position`。
-- 归一化只建一次源码行索引，列表按二分定位行与节点窗口；块级深度统一由 `NormalizeContext.maxDepth` 约束，超限抛 `SOURCE_TOO_COMPLEX`，不再静默截断或抛原生 `RangeError`。
+- 归一化只建一次源码行索引，列表按二分定位行与节点窗口；块级深度统一由 `NormalizeContext.maxDepth` 约束，超限抛 `SOURCE_TOO_COMPLEX`，不静默截断或抛原生 `RangeError`。
 - 文件参数的具名键只在 `ast/file-options` 定义一次，语法解析与语义派生共用；同义关键字统一后写覆盖。
 - 最终 HAST 只有一个整理点：`toHast` 只产出语义属性与 `__TOC__` 占位，finalize 统一应用链接/图片 policy、引用 id、标题锚点与目录阈值。
 - prepare 与 restore 共用同一组固定 HAST 预算，保证库产生的合法快照总能恢复。
 - playground 只有一个状态来源：`session/usePlaygroundSession` + reducer 持有源码、选项、面板、树类型与选区；派生出的 doc、prepared、facts 与复现输入不存入 state；解析调度不持有输入源身份。
 
-**理由**：这些问题的共同原因是“同一份数据有多个生成方”或“协议依赖隐含约定”。先修行为与数据来源，再讨论按职责拆分文件；文件长度本身不是拆分依据。
+**理由**：这些问题的共同原因是“同一份数据有多个生成方”或“协议依赖隐含约定”。拆分按职责与数据来源决定，不以文件长度为依据。
 
 **约束**：生成节点不得伪造位置；`sanitize` 与 `rel`、`toc` 与 `references`、normalize 标签分类与 `stripTags` 保持分离，不合并成单一表。
 
@@ -192,7 +192,7 @@
 
 ## 18. 补位格预算降级
 
-**决策**：保留固定的 HAST 节点预算，不提高上限。最终 HAST 节点数超限时，在最终整理阶段省略语义 wiki 表格行末由库生成、完全为空且没有 `data` / `data-node-id` 的补位单元格；每张受影响表格记录一条 `TABLE_FILLER_BUDGET_EXCEEDED` 警告。普通表格、HTML 表格、插件写入或修改过的单元格不参与；省略后仍超限或深度超限时保持整页失败。
+**决策**：保留固定的 HAST 节点预算，不提高上限。最终 HAST 节点数超限时，在最终整理阶段省略语义 wiki 表格行末由库生成、完全为空且没有 `data` / `data-node-id` 的补位单元格；每张受影响表格记录一条 `TABLE_FILLER_BUDGET_EXCEEDED` 警告。只有满足上述条件的库生成补位格会被删除；普通单元格、HTML 表格的补位格与插件写入或修改过的单元格都保留。省略后仍超限或深度超限时保持整页失败。
 
 **理由**：补位格是库为逻辑网格生成的展示结构，不是作者内容；让一个稀疏表格阻断整篇文章，比让短行少一段尾部空白更差。该规则只在已经无法完整渲染时触发，未超限文档的 DOM 完全不变；恢复快照不会重新生成补位格，因此不需要 schema 迁移。继续提高预算只会推迟问题并扩大内存与拒绝服务面。
 
@@ -204,30 +204,27 @@
 
 **决策**：
 
-- `<Wikitext>` 增加 `onPrepared`；`onError` 只接收 `WikitextError`；`fallback` 是唯一接管口，提供后不再渲染内置错误容器。默认错误文案使用 `prepareOptions.labels.renderFailed`。
-- 错误类保持子类结构，但作为同一份定义从根入口与功能入口导出；`WikitextPrepareError.stage` 与诊断共用 `WikitextStage`；`KnownWikitextDiagnosticCode` 公开导出。`severity` 定义为内容受损程度，不代表调用失败。
-- 解析快照 `meta.limits` 记录实际生效预算，`WikitextParser.resolveOptions()` 暴露同一份值；预算必须是正整数。
-- `MEDIAWIKI_CONFIG` 深冻结；新增 `createMediaWikiConfig` 做深层覆盖并返回校验后的副本。
+- 错误处理只有一条接管路径：`fallback` 提供后不渲染内置错误容器；`onError` 只接收库错误，错误阶段与诊断共用同一套阶段词表，`severity` 表示内容受损程度，不代表调用失败。
+- 解析快照 `meta.limits` 记录实际生效预算，`WikitextParser.resolveOptions()` 暴露同一份值；预算必须是正的安全整数。
+- `MEDIAWIKI_CONFIG` 深冻结；`createMediaWikiConfig` 做深层覆盖并返回校验后的副本。
 - 运行时拒绝把渲染快照交给准备阶段、把解析快照交给视图。
-- 两个序列化入口共用同一套诊断校验；恢复渲染快照时必须存在 `meta.limits`。
-- 包新增 `./tokens.css` 子路径；`react-dom` 声明为可选 peer。
-- `WikitextHastHandlers` 按 `WikitextNodeMap` 推导内建键的节点类型。
+- 诊断只保存在快照上，两个序列化入口共用同一套诊断校验；恢复渲染快照时必须存在 `meta.limits`。
 
-**理由**：审阅发现的共同问题是“同一事实有多个入口或没有出口”：插件顺序靠约定、诊断只存在于快照、生效预算不可读、配置常量可被就地修改。把顺序变成构造保证、把快照变成唯一事实来源、把生效值写进快照，可以消除这些隐式约定。
+**理由**：审阅发现的共同问题是“同一事实有多个入口或没有出口”：诊断只存在于快照、生效预算不可读、配置常量可被就地修改。把快照变成唯一事实来源、把生效值写进快照，可以消除这些隐式约定。
 
 **约束**：`labels` 仍写入渲染快照，换文案需要重新准备；解析快照与渲染快照是两个类型，用 `kind` 区分；视图属性统一为 `snapshot`。其余未实施方向见[路线图](./roadmap.md#4-api-审阅留下的方向)。
 
-**被否方案**：只做改名而不改变入口模型；把 `labels` 移出快照（服务端与客户端需要各自提供同一份文案，与当前快照自洽性冲突）；把 `<Wikitext>` 改成默认异步（需要 React 19 的 `use()`，与当前 React 18.2 下限冲突）。
+**被否方案**：只做改名而不改变入口模型；把 `labels` 移出快照（服务端与客户端需要各自提供同一份文案，与当前快照自洽性冲突）；把 `<Wikitext>` 改成默认异步（需要 React 19 的 `use()`，与当前 React 18.2 下限冲突）。后两项作为后续方向登记在[路线图 §4](./roadmap.md#4-api-审阅留下的方向)。
 
 ## 20. 公开前缀
 
-公开 class、CSS 变量与 data 属性使用 `wikitext-` 前缀，不保留旧前缀别名；`mw-*`、`catlinks`、`reference` 等 MediaWiki 兼容类名不变。内部 data 标记与 Parsoid 的 `data-wikitext` 共享词根但名称不同，清洗按精确名单排除源码注入。
+公开 class、CSS 变量与 data 属性使用 `wikitext-` 前缀，不使用其他前缀的别名；`mw-*`、`catlinks`、`reference` 等 MediaWiki 兼容类名不变。内部 data 标记与 Parsoid 的 `data-wikitext` 共享词根但名称不同，清洗按精确名单排除源码注入。
 
 ## 21. 调试组件作为独立 `/devtools` 入口
 
-**决策**：将 playground 的 AST 调试树与节点检查器迁入 `src/devtools`，以 `react-wikitext/devtools` 与 `react-wikitext/devtools.css` 发布。公开 `AstTree`、`NodeInspector`、`AstTreeDocument`、`AstTreeKind`、`AstTreeNode`、选择恢复辅助函数、节点区间/源码查询与文案默认值。`AstTree` 接受解析快照或渲染快照；`NodeInspector` 删除未使用的 `tree` 属性；`AstTree` 的树类型属性命名为 `kind`，受控选中用 `string | null` 表示，非受控选中按树类型分别保存并在文档更新后按类型与区间恢复。
+**决策**：AST 调试树与节点检查器作为独立的 `react-wikitext/devtools` 入口发布（附 `devtools.css`），`AstTree` 同时接受解析快照与渲染快照。树类型属性命名为 `kind`；受控选中用 `string | null` 表示，非受控选中按树类型分别保存，并在文档更新后按类型与区间恢复。选择恢复辅助函数与节点查询随组件公开。
 
-**理由**：调试面板已有真实实现，但只存在于 playground，消费方无法使用；直接导出内部名称会把 `Devtree` 一类实现术语带进公共 API。解析快照与渲染快照的结构足够接近，统一为 `AstTreeDocument` 后，解析快照与渲染快照都能检查。选择与展开状态在重新解析后会失效，公开按类型与 range 恢复的辅助函数，宿主不必复制 playground 的恢复逻辑。独立入口让 `/devtools` 只加载 React 与 `/ast`，根入口、`/view` 与 `/hast` 不增加依赖。
+**理由**：调试面板此前只存在于 playground，消费方无法使用；直接导出内部名称会把实现术语带进公共 API，因此组件按用途命名。解析快照与渲染快照的结构足够接近，统一为 `AstTreeDocument` 后两者都能检查。选择与展开状态在重新解析后会失效，公开按类型与 range 恢复的辅助函数，宿主不必复制 playground 的恢复逻辑。独立入口让 `/devtools` 只加载 React 与 `/ast`，根入口、`/view` 与 `/hast` 不增加依赖。
 
 **被否方案**：从根入口或 `/view` 直接导出（把调试代码带进正式渲染入口）；只导出组件而不导出恢复辅助函数（消费方仍需复制内部逻辑）；在组件内部忽略受控属性（无法与编辑器或 URL 状态同步）。
 
@@ -258,7 +255,7 @@
 **决策**：
 
 - 段落装配改为逐行状态机，对齐 MediaWiki `BlockLevelPass` 的 `lastParagraph` / `pendingPTag`：空行按数量生成附着或独立的 `lineBreak`，块级结构会清空待定的段落标签；注释独占行按预处理器规则连同换行吞并；文档根在末尾补一个虚拟空行。
-- 新增生成节点 `lineBreak`，不带 `origin`；HAST 输出 `<br>`。不复用 `htmlElement` 的 `br`，避免伪装成源码 HTML 并与源 `<br>` 混淆。
+- 新增生成节点 `lineBreak`，不带 `origin`；HAST 输出 `<br>`。不复用 `htmlElement` 的 `br`，以免与源码 `<br>` 混淆。
 - `AST_SCHEMA_VERSION` 保持不变：新增节点类型属于附加变更，旧快照恢复不受影响。
 
 **理由**：空行数量与奇偶直接决定 `<br>` 的位置，必须在语义层保留；放进共享的 `normalizeBlocks` 后，根、`blockquote`、表格单元格与 HTML 块容器的空行计数与 `<br>` 位置一致。注释吞并与 EOF 尾行影响分段计数，简单近似会在边界上产生多余或缺失的 `<br>`。
@@ -277,7 +274,7 @@
 
 **理由**：行首空格是常见排版构造，需要保留 `<pre>` 与缩进；解析器的语法树没有对应 token，只能在按行扫描的块级状态机中判定。行内标记不转义，避免与源码 `<pre>`（原文容器）混淆。
 
-**被否方案**：复用 `htmlElement`/`extension` 的 `pre`（会伪装成源码标签，且需要伪造属性与来源）；在 HAST 层按源码空白补 `<pre>`（语义树没有块级行信息）；把行内标记转义为纯文本（与 MediaWiki 实际输出不符）。
+**被否方案**：复用 `htmlElement`/`extension` 的 `pre`（会与源码 `<pre>` 混淆，且需要伪造属性与来源）；在 HAST 层按源码空白补 `<pre>`（语义树没有块级行信息）；把行内标记转义为纯文本（与 MediaWiki 实际输出不符）。
 
 **约束**：跨行注释/模板的行首判定与 HTML 表格单元格限制见[路线图](./roadmap.md#21-空行与段落规则的已知偏差)。
 
@@ -286,7 +283,7 @@
 **决策**：
 
 - 表格单元格内容恒按块级归一化；首行与 `|`/`!` 标记同处一行，内容直接输出、不包 `<p>`，也不参与行首空格预格式化；其后的非空续行按普通行规则分段。
-- 新增块级选项 `cellFirstLine`，替换只控制预格式化的 `suppressFirstLinePre`；该选项不向嵌套容器继承。
+- 新增块级选项 `cellFirstLine`，同时控制单元格首行的分段与行首空格预格式化判定；该选项不向嵌套容器继承。
 - caption 内容保持行内归一化，不生成段落。
 
 **理由**：MediaWiki `handleTables` 把单元格首行留在 `<td>`/`<th>` 开标签行上，`BlockLevelPass` 不给该行包段落，续行才进入段落、列表与预格式化规则；本库原先在单元格不含块级结构时把整格内容按行内合并，多行单元格因此与 MediaWiki 不同。语义层直接生成现有 `paragraph` 节点，HAST 与 React 无需新增结构。
