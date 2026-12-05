@@ -147,7 +147,6 @@ export default function Demo() {
 - 引号状态在同一段落内跨行延续；MediaWiki 在换行处结束。
 - 标题锚点统一使用 `.HH` 转义形式，不生成 MediaWiki 的 html5 主锚点与 legacy 备用锚点；目录文本为纯文本，不复制标题内的行内结构。
 - 引用区按分组聚合，同组多个 `<references/>` 只有第一个生效；不输出 Cite 错误消息，`<references/>` 输出内容时不截断所在段落。
-- 图片的 `mw-default-size` 在解析回调提供宽度时不输出；`alt` 的来源见[链接与图片](./links-and-images.mdx)。
 - HTML 不做 HTML5 隐式闭合与 `<tbody>` 插入；`ol`、`li`、`font` 的展示属性会被丢弃。
 - interwiki、语言链接与 `-{…}-` 语言转换不支持，需要解析回调或预处理。
 - `gallery`、`math`、`syntaxhighlight` 等扩展标签使用本库结构或占位，与 MediaWiki 对应扩展的 DOM 不同。

@@ -31,6 +31,36 @@ describe("getFileParameters", () => {
     });
   });
 
+  it("supports height-only sizes", () => {
+    const { file } = fileNode("[[File:X.png|x200px]]");
+    const parameters = getFileParameters(file);
+    expect(parameters.height).toBe(200);
+    expect(parameters.width).toBeUndefined();
+  });
+
+  it("drops zero dimensions and keeps the valid ones", () => {
+    const widthOnly = fileNode("[[File:X.png|200x0px]]").file;
+    expect(getFileParameters(widthOnly).width).toBe(200);
+    expect(getFileParameters(widthOnly).height).toBeUndefined();
+
+    const heightOnly = fileNode("[[File:X.png|0x300px]]").file;
+    expect(getFileParameters(heightOnly).height).toBe(300);
+    expect(getFileParameters(heightOnly).width).toBeUndefined();
+  });
+
+  it("treats fully invalid sizes as caption text", () => {
+    const { file } = fileNode("[[File:X.png|0px]]");
+    const parameters = getFileParameters(file);
+    expect(parameters.width).toBeUndefined();
+    expect(parameters.height).toBeUndefined();
+    expect(parameters.caption).toBe("0px");
+  });
+
+  it("accepts localized px suffixes", () => {
+    const { file } = fileNode("[[File:X.png|200像素]]");
+    expect(getFileParameters(file).width).toBe(200);
+  });
+
   it("uses the last unnamed parameter as caption", () => {
     const { file } = fileNode("[[File:X.png|First|Last]]");
     expect(getFileParameters(file).caption).toBe("Last");

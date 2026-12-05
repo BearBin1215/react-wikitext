@@ -199,6 +199,36 @@ describe("files", () => {
     expect(html).toContain('class="wikitext-file__image mw-file-element"');
   });
 
+  it("keeps mw-default-size when only the resolver provides a width", () => {
+    const html = render("[[File:X.png|alt=Test]]", () => ({
+      src: "https://example.com/x.png",
+      width: 1,
+      height: 1,
+    }));
+    expect(html).toContain("mw-default-size");
+    expect(html).toContain('width="1"');
+    expect(html).toContain('height="1"');
+  });
+
+  it("omits mw-default-size for a source width even if the resolver also returns one", () => {
+    const html = render("[[File:X.png|200px]]", () => ({
+      src: "https://example.com/x.png",
+      width: 120,
+      height: 80,
+    }));
+    expect(html).not.toContain("mw-default-size");
+  });
+
+  it("omits mw-default-size for manual thumbnails without a width", () => {
+    const html = render("[[File:X.png|thumb=Other.png]]", () => ({
+      src: "https://example.com/x.png",
+      width: 120,
+      height: 80,
+    }));
+    expect(html).toContain('typeof="mw:File/Thumb"');
+    expect(html).not.toContain("mw-default-size");
+  });
+
   it("rejects unsafe resolver image URLs", () => {
     const html = render("[[File:X.png]]", () => ({ src: "javascript:alert(1)" }));
     expect(html).not.toContain("<img");
@@ -334,6 +364,36 @@ describe("files", () => {
     }));
     expect(html).toContain('width="200"');
     expect(html).toContain('height="100"');
+  });
+
+  it("supports height-only sizes, drops zero dimensions, and captions invalid sizes", () => {
+    const heightOnly = render("[[File:X.png|x200px]]", () => ({
+      src: "https://example.com/x.png",
+    }));
+    expect(heightOnly).toContain('height="200"');
+    expect(heightOnly).not.toContain('width="');
+    expect(heightOnly).toContain("mw-default-size");
+
+    const widthOnly = render("[[File:X.png|200x0px]]", () => ({
+      src: "https://example.com/x.png",
+    }));
+    expect(widthOnly).toContain('width="200"');
+    expect(widthOnly).not.toContain('height="');
+    expect(widthOnly).not.toContain("mw-default-size");
+
+    const zero = render("[[File:X.png|0px]]", () => ({
+      src: "https://example.com/x.png",
+    }));
+    expect(zero).not.toContain('width="');
+    expect(zero).not.toContain('height="');
+    expect(zero).toContain('title="0px"');
+    expect(zero).toContain('alt="0px"');
+    expect(zero).toContain("mw-default-size");
+
+    const thumb = render("[[File:X.png|thumb|0px]]", () => ({
+      src: "https://example.com/x.png",
+    }));
+    expect(thumb).toContain('<figcaption class="wikitext-file__caption">0px</figcaption>');
   });
 
   it("calls resolveImage with a request and resolver context", () => {

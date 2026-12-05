@@ -136,7 +136,7 @@ export default function Demo() {
 - 文件参数 `link=` 与 MediaWiki 一致：空值不生成链接（行内图片没有可见说明时，说明文字成为包装 `span` 的 `title` 提示）；URL 与协议相对地址作为外链地址（可被 `resolveLink` 改写，锚点不带 `mw-file-description`）；其余值按内部标题解析并经过 `resolveLink`，`title` 在没有可见说明时取说明文字，否则取目标页标题。`class=` 作为附加类名。
 - 链接、重定向、分类底栏与文件 `link=` 的 `title` 使用 MediaWiki 风格标题文本：下划线与连续空白折叠为单个空格、去掉前导冒号、首字母大写。
 - 行内文件使用 `<span>`，块级文件使用 `<figure>`；`mw-halign-*` 按对齐参数输出。
-- `mw-default-size` 仅在 wikitext 与解析回调都没有提供宽度，且格式不是 framed/manualthumb 时输出。
+- `mw-default-size` 按 wikitext 是否写了有效宽度决定：未写且格式不是 framed/manualthumb 时输出，解析回调提供的宽度不影响该判断。
 
 ## 授权与安全
 

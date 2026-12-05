@@ -74,7 +74,6 @@
 ### 3.4 文件与引用
 
 - **文件 alt**：本库总会用说明文字或文件名补 `alt`；MediaWiki 在未写 `alt=` 时通常不输出 `alt`。
-- **mw-default-size**：本库按最终宽度判断，resolver 返回宽度时会缺失；MediaWiki 按 wikitext 是否写了宽度判断。
 - **引用位置**：引用区按分组聚合，位置与定义顺序无关；同组多个 `<references/>` 只生成一个列表。MediaWiki 按位置增量渲染。
 - **Cite 错误**：未定义引用、同名不同内容、嵌套 `<ref>` 与非法 `<references>` 参数都不输出可见错误消息，只按已登记的引用渲染。
 - **段落截断**：`<references/>` 输出内容时不会截断所在段落；MediaWiki 会按块级输出截断。

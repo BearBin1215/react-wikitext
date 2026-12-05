@@ -5,7 +5,7 @@ import type {
   WikitextSyntaxNode,
 } from "../ast/model";
 import { decodeRawText, decodeText } from "./text";
-import { FILE_KEY_VALUE_KEYS } from "../ast/file-options";
+import { FILE_KEY_VALUE_KEYS, parseFileSize } from "../ast/file-options";
 import { nodeLocation, type NormalizeContext } from "./context";
 
 export function syntaxAttributes(node: WikitextSyntaxNode): readonly WikitextAttribute[] {
@@ -67,6 +67,8 @@ interface ParsedFileParameter {
   readonly value: string;
   readonly explicit: boolean;
   readonly syntax: WikitextSyntaxNode;
+  /** 说明内容的语法节点；缺省时使用 `syntax.children`。 */
+  readonly captionNodes?: readonly WikitextSyntaxNode[];
   /** 正文作为说明文字时的内容节点与需要剥掉的键前缀长度。 */
   readonly caption?: { readonly prefixLength: number };
 }
@@ -85,6 +87,27 @@ function parseFileParameter(
 ): ParsedFileParameter {
   const parserName = typeof parameter.props.name === "string" ? parameter.props.name : "";
   const raw = syntaxRaw(context, parameter);
+  const parsed = readFileParameter(parameter, parserName, raw);
+  // MediaWiki 把无效尺寸参数当作普通说明文字；尺寸单位不在语法子节点中，按完整原文重建。
+  if (parsed.name === "width" && !parseFileSize(parsed.value)) {
+    return {
+      name: "caption",
+      value: decodeRawText(raw).trim(),
+      explicit: false,
+      syntax: parameter,
+      captionNodes: [
+        { ...parameter, type: "text", props: { data: raw.trim() }, attributes: [], children: [] },
+      ],
+    };
+  }
+  return parsed;
+}
+
+function readFileParameter(
+  parameter: WikitextSyntaxNode,
+  parserName: string,
+  raw: string,
+): ParsedFileParameter {
   if (parserName === "caption") {
     const match = KEY_VALUE.exec(raw);
     const key = match?.[1]?.toLowerCase();
@@ -150,7 +173,7 @@ export function parseFileData(context: NormalizeContext, file: WikitextSyntaxNod
     name,
     parameters,
     captionKind: caption.explicit ? "explicit" : "unnamed",
-    captionNodes: caption.syntax.children,
+    captionNodes: caption.captionNodes ?? caption.syntax.children,
     captionPrefixLength: caption.caption?.prefixLength ?? 0,
   };
 }

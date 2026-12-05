@@ -136,7 +136,7 @@ export default function Demo() {
 - `link=` on files follows MediaWiki: an empty value produces no link (for inline images without a visible caption, the caption becomes the `title` hint on the wrapping `span`); URLs and protocol-relative addresses become external links (they may be rewritten by `resolveLink` and never carry `mw-file-description`); any other value is parsed as an internal title and resolved through `resolveLink`, with `title` set to the caption when there is no visible caption and to the target title otherwise. `class=` becomes an extra class.
 - `title` attributes for links, redirects, the category footer, and file `link=` use MediaWiki-style title text: underscores and runs of whitespace collapse to a single space, leading colons are removed, and the first letter is uppercased.
 - Inline files use `<span>`; block files use `<figure>`. `mw-halign-*` follows the alignment parameter.
-- `mw-default-size` appears only when neither wikitext nor the resolver provides a width and the format is not framed/manualthumb.
+- `mw-default-size` depends on the wikitext alone: it appears when no valid width is written and the format is not framed/manualthumb; widths supplied by the resolver do not affect it.
 
 ## Authorization and security
 

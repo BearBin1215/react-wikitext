@@ -180,7 +180,7 @@ getFileParameters(file): WikitextFileInfo
 
 - `name`、`parameters`、`caption`、`captionNodes`。
 - `alt`、`link`、`lang`、`page`、`className`、`upright`。
-- `width` / `height`（支持 `200`、`200px`、`200x100px`，最终显示时限制在 1–4096）。
+- `width` / `height`（支持 `200px`、`200x100px` 与仅高度 `x100px`，可带本地化 px 后缀；0 维度被丢弃，完全无效的尺寸按说明文字处理，最终显示时限制在 1–4096）。
 - `format`、`alignment`、`verticalAlignment`、`border`。
 
 说明文字优先取显式 `caption=`，否则取未命名说明；键名不会进入说明文本。

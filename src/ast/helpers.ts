@@ -12,6 +12,7 @@ import {
   FILE_FLAG_NAMES,
   FILE_FORMAT_NAMES,
   FILE_VERTICAL_ALIGNMENT_NAMES,
+  parseFileSize,
 } from "./file-options";
 
 /** 模板参数在渲染时使用的信息。 */
@@ -44,8 +45,6 @@ export function getTemplateParameters(
   }
   return parameters;
 }
-
-const WIDTH_VALUE = /^(\d+)(?:x(\d+))?(?:px)?$/iu;
 
 /** 文件节点派生出的渲染信息。 */
 export interface WikitextFileInfo {
@@ -103,10 +102,9 @@ export function getFileParameters(file: WikitextFile): WikitextFileInfo {
     return undefined;
   };
 
-  const widthParameter = find("width");
-  const widthMatch = widthParameter ? WIDTH_VALUE.exec(widthParameter.value.trim()) : null;
-  const width = widthMatch?.[1] ? Number(widthMatch[1]) : undefined;
-  const height = widthMatch?.[2] ? Number(widthMatch[2]) : undefined;
+  const size = parseFileSize(find("width")?.value ?? "");
+  const width = size?.width;
+  const height = size?.height;
   const uprightValue = find("upright")?.value ?? "";
   const upright = uprightValue ? Number.parseFloat(uprightValue) : undefined;
   const alt = find("alt");
@@ -134,8 +132,8 @@ export function getFileParameters(file: WikitextFile): WikitextFileInfo {
     ...(page ? { page: page.value } : {}),
     ...(className ? { className: className.value } : {}),
     ...(upright !== undefined && Number.isFinite(upright) ? { upright } : {}),
-    ...(width !== undefined && Number.isFinite(width) ? { width } : {}),
-    ...(height !== undefined && Number.isFinite(height) ? { height } : {}),
+    ...(width === undefined ? {} : { width }),
+    ...(height === undefined ? {} : { height }),
     ...(format ? { format } : {}),
     ...(alignment ? { alignment } : {}),
     ...(verticalAlignment ? { verticalAlignment } : {}),

@@ -204,14 +204,14 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 
 - 块级判定与 MediaWiki 一致：`thumbnail`、`framed`、`manualthumb` 或任意 `alignment`；块级图片即使出现在源码行中也拆成独立块，前后文字的段落归属按所在容器的散落文字规则处理（§3.1）。行内缩略图不再留在 `<p>` 内。
 - `typeof` 依次为 `mw:File/Thumb`、`mw:File/Frame`、`mw:File/Frameless`、`mw:File`。
-- 最终宽度未定义（wikitext 与 resolver 都没有提供宽度）且不是 `framed`/`manualthumb` 时追加 `mw-default-size`；resolver 返回宽度时不会追加。有 `alignment` 时追加 `mw-halign-{alignment}`，`class=` 参数作为附加 class。
+- `mw-default-size` 按 wikitext 源码判断：没有写出有效宽度（大于 0）且不是 `framed`/`manualthumb` 时追加，resolver 返回的最终宽度不影响该判断。有 `alignment` 时追加 `mw-halign-{alignment}`，`class=` 参数作为附加 class。
 - 块级始终输出 `figcaption`（没有说明时为空）；行内不显示说明文字，说明只参与 `alt` 与 `title`。
 - 没有 `link=` 时，默认说明页链接由 `resolveLink` 解析 `File:{name}` 得到，命中时包在 `a.mw-file-description.wikitext-file__link` 中；没有 resolver 时不生成说明页链接。
 - `link=` 与 MediaWiki 1.43 一致：空值不生成链接，图片改由 `span` 包裹，行内图片没有可见说明时说明文字成为该 `span` 的 `title` 提示；URL（含协议相对地址）视为外链，直接使用或由 `resolveLink` 改写，锚点不带 `mw-file-description`；其余值按内部标题解析，先做百分号解码并拆出片段，经 `resolveLink` 得到地址，`title` 取说明文字（没有可见说明时）或目标页的规范化标题文本。
 - `link=` 无法得到可用地址时不生成锚点，图片仍用 `span` 包裹；目标无法解析为标题（例如仅剩冒号）时回退到说明页链接。
 - 图片未解析出地址时保持占位并忽略 `link=`，占位卡片仍按说明页链接处理，与 MediaWiki 的坏文件一致。
 - 参数通过 `getFileParameters` 派生：格式、对齐、垂直对齐、宽高、`upright`、`alt`、`link`、`lang`、`page`、`class`、`border`。
-- 宽高支持 `200`、`200px`、`200x100px`；resolver 的 width/height 优先，最终 clamp 到 1–4096。
+- 宽高支持 `200px`、`200x100px`、仅高度 `x100px` 与本地化 `像素`/`ピクセル` 后缀；0 维度被丢弃，完全无效的尺寸按说明文字处理；resolver 的 width/height 优先，最终 clamp 到 1–4096。
 - 只有 `resolveImage(request, context)` 返回 `src` 且通过 http/https 白名单（或显式允许相对图片）时才渲染 `<img class="wikitext-file__image mw-file-element" loading="lazy" decoding="async">`；`alt` 依次取 resolver 返回的 `alt`、`alt=` 参数、说明文字纯文本、文件名。
 - 库不请求 `upload.wikimedia.org` 或任何远程资源；没有 resolver 时保持占位，授权图片由浏览器加载。
 - 已解析的缩略图与 framed 图片使用 1.43 skinning 视觉：`display:table`、1px 边框与浅色背景、图片 3px 内边距、88.4% 说明文字、默认右浮动（RTL 左浮动）；显式 `mw-halign-*` 覆盖默认浮动。普通行内图片不套缩略图边框，`mw-image-border` 与 `mw-valign-*` 按 MediaWiki 规则生效。

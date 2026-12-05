@@ -643,8 +643,10 @@ function imageElement(context: BuildContext, node: WikitextFile): Element {
 
   const caption = convertChildren(context, node.children);
   const stateClass = src ? "wikitext-file--media" : "wikitext-file--placeholder";
+  // MediaWiki 按源码是否写了有效宽度决定 mw-default-size；resolver 返回的最终宽度不参与。
+  const explicitWidth = parameters.width !== undefined && parameters.width > 0;
   const mwClasses = [
-    ...(width === undefined && !framed ? ["mw-default-size"] : []),
+    ...(explicitWidth || framed ? [] : ["mw-default-size"]),
     ...(parameters.alignment ? [`mw-halign-${parameters.alignment}`] : []),
     ...(parameters.verticalAlignment ? [`mw-valign-${parameters.verticalAlignment}`] : []),
     ...(parameters.border ? ["mw-image-border"] : []),

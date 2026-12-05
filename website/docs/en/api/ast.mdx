@@ -180,7 +180,7 @@ getFileParameters(file): WikitextFileInfo
 
 - `name`, `parameters`, `caption`, `captionNodes`.
 - `alt`, `link`, `lang`, `page`, `className`, `upright`.
-- `width` / `height` (supports `200`, `200px`, `200x100px`; render-clamped to 1–4096).
+- `width` / `height` (supports `200px`, `200x100px`, height-only `x100px`, and localized px suffixes; zero dimensions are dropped and fully invalid sizes become caption text; render-clamped to 1–4096).
 - `format`, `alignment`, `verticalAlignment`, `border`.
 
 The caption prefers explicit `caption=`, otherwise the unnamed caption. Parameter keys never enter caption text.
