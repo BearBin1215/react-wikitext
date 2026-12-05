@@ -20,6 +20,8 @@ By default, the library does not map internal wiki links to your site's routes, 
 
 External links allow only `http:`, `https:`, and `mailto:`; addresses that cannot be parsed safely degrade to blocked, readable text. Absolute HTTP(S) / mailto links default to `rel="nofollow"` with no `target`; set `policy.externalLinkTarget` to `"_blank"` to open a new window.
 
+Internal links without an explicit label display the target text; links with a leading colon (such as `[[:Category:Foo]]`) drop that colon.
+
 ### resolveLink
 
 ```tsx

@@ -75,6 +75,17 @@ describe("WikitextView links", () => {
     expect(html).not.toMatch(/>\s*<\/span>/u);
   });
 
+  it("drops the leading colon from auto-generated internal link labels", () => {
+    const html = renderView("[[:Category:Foo]] [[:en:Page]] [[:Foo#Section]]");
+    expect(html).toContain('title="Category:Foo"');
+    expect(html).toContain(">Category:Foo</span>");
+    expect(html).toContain(">en:Page</span>");
+    expect(html).toContain(">Foo#Section</span>");
+    expect(html).not.toContain(">:Category");
+    expect(html).not.toContain(">:en");
+    expect(html).not.toContain(">:Foo");
+  });
+
   it("uses a resolver for internal links and sanitizes its href", () => {
     const html = renderView(
       "[[Target|Label]]",

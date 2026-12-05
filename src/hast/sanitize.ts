@@ -152,6 +152,20 @@ const TABLE_TAG_ATTRIBUTES: Readonly<Record<string, ReadonlySet<string>>> = {
   caption: TABLE_CAPTION_ATTRIBUTES,
 };
 
+const OL_ATTRIBUTES = new Set([...COMMON_HTML_ATTRIBUTES, "type", "start", "reversed"]);
+
+const LI_ATTRIBUTES = new Set([...COMMON_HTML_ATTRIBUTES, "type", "value"]);
+
+const FONT_ATTRIBUTES = new Set([...COMMON_HTML_ATTRIBUTES, "color", "size", "face"]);
+
+/** 按标签细分的属性白名单；ol、li、font 的展示属性与 MediaWiki Sanitizer 一致。 */
+const TAG_ATTRIBUTES: Readonly<Record<string, ReadonlySet<string>>> = {
+  ...TABLE_TAG_ATTRIBUTES,
+  ol: OL_ATTRIBUTES,
+  li: LI_ATTRIBUTES,
+  font: FONT_ATTRIBUTES,
+};
+
 const DEFAULT_HTML_ATTRIBUTES = new Set([
   ...TABLE_ATTRIBUTES,
   ...TABLE_ROW_ATTRIBUTES,
@@ -196,7 +210,7 @@ function allowedAttributes(tag: string | undefined): ReadonlySet<string> {
   if (name === "img") {
     return IMAGE_ATTRIBUTES;
   }
-  return TABLE_TAG_ATTRIBUTES[name] ?? COMMON_HTML_ATTRIBUTES;
+  return TAG_ATTRIBUTES[name] ?? COMMON_HTML_ATTRIBUTES;
 }
 
 function isAllowedDataAttribute(name: string, tag: string | undefined): boolean {
@@ -316,7 +330,7 @@ function sanitizeHtmlAttributes(
       continue;
     }
     if (value === null) {
-      if (key === "nowrap") {
+      if (key === "nowrap" || key === "reversed") {
         result[key] = "";
       }
       continue;
@@ -405,6 +419,9 @@ export function sanitizedAttributesToProps(
       case "nowrap":
         properties.noWrap = true;
         break;
+      case "reversed":
+        properties.reversed = true;
+        break;
       default:
         properties[DATA_ATTRIBUTE.test(name) ? dataPropertyName(name) : name] = value;
     }
@@ -433,7 +450,7 @@ const BASE_ATTRIBUTES = ["title", "dir", "lang", "style", "data*"];
  * 源码 HTML 与生成节点共用同一份名称表，避免两份手写清单不一致。
  */
 function extraProperties(tag: string, generated: readonly string[]): string[] {
-  const source = TABLE_TAG_ATTRIBUTES[tag] ?? COMMON_HTML_ATTRIBUTES;
+  const source = TAG_ATTRIBUTES[tag] ?? COMMON_HTML_ATTRIBUTES;
   const names = new Set<string>();
   for (const attribute of source) {
     if (attribute === "class") {
@@ -477,8 +494,9 @@ function createHastSanitizeSchema(policy: WikitextResolvedPolicy): Schema {
     div: [CLASS_DEFINITION, "role", "ariaLabel", ...BASE_ATTRIBUTES],
     span: [CLASS_DEFINITION, "role", "typeof", ...BASE_ATTRIBUTES],
     ul: [CLASS_DEFINITION, "role", ...BASE_ATTRIBUTES],
-    ol: [CLASS_DEFINITION, "role", ...BASE_ATTRIBUTES],
-    li: [CLASS_DEFINITION, ...BASE_ATTRIBUTES],
+    ol: [CLASS_DEFINITION, ...extraProperties("ol", ["role"]), ...BASE_ATTRIBUTES],
+    li: [CLASS_DEFINITION, ...extraProperties("li", []), ...BASE_ATTRIBUTES],
+    font: [CLASS_DEFINITION, ...extraProperties("font", []), ...BASE_ATTRIBUTES],
     code: [CLASS_DEFINITION, ...BASE_ATTRIBUTES],
     pre: [CLASS_DEFINITION, ...BASE_ATTRIBUTES],
     sup: [CLASS_DEFINITION, ...BASE_ATTRIBUTES],

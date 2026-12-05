@@ -20,6 +20,8 @@ description: 用 resolveLink 与 resolveImage 接入站内路由、外部链接�
 
 外链只允许 `http:`、`https:`、`mailto:`；无法安全解析的地址降级为被拦截的可读文本。绝对 HTTP(S) / mailto 外链默认带 `rel="nofollow"`，不写 `target`；需要新窗口时把 `policy.externalLinkTarget` 设为 `"_blank"`。
 
+没有显式标签的内部链接显示目标文本；带前导冒号的链接（如 `[[:Category:Foo]]`）不显示该冒号。
+
 ### resolveLink
 
 ```tsx

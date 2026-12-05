@@ -100,10 +100,14 @@
 ## 4. 行内语义归一化
 
 - `text`：单换行折叠为空格，实体解码一次；值写入 `text.value`。
-- `quote`：流式状态机维护 bold/italic 状态；遇到 `quote` 切换状态，连续相同状态的内容包装为 `b` / `i`。状态在同一个段落内跨物理行延续；粗斜同时开启时输出 `<i><b>…</b></i>`。
+- `quote`：按 MediaWiki `Parser::doQuotes` 的逐行状态机处理：换行结束当前行的全部引号状态，行尾未闭合的引号自动关闭，因此可能产生空的 `<i></i>` / `<b></b>`。
+  - 状态为 `i`、`b`、`ib`、`bi`，或五连引号等待闭合的暂存状态；粗体与斜体的嵌套顺序与 MediaWiki 一致（`''a'''b''''` → `<i>a<b>b'</b></i>`）。
+  - 五连引号的嵌套顺序由闭合引号的位置决定（`<i><b>` 或 `<b><i>`）；行尾未闭合时输出 `<b><i>…</i></b>`。
+  - 引号与行内 HTML 共用元素栈，链接等行内节点会写入当前打开的元素；关闭引号时，位于引号内的 HTML 元素一并关闭。
+  - MediaWiki 对内部链接标签的整段文本执行 `doQuotes`，因此标签内的换行不结束引号状态（`[[A|''x\ny'']]` 为单个 `<i>`）。
 - `html`：行内开/闭标签用栈配对，同名闭合弹出最近开标签；交错标签按就近匹配自动闭合；未闭合标签在块结束时自动闭合；void 标签直接生成自闭合元素；禁止标签进入抑制状态，内容不输出。
 - `link`：内部链接生成 `link(kind: "internal", target, page?, fragment?)`；空标签在渲染期按 pipe trick 从页面标题提取（`[[Page (context)|]]` → `Page`，命名空间不进入标签），无法提取时回退为目标文本并去掉前导 `:`，不输出空链接。
-- 没有显式标签（`[[Page]]`）时标签直接使用目标文本，不去掉前导 `:`，因此 `[[:Category:X]]` 显示 `:Category:X`；`title` 使用规范化标题文本。
+- 没有显式标签（`[[Page]]`）时使用目标文本作为标签；目标带前导冒号时去掉该冒号，因此 `[[:Category:X]]` 显示 `Category:X`；`title` 使用规范化标题文本。
 - 链接目标为空（`[[|x]]`）时不执行反向 pipe trick，目标保持为空，HAST 的 `title` 回退为文档页名。
 - `]]` 之后紧邻的文本作为普通文本输出，不并入链接标签。
 - `ext-link`：外链生成 `link(kind: "external")`；没有标签时保留空 children，由 HAST 阶段按文档顺序生成 `[N]` 和 `autonumber` class。
@@ -128,7 +132,7 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 | `paragraph` | `<p class="wikitext-paragraph">` | 段落内容递归 |
 | `text` | text 节点 | 已解码，不再二次解码 |
 | `heading` | `<h1>`–`<h6 class="wikitext-heading">`，内部为 `<span class="mw-headline">` | 标题锚点在最终整理阶段写入 `span.mw-headline` 的 `id` |
-| `strong` / `emphasis` | `<b>` / `<i>` | 粗斜状态机的输出；粗斜同时开启为 `<i><b>` |
+| `strong` / `emphasis` | `<b>` / `<i>` | 引号状态机的输出；嵌套顺序由引号状态决定（`<i><b>` 或 `<b><i>`） |
 | `thematicBreak` | `<hr class="wikitext-hr" data-node-id="…">` | |
 | `lineBreak` | `<br>` | 由空行规则生成的换行；节点不带来源 |
 | `preformatted` | `<pre class="wikitext-pre">` | 行首空格生成的预格式化；保留换行与缩进，子节点为行内节点 |
@@ -344,13 +348,13 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 
 ### 10.3 属性
 
-允许的属性按标签定义在 `sanitize.ts`：通用属性为 `class`、`title`、`dir`、`lang`，表格与图片另有专用集合，表格相关标签允许安全的 `data-*`。以下规则不可省略：
+允许的属性按标签定义在 `sanitize.ts`：通用属性为 `class`、`title`、`dir`、`lang`，表格、图片与 `ol`/`li`/`font` 另有专用集合，表格相关标签允许安全的 `data-*`。以下规则不可省略：
 
 - `id` 不在白名单，直接丢弃，避免 DOM clobbering。
 - `style` 只保留排版与外观的安全子集；`url(`、`expression(`、`var(`、`@import`、`!important`、反斜杠与尖括号等声明整条丢弃，并产生 `STYLE_DECLARATION_DROPPED`。
 - 事件属性、`srcdoc` 与源码 `href`/`src` 不进入 HTML 白名单；链接和图片通过 wiki 语法与 resolver 处理。
 - 属性值先做实体解码再校验，禁止实体编码的 `javascript:` 绕过 URL 检查；`colspan`/`rowspan` clamp 到 1–1000。
-- `ol`/`li` 不保留 `start`、`reversed`、`type`、`value`；`font` 不保留 `color`、`size`、`face`。这些属性直接丢弃。
+- `ol` 保留 `type`、`start`、`reversed`；`li` 保留 `type`、`value`；`font` 保留 `size`、`color`、`face`。清洗阶段只按属性名过滤，不校验取值，与 MediaWiki Sanitizer 一致。
 
 ## 11. 最终清洗与禁止内容
 

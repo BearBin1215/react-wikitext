@@ -154,6 +154,51 @@ describe("sanitizedAttributesToProps", () => {
     ).toEqual({});
   });
 
+  it("keeps presentational attributes for ol, li and font", () => {
+    expect(
+      sanitizedAttributesToProps(
+        [
+          { name: "start", value: "5" },
+          { name: "type", value: "A" },
+          { name: "reversed", value: null },
+        ],
+        "ol",
+      ),
+    ).toEqual({ start: "5", type: "A", reversed: true });
+    expect(
+      sanitizedAttributesToProps(
+        [
+          { name: "value", value: "3" },
+          { name: "type", value: "i" },
+        ],
+        "li",
+      ),
+    ).toEqual({ value: "3", type: "i" });
+    expect(
+      sanitizedAttributesToProps(
+        [
+          { name: "color", value: "red" },
+          { name: "size", value: "5" },
+          { name: "face", value: "Arial" },
+        ],
+        "font",
+      ),
+    ).toEqual({ color: "red", size: "5", face: "Arial" });
+  });
+
+  it("does not apply list or font attributes to other tags", () => {
+    expect(
+      sanitizedAttributesToProps(
+        [
+          { name: "start", value: "5" },
+          { name: "value", value: "3" },
+          { name: "color", value: "red" },
+        ],
+        "span",
+      ),
+    ).toEqual({});
+  });
+
   it("drops boolean or missing values", () => {
     expect(
       sanitizedAttributesToProps([

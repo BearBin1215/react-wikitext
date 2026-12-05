@@ -45,6 +45,24 @@ describe("inline HTML pairing", () => {
     expect(html).toContain(">x</span>");
   });
 
+  it("keeps presentational list and font attributes like MediaWiki", () => {
+    const list = render('<ol start="5" type="A" reversed><li value="3" type="i">a</li></ol>');
+    expect(list).toContain('start="5"');
+    expect(list).toContain('type="A"');
+    expect(list).toContain('reversed=""');
+    expect(list).toContain('value="3"');
+    expect(list).toContain('type="i"');
+
+    const font = render('<font color="red" size="5" face="Arial">x</font>');
+    expect(font).toContain('<font color="red" size="5" face="Arial">x</font>');
+  });
+
+  it("drops presentational attributes on tags outside the allowlist", () => {
+    const html = render('<span start="5" value="3">x</span>');
+    expect(html).not.toContain("start=");
+    expect(html).not.toContain("value=");
+  });
+
   it("drops meta and link tags", () => {
     const html = render('<meta name="x"><link rel="stylesheet" href="x">text');
     expect(html).not.toContain("<meta");

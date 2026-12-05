@@ -51,34 +51,28 @@
 
 以下差异已用本地 MediaWiki 1.43.11 对照确认（SQLite，启用 Cite、ParserFunctions、Poem、SyntaxHighlight，magic links 默认关闭，关闭 edit section 与 parser cache）。按影响范围分组；需要产品决策的条目会单独说明。
 
-### 3.1 段落与块级内容
-
-- **引号状态**：本库在同一段落内跨行延续粗体和斜体；MediaWiki 在换行处结束引号状态。
-
-### 3.2 链接、标题与目录
+### 3.1 链接、标题与目录
 
 - **linkTrail**：`]]` 之后的文字独立输出；MediaWiki 会按内容语言把尾随字母并入锚文本（英文为 `[a-z]+`）。
-- **前导冒号**：`[[:Category:X]]` 的标签保留 `:`；MediaWiki 会去掉。
 - **链接 title 的命名空间规范化**：本库按通用规则折叠下划线与空白、去掉前导冒号并大写首字母；MediaWiki 还会按站点配置把命名空间别名换成规范名，并对命名空间后的首字母大写（`[[help:foo]]` 的 title 是 `Help:Foo`，本库为 `Help:foo`）。分类目标由解析器提前规范化，分类底栏不受影响；文件 `link=` 的目标没有这层规范化，同样只按通用规则处理。
 - **pipe trick**：本库在渲染期展开。`[[A (b)|]]` 与 MediaWiki 保存后的结果一致；`[[A|]]` 和 `[[|x]]` 则与原文及保存后的结果都不同。
 - **标题锚点**：本库统一生成 `.HH` 转义锚点，没有 MediaWiki 的 html5 主锚点与 legacy 备用锚点对；含标点或符号的标题（如 `A & B`）主 id 与目录 `href` 不同。源码 HTML 标题的 `id` 按清洗策略丢弃。
 - **目录文本**：取标题纯文本，不复制引用上标等行内结构；MediaWiki 会保留部分结构。
 
-### 3.3 HTML、表格与属性
+### 3.2 HTML、表格与属性
 
 - **HTML 结构**：不执行隐式闭合、错位标签修复（adoption agency）和 `<tbody>` 插入；`<p>a<p>b`、`<li>a<li>b`、`<tr><td>a<td>b`、`<b><i>x</b>y</i>` 等结构的输出与 MediaWiki 的 HTML 整理结果不同。
 - **预处理标签**：MediaWiki 页面视图显示 `<noinclude>` 内容、隐藏 `<includeonly>` 内容，并剥掉 `<onlyinclude>` 标签后保留内容；本库把这些标签都作为 unknown 源码卡片。`/expand` 只在模板嵌入模式处理它们；`<pre>` 内的 `<nowiki>` 也不展开。
-- **列表与字体属性**：`ol` 的 `start`、`reversed`、`type`，`li` 的 `value`，`font` 的 `color`、`size`、`face` 被丢弃，影响编号和展示。
 - **表格细节**：源码 HTML 表格也按逻辑网格校正 `rowspan`/`colspan` 并补位，单行表中的 `rowspan=2` 会变成 1；HTML 表格不补 `<tbody>`；只有 caption 的表格不生成 MediaWiki 的空占位行；`;; a : b` 的定义列表层级不同。
 
-### 3.4 文件与引用
+### 3.3 文件与引用
 
 - **文件 alt**：本库总会用说明文字或文件名补 `alt`；MediaWiki 在未写 `alt=` 时通常不输出 `alt`。
 - **引用位置**：引用区按分组聚合，位置与定义顺序无关；同组多个 `<references/>` 只生成一个列表。MediaWiki 按位置增量渲染。
 - **Cite 错误**：未定义引用、同名不同内容、嵌套 `<ref>` 与非法 `<references>` 参数都不输出可见错误消息，只按已登记的引用渲染。
 - **段落截断**：`<references/>` 输出内容时不会截断所在段落；MediaWiki 会按块级输出截断。
 
-### 3.5 能力边界与有意差异
+### 3.4 能力边界与有意差异
 
 - **站点链接与语言**：interwiki、语言链接和 `-{…}-` 语言转换不实现，见上方稳定限制表；默认 parser 配置识别多语言命名空间别名（例如英文页面里的 `分类:X` 会被当作分类），可用站点配置覆盖。
 - **扩展标签 DOM**：`gallery`、`math`、`syntaxhighlight` 等按本库结构或占位输出，与对应扩展的 MediaWiki DOM 不同；不承诺逐节点兼容。

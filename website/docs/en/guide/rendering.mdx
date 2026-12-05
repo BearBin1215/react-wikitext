@@ -144,10 +144,9 @@ These limits come from parser capabilities or project scope and will not disappe
 
 The default pipeline uses MediaWiki 1.43 as a reference. These are the differences most likely to be noticed while reading:
 
-- Italic and bold state continues across lines within a paragraph; MediaWiki ends it at each line break.
 - Heading anchors always use the `.HH` escaped form, without MediaWiki's html5 primary anchor and legacy fallback pair; TOC text is plain text and does not copy inline structure from the heading.
 - Reference sections are aggregated per group, and only the first `<references/>` for a group takes effect; no Cite error messages are emitted, and `<references/>` does not split the surrounding paragraph.
-- HTML does not get HTML5 implicit closing or `<tbody>` insertion; presentational attributes on `ol`, `li`, and `font` are dropped.
+- HTML does not get HTML5 implicit closing or `<tbody>` insertion.
 - Interwiki links, language links, and `-{…}-` language conversion are not supported; use a resolver or preprocess the source.
 - Extension tags such as `gallery`, `math`, and `syntaxhighlight` use this library's structure or placeholders, which differs from the DOM of the corresponding MediaWiki extensions.
 
