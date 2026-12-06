@@ -27,7 +27,7 @@ function anchorZeroLength(
   type: string,
   parentText: string,
   cursor: number,
-  isLastChild = false,
+  isLastChild: boolean,
 ): number {
   if (type === "heading-trail") {
     return parentText.length;
@@ -62,7 +62,7 @@ function anchorZeroLength(
 
 interface ResolveChildRangeOptions {
   cursor: number;
-  lastChild?: boolean;
+  lastChild: boolean;
 }
 
 /**
@@ -77,7 +77,7 @@ export function resolveChildRange(
   child: TokenLike,
   parentText: string,
   parentStart: number,
-  { cursor, lastChild = false }: ResolveChildRangeOptions,
+  { cursor, lastChild }: ResolveChildRangeOptions,
 ): ResolvedRange {
   const childText = child.toString();
   const type = child.type ?? "text";

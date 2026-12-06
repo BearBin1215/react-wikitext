@@ -64,7 +64,7 @@ export function limitsKey(limits: ResolvedParseLimits): string {
  */
 export function resolveBudgets(
   limits: ResolvedParseLimits,
-  budget: WikitextCompileBudget = {},
+  budget: WikitextCompileBudget,
 ): ResolvedBudgets {
   const maxExpandedLength = nonNegative(
     budget.maxExpandedLength,

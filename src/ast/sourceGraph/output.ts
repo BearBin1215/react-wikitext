@@ -66,7 +66,7 @@ export function literalOutput(text: string, span: WikitextSourceSpan): WikitextO
  * @param text 生成文本。
  * @param anchor 产生结果的调用或节点范围。
  */
-export function generatedOutput(text: string, anchor?: WikitextSourceSpan): WikitextOutput {
+export function generatedOutput(text: string, anchor: WikitextSourceSpan): WikitextOutput {
   if (!text) {
     return EMPTY_OUTPUT;
   }
@@ -74,7 +74,7 @@ export function generatedOutput(text: string, anchor?: WikitextSourceSpan): Wiki
     pieces: [
       {
         text,
-        ...(anchor === undefined ? {} : { anchor }),
+        anchor,
         precision: "enclosing-invocation",
       },
     ],
@@ -211,8 +211,8 @@ export function trimOutput(output: WikitextOutput): WikitextOutput {
  */
 export function transformOutput(
   text: string,
-  anchor: WikitextSourceSpan | undefined,
-  unresolved = false,
+  anchor: WikitextSourceSpan,
+  unresolved: boolean,
 ): WikitextOutput {
   if (!text) {
     return { pieces: [], marks: [], unresolved };
@@ -221,7 +221,7 @@ export function transformOutput(
     pieces: [
       {
         text,
-        ...(anchor === undefined ? {} : { anchor }),
+        anchor,
         precision: "enclosing-invocation",
       },
     ],

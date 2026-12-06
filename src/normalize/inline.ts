@@ -60,7 +60,7 @@ interface InlineOptions {
 
 type InlineBuilder = (
   nodes: readonly WikitextSyntaxNode[],
-  options?: InlineOptions,
+  options?: Pick<InlineOptions, "trimStart" | "quoteLinesEnd">,
 ) => WikitextNode[];
 
 /** 读取片段文本；只有整段语法节点没有文本时返回 undefined。 */
@@ -139,10 +139,6 @@ function makeText(
   };
 }
 
-function textValue(raw: string): string {
-  return decodeText(raw);
-}
-
 /**
  * 追加文本，并在需要时按引号状态的行边界分段：先追加换行前的内容，结束当前行的引号状态，再追加剩余部分。
  * `nodeAt` 返回 undefined 表示该段没有内容；来源区间由调用方按原始片段计算。
@@ -180,7 +176,7 @@ function appendSourceText(
   start: number,
 ): void {
   appendTextByLine(builder, raw, (segment, offset) => {
-    const value = textValue(segment);
+    const value = decodeText(segment);
     return value === ""
       ? undefined
       : makeText(context, value, syntax, {
@@ -646,9 +642,7 @@ function linkNode(
   const target = syntaxTextDecoded(targetNode ?? syntax).trim();
   const textNode = childOfType(syntax, "link-text");
   // MediaWiki 对标签文本整体执行 doQuotes，引号状态不在标签内的换行处结束。
-  const rawLabel = textNode
-    ? state.inline(textNode.children, { trimStart: 0, quoteLinesEnd: false })
-    : undefined;
+  const rawLabel = textNode ? state.inline(textNode.children, { quoteLinesEnd: false }) : undefined;
   let label: WikitextNode[];
   if (rawLabel && !isEmptyLabel(rawLabel)) {
     label = rawLabel;
@@ -1108,7 +1102,7 @@ function applyTrimStart(pieces: readonly InlinePiece[], trimStart: number): Inli
 export function normalizeInlineSyntax(
   context: NormalizeContext,
   nodes: readonly WikitextSyntaxNode[],
-  options: InlineOptions = {},
+  options: InlineOptions,
 ): WikitextNode[] {
   const pieces = applyTrimStart(
     piecesFromNodes(nodes, { textForTextNodes: true }),

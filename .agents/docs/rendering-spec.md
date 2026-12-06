@@ -88,7 +88,7 @@
 - 禁止标签转换为 `htmlElement`，`blocked: true`，内容整对丢弃。
 - 未知 HTML 分类转换为 `unknown`，`parserType: "html"`，显示源码卡片。
 - `meta`、`link` 不在解析器识别的 HTML 标签集合中，作为源码文本输出（与 MediaWiki 一致）。
-- HTML 容器的内容模式见 [`src/shared/html-tags.ts`](../../src/shared/html-tags.ts)。原文容器保留文字与空白；其他容器在包含块级结构时按块级归一化，否则按行内归一化。`blockquote` 始终按块级归一化并禁用缩进预格式化；`div`、`center` 含行首空格预格式化行时也按块级归一化。
+- HTML 标签与原文容器的分类见 [`src/shared/html-tags.ts`](../../src/shared/html-tags.ts)。原文容器保留文字与空白；其他容器在包含块级结构时按块级归一化，否则按行内归一化。`blockquote` 始终按块级归一化并禁用缩进预格式化；`div`、`center` 含行首空格预格式化行时也按块级归一化。
 - 按块级归一化的容器内容（`blockquote`、含块级结构的 `div` 等）与根文档共用同一分行与分段规则，但不补计文档末尾的虚拟空行；块级结构两侧的散落文字只在 `blockquote` 内容中包段落（与文档根一致），其他容器直接输出行内节点。已知偏差见[路线图](./roadmap.md#21-空行与段落规则的已知偏差)。
 
 ### 3.6 块级扩展与独占一行结构

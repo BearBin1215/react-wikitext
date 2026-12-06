@@ -288,6 +288,21 @@ describe("files", () => {
     expect(html).toContain('title="Cap text"');
   });
 
+  it("registers references in an inline image caption", () => {
+    const html = renderView("[[File:X.png|<ref>caption note</ref>]]");
+    expect(html).not.toContain("<figcaption");
+    expect(html).toContain("wikitext-references__item");
+    expect(html).toContain("caption note");
+  });
+
+  it("counts anonymous links in an inline image caption before later links", () => {
+    const html = renderView("[[File:X.png|[https://example.com]]] [https://example.org]");
+    const root = document.createElement("div");
+    root.innerHTML = html;
+    expect(root.querySelector(".wikitext-file__caption")).toBeNull();
+    expect(root.querySelector('a[href="https://example.org/"]')?.textContent).toBe("[2]");
+  });
+
   it("keeps the resolved target as the tooltip for visible captions", () => {
     const html = renderView(
       "[[File:X.png|thumb|Caption text|link=Target]]",

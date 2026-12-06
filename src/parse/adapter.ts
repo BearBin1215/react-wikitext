@@ -31,11 +31,7 @@ const PARSER_FUNCTION_ALIASES = [
 ] as const;
 
 function addParserFunctionAliases(config: ParserConfig): void {
-  const table = config.parserFunction as unknown[];
-  for (const entry of table.slice(0, 2)) {
-    if (!entry || typeof entry !== "object") {
-      continue;
-    }
+  for (const entry of config.parserFunction.slice(0, 2)) {
     const aliases = entry as Record<string, unknown>;
     for (const name of PARSER_FUNCTION_ALIASES) {
       if (aliases[name] === undefined) {
@@ -50,9 +46,8 @@ function addParserFunctionAliases(config: ParserConfig): void {
  * 本包定义的源码语法树。上游配置由这个适配器保存。
  * @param config 站点配置。
  */
-function createWikiparserAdapter(config?: ParserConfig): WikitextParserAdapter {
-  const snapshot = normalizeConfig(config);
-  addParserFunctionAliases(snapshot);
+function createWikiparserAdapter(config: ParserConfig): WikitextParserAdapter {
+  addParserFunctionAliases(config);
   return {
     name: PARSER_NAME,
     version: PARSER_VERSION,
@@ -63,7 +58,7 @@ function createWikiparserAdapter(config?: ParserConfig): WikitextParserAdapter {
           source,
           false,
           PARSE_MAX_STAGE,
-          snapshot,
+          config,
           context.pageName,
         );
       } catch (error) {
@@ -94,9 +89,10 @@ function createWikiparserAdapter(config?: ParserConfig): WikitextParserAdapter {
  * @throws 配置缺失字段或形状非法时抛 `WikitextParseError`（`INVALID_CONFIG`）。
  */
 export function createWikiparser(options: CreateWikiparserOptions = {}): WikitextParser {
-  const adapter = createWikiparserAdapter(options.config);
+  const config = normalizeConfig(options.config);
   // 配置快照进入解析器身份：不同站点配置不能共用语法缓存。
-  const configKey = hashText(JSON.stringify(normalizeConfig(options.config)));
+  const configKey = hashText(JSON.stringify(config));
+  const adapter = createWikiparserAdapter(config);
   return createWikitextParser(adapter, {
     defaults: options.defaults,
     key: `${adapter.name}@${adapter.version}:${configKey}`,

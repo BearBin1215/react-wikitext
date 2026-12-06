@@ -26,8 +26,8 @@ function numeric(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
-function spanValue(value: number | undefined): number {
-  return value === undefined ? 1 : Math.min(Math.max(Math.floor(value), 1), 1_000);
+function spanValue(value: number): number {
+  return Math.min(Math.max(Math.floor(value), 1), 1_000);
 }
 
 function nextFree(

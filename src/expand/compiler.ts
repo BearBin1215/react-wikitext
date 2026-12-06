@@ -27,11 +27,7 @@ import {
   templateSourceId,
 } from "../ast/sourceGraph/graph";
 import { outputText } from "../ast/sourceGraph/output";
-import type {
-  WikitextSourceSegment,
-  WikitextSourceSpan,
-  WikitextTextSource,
-} from "../ast/sourceGraph/types";
+import type { WikitextSourceSegment, WikitextTextSource } from "../ast/sourceGraph/types";
 import { measureAsync, measureSync } from "../instrumentation";
 import { createTitleResolver } from "./title";
 import { assemble, recordInvocations } from "./assemble";
@@ -465,7 +461,6 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
 
     const buildEvaluator = (): Evaluator =>
       new Evaluator({
-        pageSource: normalizedSource,
         ...(pageName === undefined ? {} : { pageName }),
         program: (title) => programs.get(title),
         failure: (title) => {
@@ -527,21 +522,18 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
         demandRef.clear();
         batches++;
         totals.batches++;
+        // 下一轮需求取决于本轮获取并求值的模板，必须逐轮等待。
+        // oxlint-disable-next-line eslint/no-await-in-loop
         const fetched = await measureAsync("fetch", profile, () =>
           fetcher.fetch(
             pending,
             (title) => {
-              const demand = demands.get(title);
-              const location: WikitextSourceSpan = demand?.location ?? {
-                sourceId: normalizedSource.id,
-                start: 0,
-                end: normalizedSource.text.length,
-              };
+              const demand = demands.get(title)!;
               const request: WikitextTemplateRequest = {
                 title,
                 ...(pageName === undefined ? {} : { pageName }),
-                ...(demand?.callerTitle === undefined ? {} : { callerTitle: demand.callerTitle }),
-                location,
+                ...(demand.callerTitle === undefined ? {} : { callerTitle: demand.callerTitle }),
+                location: demand.location,
                 ...(signal === undefined ? {} : { signal }),
               };
               return request;
@@ -552,19 +544,19 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
         for (const [title, result] of fetched) {
           dependencies.set(title, {
             title,
-            revision: result.source?.revision ?? "",
+            revision: result.ok ? (result.source.revision ?? "") : "",
             found: result.ok,
             cached: result.cached,
           });
           if (!result.ok) {
             failures.set(title, {
-              code: result.code ?? "TEMPLATE_NOT_FOUND",
+              code: result.code,
               ...(result.cause === undefined ? {} : { cause: result.cause }),
             });
             continue;
           }
           fetchedTemplates++;
-          templateBytes += (result.source?.source.length ?? 0) * 2;
+          templateBytes += result.source.source.length * 2;
           if (templateBytes > maxTemplateBytes) {
             throw new WikitextExpandError(
               "EXPANSION_TOO_LARGE",
@@ -575,14 +567,7 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
           let cached: boolean;
           try {
             ({ entry, cached } = measureSync("template", profile, () =>
-              templateProgram(
-                title,
-                result.source!,
-                opened,
-                pageName,
-                limits,
-                cycle === generation,
-              ),
+              templateProgram(title, result.source, opened, pageName, limits, cycle === generation),
             ));
           } catch (error) {
             if (

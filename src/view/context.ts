@@ -89,9 +89,9 @@ export function createSemanticIndex(snapshot: WikitextRenderSnapshot): Map<strin
 
 /**
  * 建立语义节点 id 到 HAST 节点的索引。
- * @param root 待索引的 HAST 根节点或单个节点。
+ * @param root 待索引的 HAST 根节点。
  */
-export function createHastIndex(root: RootContent | Root): Map<string, ElementContent> {
+export function createHastIndex(root: Root): Map<string, ElementContent> {
   const index = new Map<string, ElementContent>();
   const visit = (node: RootContent): void => {
     if (node.type === "doctype") {
@@ -107,12 +107,8 @@ export function createHastIndex(root: RootContent | Root): Map<string, ElementCo
       }
     }
   };
-  if (root.type === "root") {
-    for (const child of root.children) {
-      visit(child);
-    }
-  } else {
-    visit(root);
+  for (const child of root.children) {
+    visit(child);
   }
   return index;
 }

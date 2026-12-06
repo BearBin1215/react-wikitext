@@ -226,8 +226,8 @@ export interface WikitextToHastInput extends Omit<
   readonly authorizedImages: Set<string>;
   /** 转换过程中收集的诊断信息。 */
   readonly diagnostics: WikitextDiagnostic[];
-  /** 已解析的目录设置；缺省时按自动阈值处理。 */
-  readonly tocSettings?: WikitextResolvedTocSettings;
+  /** 已由准备阶段补齐的目录设置。 */
+  readonly tocSettings: WikitextResolvedTocSettings;
 }
 
 /**

@@ -205,14 +205,14 @@ const INTERNAL_BRIDGE_TAGS = ["input", "label"] as const;
 
 /** 需要桥接的标签集合：内建标签 + 策略额外标签 + 组件表键。 */
 export function bridgeTagNames(
-  extraTags: readonly string[] | undefined,
+  extraTags: readonly string[],
   components: Readonly<Record<string, unknown>> | undefined,
 ): Set<string> {
   const names = new Set<string>(WIKITEXT_TAG_NAMES);
   for (const tag of INTERNAL_BRIDGE_TAGS) {
     names.add(tag);
   }
-  for (const tag of extraTags ?? []) {
+  for (const tag of extraTags) {
     names.add(tag);
   }
   for (const key of Object.keys(components ?? {})) {

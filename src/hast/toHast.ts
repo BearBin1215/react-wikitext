@@ -433,11 +433,9 @@ function linkElement(
 function fileTypeof(format: string | undefined): string {
   switch (format) {
     case "thumbnail":
-    case "thumb":
     case "manualthumb":
       return "mw:File/Thumb";
     case "framed":
-    case "frame":
       return "mw:File/Frame";
     case "frameless":
       return "mw:File/Frameless";
@@ -574,12 +572,8 @@ function imageElement(context: BuildContext, node: WikitextFile): Element {
   const height = clampDimension(resolved?.height ?? parameters.height);
   const captionText = semanticText(node.children);
   const alt = resolved?.alt ?? parameters.alt ?? (captionText || parameters.name);
-  const framed =
-    parameters.format === "framed" ||
-    parameters.format === "frame" ||
-    parameters.format === "manualthumb";
-  const visibleCaption =
-    framed || parameters.format === "thumbnail" || parameters.format === "thumb";
+  const framed = parameters.format === "framed" || parameters.format === "manualthumb";
+  const visibleCaption = framed || parameters.format === "thumbnail";
   // 没有可见说明时，MediaWiki 把说明文字放进图片包装的 title 作为提示。
   const tooltip = !visibleCaption && captionText ? captionText : undefined;
 
@@ -641,10 +635,11 @@ function imageElement(context: BuildContext, node: WikitextFile): Element {
     }
   }
 
+  // 行内图片也需转换说明内容，登记其中的引用并推进匿名外链编号。
   const caption = convertChildren(context, node.children);
   const stateClass = src ? "wikitext-file--media" : "wikitext-file--placeholder";
   // MediaWiki 按源码是否写了有效宽度决定 mw-default-size；resolver 返回的最终宽度不参与。
-  const explicitWidth = parameters.width !== undefined && parameters.width > 0;
+  const explicitWidth = parameters.width !== undefined;
   const mwClasses = [
     ...(explicitWidth || framed ? [] : ["mw-default-size"]),
     ...(parameters.alignment ? [`mw-halign-${parameters.alignment}`] : []),
@@ -1254,7 +1249,7 @@ export function toHast(input: WikitextToHastInput): WikitextToHastResult {
   const state: ReferenceState = { groups: new Map(), buildingList: false, nextKey: 0 };
   const linkState: LinkState = { nextAutonumber: 1 };
   const symbols = scanSymbols(input.ast);
-  const toc: WikitextTocMode = !(input.tocSettings?.enabled ?? true)
+  const toc: WikitextTocMode = !input.tocSettings.enabled
     ? "none"
     : symbols.notoc
       ? "none"

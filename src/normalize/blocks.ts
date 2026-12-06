@@ -125,30 +125,26 @@ interface SpecialResult {
 function standaloneNode(
   context: NormalizeContext,
   node: WikitextSyntaxNode,
+  depth: number,
+  limit: number,
 ): WikitextNode | undefined {
-  const converted = normalizeInlineSyntax(context, [node])[0];
-  if (!converted) {
+  if (node.type === "ext") {
+    const name = htmlTagName(node);
+    if (
+      !BLOCK_EXT_TAGS.has(name) &&
+      (name === "ref" || INLINE_EXT_TAGS.has(name) || !isStandaloneLine(context.source, node))
+    ) {
+      return undefined;
+    }
+  } else if (!isStandaloneLine(context.source, node)) {
     return undefined;
   }
-  const standalone = isStandaloneLine(context.source, node);
-  if (converted.type === "template" || converted.type === "parserFunction") {
-    if (!standalone) {
-      return undefined;
-    }
-    return { ...converted, block: true };
-  }
-  if (node.type === "ext") {
-    const name = (typeof node.props.name === "string" ? node.props.name : "").toLowerCase();
-    if (BLOCK_EXT_TAGS.has(name)) {
-      return converted;
-    }
-    if (!standalone || INLINE_EXT_TAGS.has(name)) {
-      return undefined;
-    }
-    // 没有专门展示且独立成行的扩展按块级源码卡片处理，避免被并入前后段落。
-    return converted.type === "extension" ? { ...converted, block: true } : undefined;
-  }
-  return undefined;
+  const converted = normalizeInlineSyntax(context, [node], { depth, limit })[0];
+  return converted?.type === "template" ||
+    converted?.type === "parserFunction" ||
+    converted?.type === "extension"
+    ? { ...converted, block: true }
+    : undefined;
 }
 
 function specialBlock(
@@ -182,15 +178,7 @@ function specialBlock(
     }
     case "table":
       return {
-        nodes: [
-          normalizeTable(
-            context,
-            node,
-            (inner, innerLimit, innerDepth, innerOptions) =>
-              buildBlocks(inner, innerLimit, innerDepth, innerOptions),
-            depth + 1,
-          ),
-        ],
+        nodes: [normalizeTable(context, node, buildBlocks, depth + 1)],
         consumedTo: Math.min(node.range[1], limit),
       };
     case "heading":
@@ -206,7 +194,7 @@ function specialBlock(
       if (!fileLayoutIsBlock(data.parameters)) {
         return undefined;
       }
-      const converted = normalizeInlineSyntax(context, [node])[0];
+      const converted = normalizeInlineSyntax(context, [node], { depth, limit })[0];
       return converted?.type === "file"
         ? { nodes: [{ ...converted, block: true }], consumedTo: node.range[1] }
         : undefined;
@@ -214,7 +202,7 @@ function specialBlock(
     case "template":
     case "magic-word":
     case "ext": {
-      const converted = standaloneNode(context, node);
+      const converted = standaloneNode(context, node, depth, limit);
       return converted ? { nodes: [converted], consumedTo: node.range[1] } : undefined;
     }
     default:
@@ -396,10 +384,8 @@ export function normalizeBlocks(
   // 但首行语义与散落文字分段只属于当前容器，不向嵌套容器继承。
   const buildBlocks: NormalizeBlockBuilder = (inner, innerLimit, innerDepth, innerOptions) =>
     normalizeBlocks(context, inner, innerLimit, innerDepth, {
-      ...options,
+      disablePreformatted: options.disablePreformatted,
       ...innerOptions,
-      cellFirstLine: innerOptions?.cellFirstLine,
-      blockGapParagraphs: innerOptions?.blockGapParagraphs,
     });
 
   const pushPreNewline = (): void => {

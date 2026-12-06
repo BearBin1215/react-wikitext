@@ -247,15 +247,17 @@ describe("option validation", () => {
       { parser, templates: asTable(new Map([["Template:A", 1]])) },
       { parser, resolveTemplate: 1 as never },
     ];
-    for (const options of invalid) {
-      // 选项本身非法与模板表非法分别使用 INVALID_EXPAND_OPTIONS / INVALID_PROVIDER。
-      await expect(
-        expandWikitext("x", options as unknown as TestExpandOptions),
-      ).rejects.toMatchObject({
-        name: "WikitextExpandError",
-        code: expect.stringMatching(/^INVALID_(?:EXPAND_OPTIONS|PROVIDER)$/u),
-      });
-    }
+    await Promise.all(
+      invalid.map(async (options) => {
+        // 选项本身非法与模板表非法分别使用 INVALID_EXPAND_OPTIONS / INVALID_PROVIDER。
+        await expect(
+          expandWikitext("x", options as unknown as TestExpandOptions),
+        ).rejects.toMatchObject({
+          name: "WikitextExpandError",
+          code: expect.stringMatching(/^INVALID_(?:EXPAND_OPTIONS|PROVIDER)$/u),
+        });
+      }),
+    );
     expect(parse).not.toHaveBeenCalled();
   });
 

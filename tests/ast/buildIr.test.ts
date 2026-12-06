@@ -186,4 +186,19 @@ describe("semantic AST construction", () => {
     }
     expect(toPlainText(paragraph)).toBe("a b");
   });
+
+  it.each([
+    ["<ref>", "</ref>"],
+    ["before <ref>", "</ref> after"],
+  ])("reports a nested table in %s only once", (before, after) => {
+    const doc = parse(`${before}\n{|\n| a\n| {|\n| inner\n|}\n|}\n${after}`);
+    expect(
+      doc.diagnostics.filter((diagnostic) => diagnostic.code === "NESTED_TABLE_UNSUPPORTED"),
+    ).toHaveLength(1);
+    expect(
+      flattenNodes(doc.ast).filter(
+        (node) => node.type === "unknown" && node.reason === "nestedTableUnsupported",
+      ),
+    ).toHaveLength(1);
+  });
 });

@@ -318,8 +318,8 @@ interface SanitizeAttributeOptions {
 /** 清理源码 HTML 的属性；结果交给 {@link sanitizedAttributesToProps} 转换成 React 属性名。 */
 function sanitizeHtmlAttributes(
   attributes: readonly WikitextAttribute[],
-  tag?: string,
-  options: SanitizeAttributeOptions = {},
+  tag: string | undefined,
+  options: SanitizeAttributeOptions,
 ): Record<string, string> {
   const allowed = allowedAttributes(tag);
   const result: Record<string, string> = {};
@@ -522,7 +522,7 @@ function createHastSanitizeSchema(policy: WikitextResolvedPolicy): Schema {
 }
 
 /** 过滤清洗后残留的内联样式；插件写入的 style 也按同一白名单处理。 */
-function sanitizeHastStyles(root: Root, diagnostics: WikitextDiagnostic[] | undefined): void {
+function sanitizeHastStyles(root: Root, diagnostics: WikitextDiagnostic[]): void {
   const visit = (node: Root["children"][number]): void => {
     if (node.type !== "element") {
       return;
@@ -543,7 +543,7 @@ function sanitizeHastStyles(root: Root, diagnostics: WikitextDiagnostic[] | unde
         if (result.dropped.length > 0) {
           const location = (node.data as { wikitext?: { origin?: unknown } } | undefined)?.wikitext
             ?.origin;
-          diagnostics?.push({
+          diagnostics.push({
             code: "STYLE_DECLARATION_DROPPED",
             stage: "sanitize",
             severity: "warning",
@@ -571,7 +571,7 @@ function sanitizeHastStyles(root: Root, diagnostics: WikitextDiagnostic[] | unde
 export function sanitizeHast(
   root: Root,
   policy: WikitextResolvedPolicy,
-  diagnostics?: WikitextDiagnostic[],
+  diagnostics: WikitextDiagnostic[],
 ): Root {
   const sanitized = sanitize(root, createHastSanitizeSchema(policy)) as Root;
   sanitizeHastStyles(sanitized, diagnostics);

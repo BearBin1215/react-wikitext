@@ -142,11 +142,10 @@ export function analyzePreformattedLine(
 }
 
 /**
- * 块级 HTML 容器是否允许缩进预格式化。
+ * HTML 容器仅含行内内容时，是否仍需检查缩进预格式化。
  *
- * MediaWiki 在 `div`、`center` 等标签行上只关闭段落、不进入块模式，后续
- * 空格行仍可生成 `<pre>`；`ul`、`ol`、`dl`、`table`、`li` 等标签行会进入块模式，
- * 在闭合标签出现前压制缩进预格式化。
+ * MediaWiki 在 `div`、`center` 标签行上只关闭段落、不进入块模式，后续
+ * 空格行仍可生成 `<pre>`；其余容器由内部块级结构触发块级归一化。
  */
 export function allowsIndentPre(tag: string): boolean {
   return tag === "div" || tag === "center";

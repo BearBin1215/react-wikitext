@@ -1,11 +1,6 @@
 import { decodeHTML } from "entities";
 import { WikitextExpandError, type WikitextExpandErrorCode } from "../ast/errors";
-import type {
-  WikitextDiagnostic,
-  WikitextDiagnosticSeverity,
-  WikitextSyntaxNode,
-  WikitextSyntaxRoot,
-} from "../ast/model";
+import type { WikitextDiagnostic, WikitextSyntaxNode, WikitextSyntaxRoot } from "../ast/model";
 import {
   concatOutputs,
   EMPTY_OUTPUT,
@@ -74,7 +69,6 @@ export interface TemplateDemand {
 
 /** 求值环境；所有数据由编译器提供。`Evaluator` 的实例字段只属于本次求值，不跨编译共享。 */
 interface EvaluateContext {
-  readonly pageSource: WikitextTextSource;
   readonly pageName?: string;
   /** 查找已编译模板程序；未命中时求值器记录需求并推迟本轮。 */
   readonly program: (title: string) => TemplateProgram | undefined;
@@ -132,7 +126,6 @@ interface Frame {
   /** 词法模板祖先路径；循环检测只看这条路径。 */
   readonly ancestors: readonly string[];
   readonly scopeId: string;
-  readonly parentInvocationId?: string;
   /** 当前 frame 的调用方参数绑定；只有模板 frame 提供。 */
   readonly args?: ArgumentScope;
 }
@@ -244,14 +237,12 @@ export class Evaluator {
 
   private diagnose(
     code: string,
-    severity: WikitextDiagnosticSeverity,
     message: string,
     location: WikitextSourceSpan,
     extra: {
-      readonly invocationId?: string;
+      readonly invocationId: string;
       readonly templateTitle?: string;
-      readonly related?: WikitextDiagnostic["related"];
-    } = {},
+    },
   ): void {
     if (this.context.diagnostics.length >= 5_000) {
       return;
@@ -259,11 +250,10 @@ export class Evaluator {
     this.context.diagnostics.push({
       code,
       stage: "expand",
-      severity,
+      severity: "warning",
       message,
       location,
-      ...(extra.invocationId === undefined ? {} : { invocationId: extra.invocationId }),
-      ...(extra.related === undefined ? {} : { related: extra.related }),
+      invocationId: extra.invocationId,
       ...(extra.templateTitle === undefined ? {} : { templateTitle: extra.templateTitle }),
     });
   }
@@ -290,7 +280,7 @@ export class Evaluator {
     draft.status = "preserved";
     draft.reason = diagnosticCode;
     this.unresolved = true;
-    this.diagnose(diagnosticCode, "warning", message, location, {
+    this.diagnose(diagnosticCode, message, location, {
       invocationId: draft.id,
       ...(templateTitle === undefined ? {} : { templateTitle }),
     });
@@ -318,7 +308,7 @@ export class Evaluator {
     }
     if (!this.budgetDiagnosed) {
       this.budgetDiagnosed = true;
-      this.diagnose(diagnosticCode, "warning", message, this.span(frame, node), {
+      this.diagnose(diagnosticCode, message, this.span(frame, node), {
         invocationId: draft.id,
       });
     }
@@ -568,7 +558,6 @@ export class Evaluator {
       pageName: program.title,
       ancestors: [...frame.ancestors, title],
       scopeId: `scope:${draft.id}`,
-      parentInvocationId: draft.id,
       args,
     };
     const body = this.evaluateRange(
@@ -694,7 +683,6 @@ export class Evaluator {
           if (evaluated.unresolved) {
             this.diagnose(
               "UNRESOLVED_DEPENDENCY",
-              "warning",
               "A template parameter name depends on a call that could not be expanded.",
               this.callSpan(binding.caller, binding.keyNode.range[0], binding.keyNode.range[1]),
               { invocationId: draft.id },
@@ -868,8 +856,7 @@ export class Evaluator {
         frame,
         node,
       );
-    const result = (text: string, unresolved = false): WikitextOutput =>
-      transformOutput(text, anchor, unresolved);
+    const result = (text: string): WikitextOutput => transformOutput(text, anchor, false);
 
     if (name === "if") {
       if (params.length <= 1) {
@@ -923,13 +910,9 @@ export class Evaluator {
       const value = evaluateExpression(decodeHTML(text));
       if (value === undefined) {
         this.hadErrorOutput = true;
-        this.diagnose(
-          "EXPRESSION_ERROR",
-          "warning",
-          `Expression could not be evaluated: ${text}`,
-          anchor,
-          { invocationId: draft.id },
-        );
+        this.diagnose("EXPRESSION_ERROR", `Expression could not be evaluated: ${text}`, anchor, {
+          invocationId: draft.id,
+        });
         return result(errorOutput(`Expression error: ${text}`));
       }
       return result(value);
@@ -943,13 +926,9 @@ export class Evaluator {
       const value = evaluateExpression(decodeHTML(text));
       if (value === undefined) {
         this.hadErrorOutput = true;
-        this.diagnose(
-          "EXPRESSION_ERROR",
-          "warning",
-          `Expression could not be evaluated: ${text}`,
-          anchor,
-          { invocationId: draft.id },
-        );
+        this.diagnose("EXPRESSION_ERROR", `Expression could not be evaluated: ${text}`, anchor, {
+          invocationId: draft.id,
+        });
         return result(errorOutput(`Expression error: ${text}`));
       }
       const branch = Number(value) !== 0 ? params[1] : params[2];

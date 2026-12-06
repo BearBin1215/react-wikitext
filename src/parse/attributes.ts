@@ -1,3 +1,4 @@
+import { decodeHTML } from "entities";
 import type { WikitextSyntaxAttribute } from "../ast/model";
 import type { TokenLike } from "./loadParser";
 
@@ -24,10 +25,7 @@ function findAttributesToken(token: TokenLike): TokenLike | undefined {
  * 从 html/table/ext 的 `*-attrs` 子 token 提取属性。
  * 只做解码，不做安全白名单判断。
  */
-export function extractAttributes(
-  token: TokenLike,
-  decode: (text: string) => string,
-): RawAttribute[] {
+export function extractAttributes(token: TokenLike): RawAttribute[] {
   const attrsToken = findAttributesToken(token);
   if (!attrsToken?.childNodes) {
     return [];
@@ -41,7 +39,7 @@ export function extractAttributes(
     const rawValue = valueToken?.toString() ?? "";
     result.push({
       name: child.name.toLowerCase(),
-      value: rawValue ? decode(rawValue) : null,
+      value: rawValue ? decodeHTML(rawValue) : null,
       token: child,
     });
   }

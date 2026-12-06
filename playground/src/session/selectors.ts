@@ -8,11 +8,6 @@ import type { ParseErrorInfo } from "@pg/parse/protocol";
 import { buildDevtoolsLabels, buildPrepareOptions, buildViewProps } from "@pg/harness/viewProps";
 import type { PlaygroundOptions } from "@pg/state/options";
 
-/** 把依赖字段拼成稳定签名，避免因为无关选项变化而重新准备文档。 */
-function signature(values: readonly (string | number | boolean | undefined)[]): string {
-  return values.map((value) => String(value ?? "")).join("\u0000");
-}
-
 /** 准备结果；错误与解析错误分开保存。 */
 interface PrepareOutcome {
   readonly prepared?: WikitextRenderSnapshot;
@@ -27,38 +22,38 @@ export function usePrepareOutcome(
   document: WikitextParsedSnapshot | undefined,
   options: PlaygroundOptions,
 ): PrepareOutcome {
-  const key = signature([
-    options.linkResolver,
-    options.imageResolver,
-    options.labelLanguage,
-    options.externalLinkTarget,
-    options.headingIdStrategy,
-  ]);
+  const { linkResolver, imageResolver, labelLanguage, externalLinkTarget, headingIdStrategy } =
+    options;
   return useMemo<PrepareOutcome>(() => {
     if (!document) {
       return {};
     }
     try {
-      return { prepared: prepareWikitext(document, buildPrepareOptions(options)) };
+      return {
+        prepared: prepareWikitext(
+          document,
+          buildPrepareOptions({
+            linkResolver,
+            imageResolver,
+            labelLanguage,
+            externalLinkTarget,
+            headingIdStrategy,
+          }),
+        ),
+      };
     } catch (error) {
       return { prepareError: serializeParseError(error) };
     }
-    // key 覆盖了唯一影响准备的字段；options 只是这些字段的容器。
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [document, key]);
+  }, [document, linkResolver, imageResolver, labelLanguage, externalLinkTarget, headingIdStrategy]);
 }
 
 /** 视图属性；只在组件模式、语言、方向与标题策略变化时重建。 */
 export function useViewProps(options: PlaygroundOptions): Omit<WikitextViewProps, "snapshot"> {
-  const key = signature([
-    options.componentsMode,
-    options.lang,
-    options.dir,
-    options.headingIdStrategy,
-    options.headingIdPrefix,
-  ]);
-  // oxlint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(() => buildViewProps(options), [key]);
+  const { componentsMode, lang, dir, headingIdStrategy, headingIdPrefix } = options;
+  return useMemo(
+    () => buildViewProps({ componentsMode, lang, dir, headingIdStrategy, headingIdPrefix }),
+    [componentsMode, lang, dir, headingIdStrategy, headingIdPrefix],
+  );
 }
 
 /** devtools 文案；只随展示语言变化。 */
@@ -66,7 +61,6 @@ export function useDevtoolsLabels(options: PlaygroundOptions): {
   tree?: Partial<AstTreeLabels>;
   inspector?: Partial<NodeInspectorLabels>;
 } {
-  const language = options.labelLanguage;
-  // oxlint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(() => buildDevtoolsLabels(options), [language]);
+  const { labelLanguage } = options;
+  return useMemo(() => buildDevtoolsLabels({ labelLanguage }), [labelLanguage]);
 }

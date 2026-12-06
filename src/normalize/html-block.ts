@@ -1,11 +1,7 @@
 import type { WikitextNode, WikitextSyntaxNode } from "../ast/model";
 import type { NormalizeBlockBuilder, NormalizeContext } from "./context";
 import { nodeLocation } from "./context";
-import {
-  BLOCK_CONTENT_TAGS,
-  INLINE_CONTENT_BLOCK_TAGS,
-  RAW_TEXT_BLOCK_TAGS,
-} from "../shared/html-tags";
+import { RAW_TEXT_BLOCK_TAGS } from "../shared/html-tags";
 import { classifyHtmlTag, htmlTagName, isClosingHtml, isSelfClosingHtml } from "./html";
 import { needsBlockNormalization } from "./block-policy";
 import {
@@ -133,8 +129,8 @@ export function normalizeHtmlBlock(
       disablePreformatted: true,
       blockGapParagraphs: true,
     });
-  } else if (INLINE_CONTENT_BLOCK_TAGS.has(tag) || BLOCK_CONTENT_TAGS.has(tag)) {
-    // 行内容器（p、li、td 等）不启用缩进预格式化；div/center 含预格式化行时才按块级归一化。
+  } else if (kind === "block") {
+    // div/center 即使只有行内内容，也需检测预格式化行；其余容器由块级结构触发块级归一化。
     // 容器与单元格一样不在块级结构两侧包段落：HTML 整理阶段只给 body/blockquote 补 `<p>`。
     const preformatted = allowsIndentPre(tag) && hasPreformattedLine(context, inner, contentLimit);
     children =

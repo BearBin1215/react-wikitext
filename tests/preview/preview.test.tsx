@@ -1,12 +1,16 @@
 import { StrictMode, createElement } from "react";
-import { render, waitFor } from "@testing-library/react";
+import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { WikitextRenderSnapshot } from "@/ast";
 import { hashText } from "@/ast";
 import { createTemplateTableProvider, createWikitextCompiler } from "@/expand";
 import { prepareWikitext } from "@/hast";
 import { createWikiparser } from "@/parse";
-import { useWikitextPreview, type WikitextPreviewExecutor } from "@/preview";
+import {
+  useWikitextPreview,
+  type WikitextPreviewExecutor,
+  type WikitextPreviewOptions,
+} from "@/preview";
 import { createWikitextWorkerHandler } from "@/worker";
 
 const parser = createWikiparser();
@@ -45,9 +49,9 @@ interface ProbeProps {
   readonly onResult: (result: ReturnType<typeof useWikitextPreview>) => void;
 }
 
-function Probe({ input, executor, debounceMs, initialSnapshot, onResult }: ProbeProps) {
+function Probe({ input: pageInput, executor, debounceMs, initialSnapshot, onResult }: ProbeProps) {
   const result = useWikitextPreview({
-    input,
+    input: pageInput,
     executor,
     ...(debounceMs === undefined ? {} : { debounceMs }),
     ...(initialSnapshot === undefined ? {} : { initialSnapshot }),
@@ -61,6 +65,43 @@ function input(revision: string, text = "{{Echo|x}}") {
 }
 
 describe("useWikitextPreview", () => {
+  it("only restarts when input or compile option fields change", async () => {
+    const snapshot = prepareWikitext(parser.parse("ok"));
+    const executor = vi.fn<WikitextPreviewExecutor>(async () => snapshot);
+    const options: WikitextPreviewOptions = {
+      input: input("1"),
+      executor,
+      debounceMs: 0,
+      compileOptions: { budget: { maxDepth: 3, maxTemplates: 2 } },
+    };
+    const { result, rerender } = renderHook(useWikitextPreview, { initialProps: options });
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    rerender({
+      ...options,
+      input: { ...options.input },
+      compileOptions: { budget: { maxTemplates: 2, maxDepth: 3 } },
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(executor).toHaveBeenCalledTimes(1);
+
+    rerender({
+      ...options,
+      compileOptions: { budget: { maxDepth: 4, maxTemplates: 2 } },
+    });
+    await waitFor(() => expect(executor).toHaveBeenCalledTimes(2));
+    expect(executor.mock.calls[1]?.[0].options?.budget?.maxDepth).toBe(4);
+
+    // 显式 false 覆盖执行端默认值，与未提供 retainSyntax 不同。
+    rerender({
+      ...options,
+      compileOptions: { budget: { maxDepth: 4, maxTemplates: 2 }, retainSyntax: false },
+    });
+    await waitFor(() => expect(executor).toHaveBeenCalledTimes(3));
+    expect(executor.mock.calls[2]?.[0].options?.retainSyntax).toBe(false);
+  });
+
   it("runs the first input immediately and exposes a ready snapshot", async () => {
     const executor = vi.fn(createExecutor());
     let latest: ReturnType<typeof useWikitextPreview> | undefined;

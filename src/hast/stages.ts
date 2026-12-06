@@ -119,12 +119,11 @@ export function convertWorkingAst(
   });
 }
 
-/** 最终整理阶段可以覆盖的设置；prepare 与 unified 的最终阶段会用到。 */
+/** prepare 与 unified 进入最终整理阶段时提供的转换结果与来源。 */
 interface FinishPreparedHastOptions {
-  /** 目录模式；默认没有显式 marker，也没有自动目录需求。 */
-  readonly toc?: WikitextTocMode;
+  readonly toc: WikitextTocMode;
   /** 原始快照；用于给补位格降级诊断补充来源与位置。 */
-  readonly document?: WikitextParsedSnapshot;
+  readonly document: WikitextParsedSnapshot;
 }
 
 /**
@@ -137,7 +136,7 @@ export function finishPreparedHast(
   settings: ResolvedPrepareSettings,
   authorizedImages: ReadonlySet<string>,
   diagnostics: WikitextDiagnostic[],
-  options: FinishPreparedHastOptions = {},
+  options: FinishPreparedHastOptions,
 ): FinalizeResult {
   const sanitized = sanitizeHast(hast, settings.policy, diagnostics);
   const finalized = finalizeHast(sanitized, {
@@ -146,7 +145,7 @@ export function finishPreparedHast(
     headingIdStrategy: settings.headingIdStrategy,
     authorizedImages,
     diagnostics,
-    toc: options.toc ?? "none",
+    toc: options.toc,
     tocMinHeadings: settings.toc.minHeadings,
     tocColumns: settings.toc.columns,
   });

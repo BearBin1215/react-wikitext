@@ -6,21 +6,22 @@ import type {
   WikitextTemplateSource,
 } from "./provider";
 
-/** 单标题获取结果。 */
-interface TemplateFetchResult {
+interface TemplateFetchMeta {
   readonly title: string;
-  readonly ok: boolean;
-  /** 命中的模板；缺失与失败时省略。 */
-  readonly source?: WikitextTemplateSource;
-  /** 缺失（provider 明确返回 null）。 */
-  readonly missing?: boolean;
-  /** 失败原因码。 */
-  readonly code?: "TEMPLATE_RESOLVE_FAILED" | "TEMPLATE_NOT_FOUND";
-  readonly message?: string;
-  readonly cause?: unknown;
   /** 是否由 fetch 缓存命中。 */
   readonly cached: boolean;
 }
+
+/** 获取成功时已校验源码；失败时提供明确的原因码。 */
+type TemplateFetchResult = TemplateFetchMeta &
+  (
+    | { readonly ok: true; readonly source: WikitextTemplateSource }
+    | {
+        readonly ok: false;
+        readonly code: "TEMPLATE_RESOLVE_FAILED" | "TEMPLATE_NOT_FOUND";
+        readonly cause?: unknown;
+      }
+  );
 
 /** 共享的未完成获取任务；键包含 provider 来源与版本。 */
 interface BatchTask {
@@ -74,7 +75,7 @@ function raceAbort<T>(promise: Promise<T>, signal: AbortSignal | undefined): Pro
 async function mapPool<T, R>(
   items: readonly T[],
   concurrency: number,
-  run: (item: T, index: number) => Promise<R>,
+  run: (item: T) => Promise<R>,
 ): Promise<R[]> {
   const results: R[] = [];
   let cursor = 0;
@@ -84,7 +85,9 @@ async function mapPool<T, R>(
       if (index >= items.length) {
         return;
       }
-      results[index] = await run(items[index]!, index);
+      // 每个 worker 必须等待当前任务结束，才能领取下一个任务并保持并发上限。
+      // oxlint-disable-next-line eslint/no-await-in-loop
+      results[index] = await run(items[index]!);
     }
   });
   await Promise.all(workers);
@@ -100,7 +103,7 @@ interface TemplateFetcherOptions {
   readonly concurrency: number;
   readonly batchSize: number;
   /** 编译器持有的共享任务表；并发编译可以订阅同一个未完成请求。 */
-  readonly shared?: SharedFetchTasks;
+  readonly shared: SharedFetchTasks;
   /** 编译级统计；只记录实际发出的请求。 */
   readonly onRequest: (count: number) => void;
 }
@@ -116,7 +119,7 @@ export class TemplateFetcher {
   private disposed = false;
 
   constructor(private readonly options: TemplateFetcherOptions) {
-    this.pending = options.shared ?? new Map();
+    this.pending = options.shared;
   }
 
   /** 读取已缓存结果；`undefined` 表示需要获取。 */
@@ -126,7 +129,7 @@ export class TemplateFetcher {
       return undefined;
     }
     return cached === null
-      ? { title, ok: false, missing: true, code: "TEMPLATE_NOT_FOUND", cached: true }
+      ? { title, ok: false, code: "TEMPLATE_NOT_FOUND", cached: true }
       : { title, ok: true, source: cached, cached: true };
   }
 
@@ -176,7 +179,7 @@ export class TemplateFetcher {
     if (this.options.snapshot.getMany === undefined) {
       return titles.map((title) => [title]);
     }
-    const size = Math.max(1, this.options.batchSize);
+    const size = this.options.batchSize;
     const batches: string[][] = [];
     for (let index = 0; index < titles.length; index += size) {
       batches.push(titles.slice(index, index + size));
@@ -244,12 +247,10 @@ export class TemplateFetcher {
         const response = await this.options.snapshot.getMany(batch, requests);
         return this.fromBatch(batch, response);
       }
-      const results: TemplateFetchResult[] = [];
-      for (const [index, title] of batch.entries()) {
-        const response = await this.options.snapshot.get(title, requests[index]!);
-        results.push(this.fromSingle(title, response));
-      }
-      return results;
+      // batchesFor 在没有 getMany 时为每个标题单独创建批次。
+      const title = batch[0]!;
+      const response = await this.options.snapshot.get(title, requests[0]!);
+      return [this.fromSingle(title, response)];
     } catch (error) {
       if (signal.aborted) {
         throw abortError(signal);
@@ -258,7 +259,6 @@ export class TemplateFetcher {
         title,
         ok: false,
         code: "TEMPLATE_RESOLVE_FAILED",
-        message: `Template provider failed for "${title}".`,
         cause: error,
         cached: false,
       }));
@@ -278,19 +278,7 @@ export class TemplateFetcher {
       const record = response as Readonly<Record<string, WikitextTemplateSource | null>>;
       return Object.prototype.hasOwnProperty.call(record, title) ? record[title] : undefined;
     };
-    return batch.map((title) => {
-      const value = lookup(title);
-      if (value === undefined) {
-        return {
-          title,
-          ok: false,
-          code: "TEMPLATE_RESOLVE_FAILED",
-          message: `The template provider did not return a result for "${title}".`,
-          cached: false,
-        };
-      }
-      return this.fromSingle(title, value);
-    });
+    return batch.map((title) => this.fromSingle(title, lookup(title)));
   }
 
   private fromSingle(
@@ -299,23 +287,13 @@ export class TemplateFetcher {
   ): TemplateFetchResult {
     if (response === null) {
       this.options.cache.set(this.cacheKey(title), null);
-      return { title, ok: false, missing: true, code: "TEMPLATE_NOT_FOUND", cached: false };
-    }
-    if (response === undefined) {
-      return {
-        title,
-        ok: false,
-        code: "TEMPLATE_RESOLVE_FAILED",
-        message: `The template provider returned an invalid result for "${title}".`,
-        cached: false,
-      };
+      return { title, ok: false, code: "TEMPLATE_NOT_FOUND", cached: false };
     }
     if (typeof response !== "object" || typeof response.source !== "string") {
       return {
         title,
         ok: false,
         code: "TEMPLATE_RESOLVE_FAILED",
-        message: `The template provider returned a non-string source for "${title}".`,
         cached: false,
       };
     }

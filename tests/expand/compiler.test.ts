@@ -95,6 +95,33 @@ describe("compiler caching", () => {
 });
 
 describe("compiler scheduling", () => {
+  it("retries a missing batch result instead of caching it as a missing template", async () => {
+    const get = vi.fn(() => null);
+    const getMany = vi
+      .fn()
+      .mockResolvedValueOnce(new Map())
+      .mockResolvedValueOnce(new Map([["Template:T", { source: "ok" }]]));
+    const compiler = createWikitextCompiler({
+      parser,
+      provider: {
+        key: "test",
+        open: () => ({ key: "test", revision: "v1", get, getMany }),
+      },
+    });
+    const input = compileInput("{{T}}");
+    const first = await compiler.compile(input);
+    expect(first.snapshot.source).toBe("{{T}}");
+    expect(first.snapshot.diagnostics).toContainEqual(
+      expect.objectContaining({ code: "TEMPLATE_RESOLVE_FAILED" }),
+    );
+    const second = await compiler.compile(input);
+    expect(second.snapshot.source).toBe("ok");
+    expect(second.status).toBe("complete");
+    expect(getMany).toHaveBeenCalledTimes(2);
+    expect(get).not.toHaveBeenCalled();
+    await compiler.dispose();
+  });
+
   it("batches statically known independent titles", async () => {
     const provider = countingProvider({ "Template:A": "a", "Template:B": "b" }, { many: true });
     const compiler = createWikitextCompiler({ parser, provider, fetch: { batchSize: 10 } });
@@ -143,30 +170,31 @@ describe("compiler scheduling", () => {
     await compiler.dispose();
   });
 
-  it("produces the same output for getMany and get at any concurrency", async () => {
-    const templates = { "Template:A": "[{{B}}]", "Template:B": "b", "Template:C": "c" };
-    const sources = ["{{A}}{{C}}", "{{C}}{{A}}"];
-    const outputs: string[][] = [];
-    for (const many of [false, true]) {
-      for (const concurrency of [1, 4]) {
-        const compiler = createWikitextCompiler({
-          parser,
-          provider: countingProvider(templates, { many }),
-          fetch: { concurrency, batchSize: 1 },
-        });
-        const results: string[] = [];
-        for (const source of sources) {
-          results.push((await compiler.compile(compileInput(source))).snapshot.source);
-        }
-        outputs.push(results);
-        await compiler.dispose();
+  it.each([
+    { many: false, concurrency: 1 },
+    { many: false, concurrency: 4 },
+    { many: true, concurrency: 1 },
+    { many: true, concurrency: 4 },
+  ])(
+    "produces stable output with getMany=$many and concurrency=$concurrency",
+    async ({ many, concurrency }) => {
+      const templates = { "Template:A": "[{{B}}]", "Template:B": "b", "Template:C": "c" };
+      const sources = ["{{A}}{{C}}", "{{C}}{{A}}"];
+      const compiler = createWikitextCompiler({
+        parser,
+        provider: countingProvider(templates, { many }),
+        fetch: { concurrency, batchSize: 1 },
+      });
+      const results: string[] = [];
+      for (const source of sources) {
+        // 后一次编译需要复用前一次写入的缓存。
+        // oxlint-disable-next-line eslint/no-await-in-loop
+        results.push((await compiler.compile(compileInput(source))).snapshot.source);
       }
-    }
-    expect(outputs[0]).toEqual(["[b]c", "c[b]"]);
-    for (const output of outputs) {
-      expect(output).toEqual(outputs[0]);
-    }
-  });
+      expect(results).toEqual(["[b]c", "c[b]"]);
+      await compiler.dispose();
+    },
+  );
 
   it("keeps working when cache entries are evicted immediately", async () => {
     const compiler = createWikitextCompiler({
@@ -179,6 +207,8 @@ describe("compiler scheduling", () => {
       cache: { maxEntries: 1, maxBytes: 64 },
     });
     for (const value of ["a", "b", "c"]) {
+      // 逐次编译触发同一缓存的淘汰，不能并行执行。
+      // oxlint-disable-next-line eslint/no-await-in-loop
       const result = await compiler.compile(compileInput(`{{T|${value}}}`));
       expect(result.snapshot.source).toBe(value);
     }

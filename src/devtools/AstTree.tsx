@@ -59,10 +59,6 @@ interface InternalSelection {
   readonly snapshot: SelectionSnapshot | undefined;
 }
 
-function fallbackNodeLabel(_node: AstTreeNode, fallback: string): string {
-  return fallback;
-}
-
 function focusRow(event: ReactKeyboardEvent<HTMLElement>, element: HTMLElement | undefined): void {
   // 目标不存在时也要阻止默认行为，否则边界方向键会滚动页面。
   event.preventDefault();
@@ -151,7 +147,7 @@ export function AstTree({
   defaultExpandedDepth = 2,
   expandedIds,
   onExpandedChange,
-  getNodeLabel = fallbackNodeLabel,
+  getNodeLabel,
   labels,
   className,
   style,
@@ -193,7 +189,10 @@ export function AstTree({
   const root = treeRoot(document, kind);
   const index = useMemo(() => buildTreeIndex(root), [root]);
   const labelOf = useMemo(
-    () => (node: AstTreeNode) => getNodeLabel(node, defaultNodeLabel(node)),
+    () => (node: AstTreeNode) => {
+      const fallback = defaultNodeLabel(node);
+      return getNodeLabel ? getNodeLabel(node, fallback) : fallback;
+    },
     [getNodeLabel],
   );
   const { results, truncated } = useAstTreeSearch(document, kind, search, labelOf);
@@ -421,8 +420,7 @@ export function AstTree({
     const hasChildren = children.length > 0;
     const isExpanded = expanded.has(node.id);
     const isSelected = node.id === currentSelectedId;
-    const fallback = defaultNodeLabel(node);
-    const extra = getNodeLabel(node, fallback);
+    const extra = labelOf(node);
     const range = nodeRange(node);
     const preview = range
       ? document.source.slice(range[0], Math.min(range[1], range[0] + 200))

@@ -1,4 +1,3 @@
-import { decodeHTML } from "entities";
 import { WikitextParseError } from "../ast/errors";
 import { DEFAULT_MAX_DEPTH, DEFAULT_MAX_SYNTAX_NODES } from "../ast/limits";
 import {
@@ -125,7 +124,7 @@ export function buildSyntaxTree(
       cursor = resolved.nextCursor;
     }
 
-    const rawAttributes = extractAttributes(token, decodeHTML);
+    const rawAttributes = extractAttributes(token);
     const node: WikitextSyntaxNode = {
       id: path,
       type: token.type ?? "text",

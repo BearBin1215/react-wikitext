@@ -99,7 +99,7 @@ const TOC_TOGGLE_ID = "toctogglecheckbox";
 export function buildToc(
   headings: readonly WikitextHeadingInfo[],
   labels: WikitextLabels,
-  columns: 1 | 2 | 3 = 1,
+  columns: 1 | 2 | 3,
 ): Element | undefined {
   if (headings.length === 0) {
     return undefined;

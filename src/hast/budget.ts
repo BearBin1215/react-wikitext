@@ -15,7 +15,7 @@ export const RENDER_HAST_BUDGET: HastBudget = Object.freeze({
  * 统计 HAST 节点数，达到 `stopAt` 后提前返回，用于判断是否触发降级。
  * 根节点按 1 个节点计。
  */
-export function hastNodeCount(root: unknown, stopAt = Number.POSITIVE_INFINITY): number {
+export function hastNodeCount(root: unknown, stopAt: number): number {
   let count = 0;
   const visit = (node: unknown): void => {
     if (count >= stopAt) {
@@ -40,10 +40,7 @@ export function hastNodeCount(root: unknown, stopAt = Number.POSITIVE_INFINITY):
  * 检查 HAST 是否超出预算。
  * @returns 违规说明；在预算内时返回 undefined。
  */
-export function hastBudgetViolation(
-  root: unknown,
-  budget: HastBudget = RENDER_HAST_BUDGET,
-): string | undefined {
+export function hastBudgetViolation(root: unknown): string | undefined {
   let count = 0;
   let violation: string | undefined;
   const visit = (node: unknown, depth: number): void => {
@@ -51,12 +48,12 @@ export function hastBudgetViolation(
       return;
     }
     count++;
-    if (count > budget.maxNodes) {
-      violation = `Render HAST node count exceeds the limit of ${budget.maxNodes}.`;
+    if (count > RENDER_HAST_BUDGET.maxNodes) {
+      violation = `Render HAST node count exceeds the limit of ${RENDER_HAST_BUDGET.maxNodes}.`;
       return;
     }
-    if (depth > budget.maxDepth) {
-      violation = `Render HAST depth exceeds the limit of ${budget.maxDepth}.`;
+    if (depth > RENDER_HAST_BUDGET.maxDepth) {
+      violation = `Render HAST depth exceeds the limit of ${RENDER_HAST_BUDGET.maxDepth}.`;
       return;
     }
     const children = (node as { children?: unknown } | null)?.children;

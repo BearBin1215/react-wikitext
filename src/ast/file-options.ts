@@ -92,15 +92,7 @@ const BLOCK_LAYOUT_FORMATS: ReadonlySet<string> = new Set([
  * 缩略图、framed 与任何显式水平对齐都是块级；frameless 只有带对齐时才是。
  */
 export function fileLayoutIsBlock(parameters: readonly { readonly name: string }[]): boolean {
-  let blockFormat = false;
-  let alignment = false;
-  for (let index = parameters.length - 1; index >= 0; index--) {
-    const name = parameters[index]!.name;
-    blockFormat ||= BLOCK_LAYOUT_FORMATS.has(name);
-    alignment ||= FILE_ALIGNMENT_NAMES.has(name);
-    if (blockFormat && alignment) {
-      break;
-    }
-  }
-  return blockFormat || alignment;
+  return parameters.some(
+    ({ name }) => BLOCK_LAYOUT_FORMATS.has(name) || FILE_ALIGNMENT_NAMES.has(name),
+  );
 }

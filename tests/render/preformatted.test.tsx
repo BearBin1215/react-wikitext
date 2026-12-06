@@ -79,6 +79,10 @@ describe("indent preformatted text", () => {
     expect(renderView("<ul>\n foo\n</ul>")).not.toContain("<pre");
   });
 
+  it("allows pre after a nested div changes an HTML list's block state", () => {
+    expect(renderView("<ul>\n<div>x</div>\n foo\n</ul>")).toContain('<pre class="wikitext-pre"');
+  });
+
   it("treats unparsed inline tags like aside as pre content", () => {
     const html = renderView(" <aside>x</aside>");
     expect(html).toContain("<pre");

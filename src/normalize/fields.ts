@@ -81,6 +81,8 @@ interface ParsedFileData {
   readonly captionPrefixLength: number;
 }
 
+const fileDataCache = new WeakMap<NormalizeContext, WeakMap<WikitextSyntaxNode, ParsedFileData>>();
+
 function parseFileParameter(
   context: NormalizeContext,
   parameter: WikitextSyntaxNode,
@@ -139,6 +141,21 @@ function readFileParameter(
 }
 
 export function parseFileData(context: NormalizeContext, file: WikitextSyntaxNode): ParsedFileData {
+  let cache = fileDataCache.get(context);
+  if (!cache) {
+    cache = new WeakMap();
+    fileDataCache.set(context, cache);
+  }
+  const cached = cache.get(file);
+  if (cached) {
+    return cached;
+  }
+  const data = readFileData(context, file);
+  cache.set(file, data);
+  return data;
+}
+
+function readFileData(context: NormalizeContext, file: WikitextSyntaxNode): ParsedFileData {
   const parsed: ParsedFileParameter[] = [];
   for (const child of file.children) {
     if (child.type === "image-parameter") {
@@ -158,7 +175,7 @@ export function parseFileData(context: NormalizeContext, file: WikitextSyntaxNod
       name: parameter.name,
       value: parameter.value,
       explicit: parameter.explicit,
-      ...(parameter.syntax ? nodeLocation(context, { syntax: parameter.syntax }) : {}),
+      ...nodeLocation(context, { syntax: parameter.syntax }),
     }));
 
   const name = (typeof file.props.name === "string" ? file.props.name : "").replace(

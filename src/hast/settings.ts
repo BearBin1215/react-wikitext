@@ -139,7 +139,6 @@ function validateSettings(options: PrepareSettingsInput): void {
   validatePolicy(options.policy);
   validateLabels(options.labels);
   validateHandlers(options.handlers);
-  resolveTocSettings(options.toc);
   const strategy = options.headingIdStrategy;
   if (strategy !== undefined && !HEADING_ID_STRATEGIES.has(strategy)) {
     invalidOption('"headingIdStrategy" must be "instance", "mediawiki" or "none".');
@@ -157,9 +156,7 @@ function validateSettings(options: PrepareSettingsInput): void {
  * 非法字段在这里统一失败，避免在清洗或转换深处抛出原生错误。
  * @param options 准备设置。
  */
-export function resolvePrepareSettings(
-  options: PrepareSettingsInput = {},
-): ResolvedPrepareSettings {
+export function resolvePrepareSettings(options: PrepareSettingsInput): ResolvedPrepareSettings {
   if (options === null || typeof options !== "object") {
     invalidOption("settings must be a plain object.");
   }

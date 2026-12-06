@@ -5,33 +5,25 @@ import { trimInlinePieces, piecesFromNodes, normalizeInlinePieces } from "./inli
 import { childOfType, syntaxAttributes } from "./fields";
 
 function cellContent(
-  context: NormalizeContext,
   cell: WikitextSyntaxNode,
-  buildBlocks: NormalizeBlockBuilder | undefined,
+  buildBlocks: NormalizeBlockBuilder,
   depth: number,
 ): WikitextNode[] {
   const inner = childOfType(cell, "td-inner");
   if (!inner) {
     return [];
   }
-  if (buildBlocks) {
-    // 单元格总是按块级归一化：首行不包 `<p>`，续行按普通行规则分段（对齐 MediaWiki BlockLevelPass）。
-    // HTML 整理阶段不会为单元格内的裸文本补 `<p>`，块级结构两侧的散落文字同样直接输出。
-    return buildBlocks(inner.children, inner.range[1], depth + 1, {
-      cellFirstLine: true,
-      blockGapParagraphs: false,
-    });
-  }
-  return normalizeInlinePieces(
-    context,
-    trimInlinePieces(piecesFromNodes(inner.children, { textForTextNodes: true })),
-  );
+  // 单元格首行与块级结构两侧的文字直接输出，续行按普通行规则分段。
+  return buildBlocks(inner.children, inner.range[1], depth + 1, {
+    cellFirstLine: true,
+    blockGapParagraphs: false,
+  });
 }
 
 function buildCell(
   context: NormalizeContext,
   cell: WikitextSyntaxNode,
-  buildBlocks: NormalizeBlockBuilder | undefined,
+  buildBlocks: NormalizeBlockBuilder,
   depth: number,
 ): WikitextNode {
   const subtype = typeof cell.props.subtype === "string" ? cell.props.subtype : "td";
@@ -40,17 +32,21 @@ function buildCell(
     id: "",
     kind: subtype === "th" ? "th" : "td",
     attributes: syntaxAttributes(cell),
-    children: cellContent(context, cell, buildBlocks, depth),
+    children: cellContent(cell, buildBlocks, depth),
     ...nodeLocation(context, { syntax: cell }),
   };
 }
 
 function buildCaption(context: NormalizeContext, cell: WikitextSyntaxNode): WikitextNode {
+  const inner = childOfType(cell, "td-inner");
   return {
     type: "tableCaption",
     id: "",
     attributes: syntaxAttributes(cell),
-    children: cellContent(context, cell, undefined, 0),
+    children: normalizeInlinePieces(
+      context,
+      trimInlinePieces(piecesFromNodes(inner?.children ?? [], { textForTextNodes: true })),
+    ),
     ...nodeLocation(context, { syntax: cell }),
   };
 }
@@ -59,7 +55,7 @@ function buildRow(
   context: NormalizeContext,
   row: WikitextSyntaxNode | undefined,
   cells: readonly WikitextSyntaxNode[],
-  buildBlocks: NormalizeBlockBuilder | undefined,
+  buildBlocks: NormalizeBlockBuilder,
   depth: number,
 ): WikitextNode {
   const range: readonly [number, number] =
@@ -71,7 +67,7 @@ function buildRow(
     children: cells.map((cell) => buildCell(context, cell, buildBlocks, depth)),
     ...(row
       ? nodeLocation(context, { syntax: row })
-      : nodeLocation(context, { range, origin: { range } })),
+      : nodeLocation(context, { origin: { range } })),
   };
 }
 
@@ -114,8 +110,8 @@ function countTableMarkers(context: NormalizeContext, node: WikitextSyntaxNode):
 export function normalizeTable(
   context: NormalizeContext,
   node: WikitextSyntaxNode,
-  buildBlocks?: NormalizeBlockBuilder,
-  depth = 0,
+  buildBlocks: NormalizeBlockBuilder,
+  depth: number,
 ): WikitextNode {
   if (countTableMarkers(context, node) > 0) {
     const location = nodeLocation(context, { syntax: node });

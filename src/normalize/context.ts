@@ -5,7 +5,6 @@ import type {
   WikitextRange,
   WikitextSyntaxNode,
 } from "../ast/model";
-import { DEFAULT_MAX_DEPTH } from "../ast/limits";
 import { createPositionIndex, type PositionIndex } from "../ast/position";
 import type { WikitextSourceId } from "../ast/sourceGraph/types";
 
@@ -53,46 +52,36 @@ export interface NormalizeContext {
 
 /** 创建归一化上下文的选项。 */
 interface CreateNormalizeContextOptions {
-  /** 块级嵌套深度预算，默认 {@link DEFAULT_MAX_DEPTH}。 */
-  readonly maxDepth?: number;
+  /** 已由解析器补齐的块级嵌套深度预算。 */
+  readonly maxDepth: number;
   /** 归一化阶段收集诊断的可写数组。 */
-  readonly diagnostics?: WikitextDiagnostic[];
-  /** 块级回落回调；缺省时 inline 容器遇到块级内容会继续降级为源码卡片。 */
-  readonly buildBlocks?: NormalizeBlockBuilder;
+  readonly diagnostics: WikitextDiagnostic[];
+  readonly buildBlocks: NormalizeBlockBuilder;
   /** 语义 origin 引用的文本源。 */
-  readonly sourceId?: WikitextSourceId;
-}
-
-function unavailableBlockBuilder(
-  nodes: readonly WikitextSyntaxNode[],
-  _limit: number,
-  _depth: number,
-): WikitextNode[] {
-  void nodes;
-  return [];
+  readonly sourceId: WikitextSourceId;
 }
 
 export function createNormalizeContext(
   source: string,
-  options: CreateNormalizeContextOptions = {},
+  options: CreateNormalizeContextOptions,
 ): NormalizeContext {
   return {
     source,
-    sourceId: options.sourceId ?? "normalized:anonymous@local",
+    sourceId: options.sourceId,
     positions: createPositionIndex(source),
-    maxDepth: options.maxDepth ?? DEFAULT_MAX_DEPTH,
-    diagnostics: options.diagnostics ?? [],
-    buildBlocks: options.buildBlocks ?? unavailableBlockBuilder,
+    maxDepth: options.maxDepth,
+    diagnostics: options.diagnostics,
+    buildBlocks: options.buildBlocks,
   };
 }
 
-interface NodeLocation {
-  /** parser 内部的偏移区间；会转换成带来源身份的范围。 */
-  readonly range?: WikitextRange;
-  readonly syntax?: WikitextSyntaxNode;
-  /** 显式来源：可以使用带身份的 span，也可以只给区间（已经由调用方确定文本源）。 */
-  readonly origin?: WikitextOrigin | { readonly syntaxId?: string; readonly range: WikitextRange };
-}
+type NodeLocation =
+  | { readonly syntax: WikitextSyntaxNode }
+  | {
+      readonly origin:
+        | WikitextOrigin
+        | { readonly syntaxId?: string; readonly range: WikitextRange };
+    };
 
 function offsetOrigin(
   context: NormalizeContext,
@@ -107,25 +96,19 @@ function offsetOrigin(
   };
 }
 
-/** 按语法节点、显式 origin 或区间生成来源；三者都没有时返回空对象。 */
+/** 按语法节点或显式区间生成带文本源身份的来源。 */
 export function nodeLocation(
   context: NormalizeContext,
   loc: NodeLocation,
-): Pick<WikitextNode, "origin"> {
-  const explicit = loc.origin;
-  if (explicit) {
-    return {
-      origin:
-        "start" in explicit
-          ? { ...explicit }
-          : offsetOrigin(context, explicit.range, explicit.syntaxId),
-    };
-  }
-  if (loc.syntax) {
+): { readonly origin: WikitextOrigin } {
+  if ("syntax" in loc) {
     return { origin: offsetOrigin(context, loc.syntax.range, loc.syntax.id) };
   }
-  if (loc.range) {
-    return { origin: offsetOrigin(context, loc.range) };
-  }
-  return {};
+  const explicit = loc.origin;
+  return {
+    origin:
+      "start" in explicit
+        ? { ...explicit }
+        : offsetOrigin(context, explicit.range, explicit.syntaxId),
+  };
 }

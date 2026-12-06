@@ -11,16 +11,17 @@ export const MOCK_TEMPLATES: Readonly<Record<string, string>> = {
 
 const FALLBACK_MARKER = "前缀BROKEN后缀";
 
+function guard(source: string): void {
+  if (source.includes(FALLBACK_MARKER)) {
+    throw new WikitextParseError(
+      "PARSE_FAILED",
+      "模拟最终解析失败：展开结果触发了验收台注入的 parser 错误。",
+    );
+  }
+}
+
 /** 包装基础 parser，最终源码命中标记时抛错，用于模拟回退。 */
 export function createFallbackParser(base: WikitextParser): WikitextParser {
-  const guard = (source: string): void => {
-    if (source.includes(FALLBACK_MARKER)) {
-      throw new WikitextParseError(
-        "PARSE_FAILED",
-        "模拟最终解析失败：展开结果触发了验收台注入的 parser 错误。",
-      );
-    }
-  };
   return {
     name: base.name,
     version: base.version,

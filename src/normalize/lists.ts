@@ -307,12 +307,12 @@ function buildBlock(
       type,
       id: "",
       children: itemContent(context, item, nodes, syntax, depth, buildBlocks),
-      ...nodeLocation(context, { range, origin: { range } }),
+      ...nodeLocation(context, { origin: { range } }),
     };
   });
 
   const range = blockRange(block);
-  const location = nodeLocation(context, { range, origin: { range } });
+  const location = nodeLocation(context, { origin: { range } });
   if (block.tag === "dl") {
     return {
       type: "definitionList",

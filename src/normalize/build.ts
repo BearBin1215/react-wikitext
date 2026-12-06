@@ -4,24 +4,22 @@ import { normalizeBlocks } from "./blocks";
 
 interface BuildSemanticOptions {
   /** 块级嵌套深度预算；由解析器工厂根据有效 `maxDepth` 传入。 */
-  readonly maxDepth?: number;
+  readonly maxDepth: number;
   /** 归一化阶段收集诊断的可写数组。 */
-  readonly diagnostics?: WikitextDiagnostic[];
+  readonly diagnostics: WikitextDiagnostic[];
   /** 语义 origin 引用的文本源。 */
-  readonly sourceId?: string;
+  readonly sourceId: string;
 }
 
 /** 将普通源码语法树归一化为强类型 wiki 语义 AST。 */
 export function buildSemanticTree(
   syntax: WikitextSyntaxRoot,
   source: string,
-  options: BuildSemanticOptions = {},
+  options: BuildSemanticOptions,
 ): WikitextRoot {
   let context!: ReturnType<typeof createNormalizeContext>;
   context = createNormalizeContext(source, {
-    ...(options.maxDepth === undefined ? {} : { maxDepth: options.maxDepth }),
-    ...(options.diagnostics === undefined ? {} : { diagnostics: options.diagnostics }),
-    ...(options.sourceId === undefined ? {} : { sourceId: options.sourceId }),
+    ...options,
     buildBlocks: (nodes, limit, depth, blockOptions) =>
       normalizeBlocks(context, nodes, limit, depth, blockOptions),
   });

@@ -5,11 +5,6 @@ import { flattenNodes } from "../ast/query";
 const FILLER_CLASS = "wikitext-table__cell--filler";
 const CELL_CLASS = "wikitext-table__cell";
 
-interface FillerOmissionResult {
-  readonly omitted: number;
-  readonly tables: number;
-}
-
 interface TableMetaCarrier {
   readonly data?: {
     wikitext?: {
@@ -76,14 +71,10 @@ function tableRows(table: Element): Element[] {
  */
 export function omitEmptyTableFillers(
   root: Root,
-  document: WikitextParsedSnapshot | undefined,
+  document: WikitextParsedSnapshot,
   diagnostics: WikitextDiagnostic[],
-): FillerOmissionResult {
-  const semanticById = document
-    ? new Map(flattenNodes(document.ast).map((node) => [node.id, node]))
-    : undefined;
-  let omitted = 0;
-  let tables = 0;
+): void {
+  const semanticById = new Map(flattenNodes(document.ast).map((node) => [node.id, node]));
 
   const visit = (element: Element): void => {
     if (isSemanticTable(element)) {
@@ -100,10 +91,8 @@ export function omitEmptyTableFillers(
         tableOmitted += row.children.splice(index + 1).length;
       }
       if (tableOmitted > 0) {
-        omitted += tableOmitted;
-        tables++;
         const meta = (element as TableMetaCarrier).data?.wikitext;
-        const semantic = meta?.id ? semanticById?.get(meta.id) : undefined;
+        const semantic = meta?.id ? semanticById.get(meta.id) : undefined;
         const location: WikitextOrigin | undefined = semantic?.origin ?? meta?.origin;
         diagnostics.push({
           code: "TABLE_FILLER_BUDGET_EXCEEDED",
@@ -126,5 +115,4 @@ export function omitEmptyTableFillers(
       visit(child);
     }
   }
-  return { omitted, tables };
 }

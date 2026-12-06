@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { WikitextRenderSnapshot } from "../ast/model";
-import type { WikitextPreviewOptions, WikitextPreviewResult, WikitextPreviewStatus } from "./types";
+import type {
+  WikitextPreviewCompileOptions,
+  WikitextPreviewOptions,
+  WikitextPreviewResult,
+  WikitextPreviewStatus,
+} from "./types";
 
 interface PreviewState {
   readonly snapshot?: WikitextRenderSnapshot;
@@ -41,17 +46,41 @@ export function useWikitextPreview(options: WikitextPreviewOptions): WikitextPre
   const keyRef = useRef<string | undefined>(undefined);
   const mountedRef = useRef(true);
 
-  // 有效选项按内容序列化；宿主每次渲染新建对象时不会重复触发请求。
-  const optionsKey = useMemo(
+  const { key, revision, text } = input;
+  const requestInput = useMemo(() => ({ key, revision, text }), [key, revision, text]);
+  const hasOptions = compileOptions !== undefined;
+  const { pageName, retainSyntax, budget } = compileOptions ?? {};
+  const hasBudget = budget !== undefined;
+  const { maxDepth, maxInvocations, maxExpandedLength, maxTemplates } = budget ?? {};
+  // 依赖有效字段，避免宿主重建对象或调整预算字段顺序时重复请求。
+  const requestOptions = useMemo<WikitextPreviewCompileOptions | undefined>(
     () =>
-      compileOptions === undefined
-        ? ""
-        : JSON.stringify({
-            pageName: compileOptions.pageName ?? null,
-            retainSyntax: compileOptions.retainSyntax ?? false,
-            budget: compileOptions.budget ?? null,
-          }),
-    [compileOptions],
+      hasOptions
+        ? {
+            ...(pageName === undefined ? {} : { pageName }),
+            ...(retainSyntax === undefined ? {} : { retainSyntax }),
+            ...(hasBudget
+              ? {
+                  budget: {
+                    ...(maxDepth === undefined ? {} : { maxDepth }),
+                    ...(maxInvocations === undefined ? {} : { maxInvocations }),
+                    ...(maxExpandedLength === undefined ? {} : { maxExpandedLength }),
+                    ...(maxTemplates === undefined ? {} : { maxTemplates }),
+                  },
+                }
+              : {}),
+          }
+        : undefined,
+    [
+      hasOptions,
+      pageName,
+      retainSyntax,
+      hasBudget,
+      maxDepth,
+      maxInvocations,
+      maxExpandedLength,
+      maxTemplates,
+    ],
   );
 
   // Strict Mode 会重放 effect：挂载标记必须在 effect 体内重置，不能在 cleanup 里写死。
@@ -63,12 +92,14 @@ export function useWikitextPreview(options: WikitextPreviewOptions): WikitextPre
   }, []);
 
   useEffect(() => {
-    const keyChanged = keyRef.current !== input.key;
-    keyRef.current = input.key;
+    const keyChanged = keyRef.current !== requestInput.key;
+    keyRef.current = requestInput.key;
     const id = ++requestIdRef.current;
     controllerRef.current?.abort();
     const controller = new AbortController();
     controllerRef.current = controller;
+    // effect 创建了可取消的定时任务，此处同步反映任务已排队的状态。
+    // oxlint-disable-next-line react/set-state-in-effect
     setStatus("scheduled");
 
     // 首次输入与页面切换立即执行；同一输入键的后续编辑才防抖。
@@ -80,15 +111,15 @@ export function useWikitextPreview(options: WikitextPreviewOptions): WikitextPre
       setStatus("running");
       void executor({
         requestId: String(id),
-        input,
-        ...(compileOptions === undefined ? {} : { options: compileOptions }),
+        input: requestInput,
+        ...(requestOptions === undefined ? {} : { options: requestOptions }),
         signal: controller.signal,
       }).then(
         (snapshot) => {
           if (!mountedRef.current || requestIdRef.current !== id) {
             return;
           }
-          setState({ snapshot, displayedRevision: input.revision });
+          setState({ snapshot, displayedRevision: requestInput.revision });
           setStatus("ready");
           return undefined;
         },
@@ -107,9 +138,7 @@ export function useWikitextPreview(options: WikitextPreviewOptions): WikitextPre
       clearTimeout(timer);
       controller.abort();
     };
-    // input 以字段为准：调用方通常每次渲染都会新建 input 对象。
-    // compileOptions 只在内容变化时重跑；对象身份变化由 optionsKey 归一化。
-  }, [input.key, input.revision, input.text, executor, debounceMs, optionsKey, nonce]);
+  }, [requestInput, requestOptions, executor, debounceMs, nonce]);
 
   const run = useCallback(() => {
     setNonce((value) => value + 1);

@@ -50,7 +50,7 @@ export interface WikitextPreviewOptions {
   readonly debounceMs?: number;
   /** 初始快照；SSR 由宿主提前编译并与客户端一致。 */
   readonly initialSnapshot?: WikitextRenderSnapshot;
-  /** 有效编译选项；对象身份变化会触发新请求。 */
+  /** 有效编译选项；字段值变化会触发新请求。 */
   readonly compileOptions?: WikitextPreviewCompileOptions;
 }
 

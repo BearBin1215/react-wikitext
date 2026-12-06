@@ -42,8 +42,8 @@ export function titleParts(input: string, count: number, first: number): string 
  */
 export function codePointLength(input: string): number {
   let length = 0;
-  for (const _character of input) {
-    void _character;
+  for (let offset = 0; offset < input.length;) {
+    offset += input.codePointAt(offset)! > 0xffff ? 2 : 1;
     length++;
   }
   return length;
@@ -110,7 +110,7 @@ export function replaceText(
   input: string,
   search: string,
   replacement: string,
-  limit = -1,
+  limit: number,
 ): string {
   const needle = search === "" ? " " : search;
   if (limit < 0) {

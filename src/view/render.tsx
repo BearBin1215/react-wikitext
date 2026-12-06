@@ -9,11 +9,11 @@ import { toJsxRuntime, type Components } from "hast-util-to-jsx-runtime";
  */
 export function renderHastNodes(
   nodes: readonly RootContent[],
-  components: Partial<Components> | undefined,
+  components: Partial<Components>,
 ): ReactNode {
   const root: Root = { type: "root", children: [...nodes] };
   return toJsxRuntime(root, {
-    ...(components ? { components } : {}),
+    components,
     passNode: true,
     Fragment,
     jsx,

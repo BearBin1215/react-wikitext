@@ -13,7 +13,12 @@ import {
 
 type ViewProps = Omit<WikitextViewProps, "snapshot">;
 
-export function buildPrepareOptions(options: PlaygroundOptions): WikitextPrepareOptions {
+export function buildPrepareOptions(
+  options: Pick<
+    PlaygroundOptions,
+    "linkResolver" | "imageResolver" | "labelLanguage" | "externalLinkTarget" | "headingIdStrategy"
+  >,
+): WikitextPrepareOptions {
   const labels = viewLabels(options.labelLanguage);
   return {
     ...(options.linkResolver ? { resolveLink: DEMO_LINK_RESOLVER } : {}),
@@ -24,7 +29,12 @@ export function buildPrepareOptions(options: PlaygroundOptions): WikitextPrepare
   };
 }
 
-export function buildViewProps(options: PlaygroundOptions): ViewProps {
+export function buildViewProps(
+  options: Pick<
+    PlaygroundOptions,
+    "componentsMode" | "lang" | "dir" | "headingIdStrategy" | "headingIdPrefix"
+  >,
+): ViewProps {
   const semanticComponents =
     options.componentsMode === "demo"
       ? DEMO_SEMANTIC_COMPONENTS
@@ -40,7 +50,7 @@ export function buildViewProps(options: PlaygroundOptions): ViewProps {
   };
 }
 
-export function buildDevtoolsLabels(options: PlaygroundOptions): {
+export function buildDevtoolsLabels(options: Pick<PlaygroundOptions, "labelLanguage">): {
   tree?: Partial<AstTreeLabels>;
   inspector?: Partial<NodeInspectorLabels>;
 } {

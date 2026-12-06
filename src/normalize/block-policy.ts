@@ -27,7 +27,7 @@ function isBlockLevelNode(node: WikitextSyntaxNode): boolean {
   return false;
 }
 
-/** 给定子节点中是否存在需要块级归一化的内容；html-block、tables 与 inline 共用。 */
+/** 子节点中是否存在需要块级归一化的结构。 */
 export function needsBlockNormalization(nodes: readonly WikitextSyntaxNode[]): boolean {
   return nodes.some(isBlockLevelNode);
 }
