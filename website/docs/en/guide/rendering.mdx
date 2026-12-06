@@ -78,10 +78,10 @@ File nodes render as a placeholder by default:
 
 ## References
 
-- Each `<ref>` is numbered within its group and produces `<sup class="reference wikitext-ref">` with `cite-bracket` markers and Cite 1.43 ids.
-- Reference content is collected into `<div class="mw-references-wrap wikitext-references" role="doc-endnotes">`; named references reuse the same entry and groups number independently.
-- `<references/>` or `<references group="x"/>` places the matching group section; each group produces exactly one section, only the first marker for a group takes effect, and definitions before or after the marker do not change the result; groups without a marker are appended after the body and before the category footer. Notes use MediaWiki's `span.mw-cite-backlink` and `span.reference-text` structure.
-- Duplicate definitions and empty references produce diagnostics; undefined references, duplicate names with different content, and nested `<ref>` tags do not emit visible Cite error messages. Named references use ids such as `cite_ref-name_key-0` and `cite_ref-name_key-1`, while anonymous ones use `cite_ref-N`.
+- Each group numbers its notes independently. References with the same name in a group share one note, with a backlink to each use.
+- You can write `<ref name="note"/>` before defining the note later in the body or inside a `<references>…</references>` block for the same group.
+- Each group's notes appear at its first matching `<references>` marker. Groups without a marker appear after the body and before the category footer.
+- For duplicate definitions, the library keeps the first body and reports a diagnostic. Notes that still have no body also produce a diagnostic.
 
 ## Table of contents
 
@@ -134,7 +134,6 @@ These limits come from parser capabilities or project scope and will not disappe
 | Templates and Lua are not executed      | The default pipeline only uses placeholders; `/expand` supports pure wikitext templates and selected parser functions |
 | Images are not loaded by default        | A host resolver must authorize them                                                                                   |
 | Unmatched nested wikitext table markers | The whole table degrades; matched nested tables and nested HTML `<table>` work                                        |
-| Duplicate reference definitions         | The first definition wins and a diagnostic is produced                                                                |
 | Limited table of contents               | No scroll synchronization or sticky behavior; collapsing is CSS-only                                                  |
 | Synchronous parse limits                | Dense 100 KB text can block the main thread; use a worker                                                             |
 | No editor SDK                           | No CodeMirror, editing transactions, bidirectional selection, or source rewriting                                     |
@@ -145,8 +144,8 @@ These limits come from parser capabilities or project scope and will not disappe
 The default pipeline uses MediaWiki 1.43 as a reference. These are the differences most likely to be noticed while reading:
 
 - Heading anchors always use the `.HH` escaped form, without MediaWiki's html5 primary anchor and legacy fallback pair; TOC text is plain text and does not copy inline structure from the heading.
-- Reference sections are aggregated per group, and only the first `<references/>` for a group takes effect; no Cite error messages are emitted.
-- HTML does not get HTML5 implicit closing, misnested-tag repair, or `<tbody>` insertion.
+- MediaWiki can output separate lists at multiple `<references/>` markers for the same group. The library outputs one list per group and reports reference diagnostics in the snapshot.
+- Source HTML with omitted end tags or misnested tags may render differently from MediaWiki.
 - Interwiki links, language links, and `-{…}-` language conversion are not supported; use a resolver or preprocess the source.
 - Extension tags such as `gallery`, `math`, and `syntaxhighlight` use this library's structure or placeholders, which differs from the DOM of the corresponding MediaWiki extensions.
 

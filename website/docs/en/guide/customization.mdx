@@ -148,7 +148,7 @@ type WikitextHeadingIdStrategy = "instance" | "mediawiki" | "none";
 
 - Anchors are generated from stripped heading text: trim surrounding whitespace and convert whitespace to `_`.
 - ASCII characters other than `_`, `.`, `:`, `-`, letters, digits, and combining marks are escaped as `.HH`; non-ASCII characters are kept.
-- Duplicate ids are compared case-insensitively and then get `_2` / `_3`; empty headings fall back to `section-{n}`.
+- Heading IDs are compared case-insensitively. If an ID is already in use, the library tries `_2`, `_3`, and so on until it finds a free ID. Empty headings use `section-{n}`.
 - The `mediawiki` strategy writes these escaped anchors; it does not generate MediaWiki 1.43's html5 primary anchor plus legacy fallback anchor pair.
 - Semantic headings and source `h1`–`h6` both participate.
 - `idPrefix` applies only to `instance`; without it, the view uses a React `useId` prefix.

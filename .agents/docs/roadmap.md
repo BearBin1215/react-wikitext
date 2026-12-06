@@ -27,7 +27,7 @@
 | 默认管线只占位 | 模板、解析器函数、文件与 Lua 不执行；`/expand` 编译器只执行已支持的纯 wikitext 子集 | [渲染规范](./rendering-spec.md#71-模板) |
 | 无站点级链接与语言能力 | 不解析 interwiki 映射、语言链接或 `-{…}-` 语言转换；由宿主通过 resolver 或预处理处理 | [渲染规范](./rendering-spec.md#4-行内语义归一化) |
 | 模板来源版本固定 | 一次编译固定使用一个 provider 快照；同一快照对同一标题必须返回稳定内容，内容变化必须更换 `revision` | [文档站 expand 页面](../../website/docs/zh/api/expand.mdx) |
-| 引用与目录能力有限 | 命名引用按 `(group, name)` 复用同一条目；引用区按分组聚合，`<references/>` 决定对应分组的位置；引用内容不执行模板、Lua 或站点数据；目录不做滚动联动 | [引用](./rendering-spec.md#74-引用)、[目录](./rendering-spec.md#75-目录) |
+| 目录不跟随滚动 | 正文滚动时，目录不会高亮当前章节 | [目录](./rendering-spec.md#75-目录) |
 | 不提供编辑器 SDK | CodeMirror 只在 playground 使用；Worker 由宿主创建，库只提供 `/worker` 协议 | [设计决策](./decisions.md#12-渲染范围与非目标) |
 | 不提供大文档虚拟列表 | 依赖解析/准备预算、宿主 Worker 与减少装饰/占位 DOM | [设计决策](./decisions.md#12-渲染范围与非目标) |
 | playground 不交付 | 只用于内部验证，不构建、不部署、不发布 | [总体架构](./architecture.md#9-运行时与交付边界) |
@@ -59,13 +59,13 @@
 
 ### 3.2 HTML、表格与属性
 
-- **HTML 结构**：不执行隐式闭合、错位标签修复（adoption agency）和 `<tbody>` 插入；`<p>a<p>b`、`<li>a<li>b`、`<tr><td>a<td>b`、`<b><i>x</b>y</i>` 等结构的输出与 MediaWiki 的 HTML 整理结果不同。列表项内只支持同一行完整闭合的块级 HTML，跨行配对仍降级为源码卡片。
-- **表格细节**：源码 HTML 表格也按逻辑网格校正 `rowspan`/`colspan` 并补位，单行表中的 `rowspan=2` 会变成 1；HTML 表格不补 `<tbody>`；只有 caption 的表格不生成 MediaWiki 的空占位行；`;; a : b` 的定义列表层级不同。
+- **HTML 结构**：`<p>a<p>b`、`<li>a<li>b`、`<tr><td>a<td>b`、`<b><i>x</b>y</i>` 等结构的隐式闭合与错位标签修复结果与 MediaWiki 不同。列表项内只支持同一行完整闭合的块级 HTML，跨行配对仍降级为源码卡片。
+- **表格与定义列表**：源码 HTML 表格也按逻辑网格校正 `rowspan`/`colspan` 并补位，单行表中的 `rowspan=2` 会变成 1。只有 caption 的表格不生成 MediaWiki 的空占位行。`;; a : b` 的定义列表层级不同。
 
 ### 3.3 文件与引用
 
 - **文件 alt**：本库总会用说明文字或文件名补 `alt`；MediaWiki 在未写 `alt=` 时通常不输出 `alt`。
-- **引用位置**：引用区按分组聚合，位置与定义顺序无关；同组多个 `<references/>` 只生成一个列表。MediaWiki 按位置增量渲染。
+- **引用区位置与编号**：同组多个 `<references/>` 在 MediaWiki 中会分别输出截至标记处的脚注，每批重新编号。本库为每个分组汇总一个列表，放在第一个标记处。
 - **Cite 错误**：未定义引用、同名不同内容、嵌套 `<ref>` 与非法 `<references>` 参数都不输出可见错误消息，只按已登记的引用渲染。
 - **空分组占位**：分组尚无引用时，行内的 `<references/>` 在 MediaWiki 中不产生输出也不分段（`abc<references/>def` 合并为一段），本库仍按标签位置结束段落（拆成两段）；有引用的分组两侧都在占位处按块级截断，行为一致。
 

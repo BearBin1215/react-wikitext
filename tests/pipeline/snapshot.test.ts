@@ -9,7 +9,7 @@ import {
 } from "@/hast";
 import { RENDER_SCHEMA_VERSION } from "@/ast";
 import { getSourcePosition } from "@/ast";
-import { RENDER_HAST_BUDGET } from "@/hast/budget";
+import { hastNodeCount, RENDER_HAST_BUDGET } from "@/hast/budget";
 import { parseWikitext } from "@/parse";
 import { prepare } from "../helpers/parse";
 import { countFillers, sparseTableSource } from "../helpers/sparseTables";
@@ -87,6 +87,28 @@ describe("render snapshot roundtrip", () => {
     expect(restored.headings).toEqual(prepared.headings);
     expect(restored.meta).toEqual(JSON.parse(JSON.stringify(prepared.meta)) as unknown);
     expect(restored.diagnostics).toHaveLength(prepared.diagnostics.length);
+  });
+
+  it("restores missing table row groups within the HAST budget", () => {
+    const prepared = prepare("<table><tr><td>a</td></tr></table>");
+    const serialized = serializeWikitextRenderSnapshot(prepared);
+    const table = serialized.hast.children[0];
+    const body = table?.type === "element" ? table.children[0] : undefined;
+    if (table?.type !== "element" || body?.type !== "element" || body.tagName !== "tbody") {
+      throw new Error("Expected a table with a row group");
+    }
+    table.children = body.children;
+
+    expect(restoreWikitextRenderSnapshot(serialized).hast).toEqual(prepared.hast);
+
+    const { maxNodes } = RENDER_HAST_BUDGET;
+    const remaining = maxNodes - hastNodeCount(serialized.hast, maxNodes);
+    for (let index = 0; index < remaining; index++) {
+      serialized.hast.children.push({ type: "text", value: "x" });
+    }
+    expect(invalidDocument(() => restoreWikitextRenderSnapshot(serialized)).message).toContain(
+      "HAST node count",
+    );
   });
 
   it("rejects snapshots without a well-formed meta", () => {

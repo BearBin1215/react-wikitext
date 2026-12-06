@@ -29,8 +29,8 @@ export interface WikitextHastMeta {
   /** 引用在文档中的序号；仅 `reference` 节点提供。 */
   readonly number?: number;
   /**
-   * 引用在页面内的全局序号，从 1 开始；命名引用首次定义时分配并在后续复用。
-   * 用于拼出 MediaWiki Cite 1.43 风格的锚点 id；仅 `reference` 节点提供。
+   * 用于生成引用锚点的全页序号，从 1 开始。仅 `reference` 节点提供。
+   * 命名引用在首次使用时获得序号，后续使用共享该序号。
    */
   readonly key?: number;
   /** 命名引用的 name；仅 `reference` 节点提供。 */

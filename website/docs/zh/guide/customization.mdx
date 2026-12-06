@@ -148,7 +148,7 @@ type WikitextHeadingIdStrategy = "instance" | "mediawiki" | "none";
 
 - 锚点由移除标记后的标题文本生成：去除首尾空白，空白转换为 `_`。
 - 除 `_`、`.`、`:`、`-` 与字母、数字、组合标记外的 ASCII 字符编码为 `.HH`；中文等非 ASCII 字符保留。
-- 重复 id 忽略大小写比较后依次追加 `_2`、`_3`；空标题使用 `section-{n}`。
+- 比较标题 ID 时忽略大小写。发生冲突时从 `_2` 起依次尝试，直到找到可用的 ID。空标题使用 `section-{n}`。
 - `mediawiki` 策略写入上述转义锚点，不生成 MediaWiki 1.43 的 html5 主锚点与 legacy 备用锚点对。
 - 语义标题与源码 `h1`–`h6` 都参与锚点生成。
 - `idPrefix` 只在 `instance` 下生效；未传时使用 React `useId` 生成的实例前缀。

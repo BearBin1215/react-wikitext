@@ -14,12 +14,16 @@ describe("heading ids", () => {
     ]);
   });
 
-  it("deduplicates repeated headings", () => {
-    expect(headingIds("== Same ==\n== Same ==\n== Same ==")).toEqual(["Same", "Same_2", "Same_3"]);
-  });
+  it("assigns unique heading ids and matching TOC links despite suffix and case collisions", () => {
+    const source = "__TOC__\n\n== Same ==\n== Same 2 ==\n== Same ==\n== same ==\n== Same 3 ==";
+    const ids = ["Same", "Same_2", "Same_3", "same_4", "Same_3_2"];
 
-  it("deduplicates heading ids case-insensitively", () => {
-    expect(headingIds("== A ==\n== a ==")).toEqual(["A", "a_2"]);
+    const view = document.createElement("div");
+    view.innerHTML = renderView(source);
+    expect(Array.from(view.querySelectorAll(".mw-headline"), (node) => node.id)).toEqual(ids);
+    expect(
+      Array.from(view.querySelectorAll(".toc a"), (link) => link.getAttribute("href")),
+    ).toEqual(ids.map((id) => `#${id}`));
   });
 
   it("collects raw HTML headings and renders them as headings", () => {

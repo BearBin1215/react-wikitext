@@ -23,20 +23,13 @@ export function syntaxText(node: WikitextSyntaxNode | undefined): string {
   return node.children.map((child) => syntaxText(child)).join("");
 }
 
-function syntaxRaw(context: NormalizeContext, node: WikitextSyntaxNode | undefined): string {
+export function syntaxRaw(context: NormalizeContext, node: WikitextSyntaxNode | undefined): string {
   return node ? context.source.slice(node.range[0], node.range[1]) : "";
 }
 
 /** 读取 token 的纯文本内容并做一次实体解码。 */
 export function syntaxTextDecoded(node: WikitextSyntaxNode | undefined): string {
   return decodeText(syntaxText(node));
-}
-
-export function syntaxRawDecoded(
-  context: NormalizeContext,
-  node: WikitextSyntaxNode | undefined,
-): string {
-  return decodeRawText(syntaxRaw(context, node));
 }
 
 export function splitTarget(target: string): { page?: string; fragment?: string } {

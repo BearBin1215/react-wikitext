@@ -93,7 +93,7 @@ declare module "react-wikitext/ast" {
 | `comment`                                                     | `value`                                                                                            |
 | `unknown`                                                     | `parserType`、`value`、`block`、可选 `reason`                                                      |
 
-扩展标签即使没有专门的默认展示，也使用 `extension` 节点并保留名称与内部原文，不会进入 `unknown`。
+扩展标签使用 `extension` 节点，其 `raw` 保存标签内部的解码文本。`<references>` 的 `children` 包含标签内的 `reference` 定义。
 
 自定义节点需要扩展 `WikitextNodeMap`；转换函数流程与降级规则见[定制指南](../guide/customization.mdx#自定义语义节点)。
 

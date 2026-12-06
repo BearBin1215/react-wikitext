@@ -2,6 +2,7 @@ import type { Element, ElementContent, Properties } from "hast";
 import {
   isWikitextParentNode,
   type WikitextCategory,
+  type WikitextExtension,
   type WikitextFile,
   type WikitextHtmlElement,
   type WikitextLink,
@@ -34,6 +35,7 @@ import {
   REFERENCE_COLUMNS_CLASS,
   REFERENCE_GROUP_PROPERTY,
   REFERENCE_LIST_CLASS,
+  REFERENCE_PLACEHOLDER_CLASS,
   REFERENCE_SECTION_CLASS,
   REFERENCE_TEXT_CLASS,
   REFERENCE_WRAP_CLASS,
@@ -69,7 +71,10 @@ function scanSymbols(root: WikitextNode): SymbolScan {
   let notoc = false;
   let forcetoc = false;
   const visit = (node: WikitextNode): void => {
-    if (OPAQUE_SYMBOL_TYPES.has(node.type)) {
+    if (
+      OPAQUE_SYMBOL_TYPES.has(node.type) ||
+      (node.type === "extension" && node.name === "references")
+    ) {
       return;
     }
     if (node.type === "category") {
@@ -780,26 +785,20 @@ function unnumberedReference(context: BuildContext, node: WikitextReference): El
 function referenceGroup(state: ReferenceState, name: string): ReferenceGroupState {
   let group = state.groups.get(name);
   if (!group) {
-    group = { name, entries: [], definitions: new Map() };
+    group = { name, entries: [], namedEntries: new Map() };
     state.groups.set(name, group);
   }
   return group;
 }
 
-/** 引用上标显示文本；非默认组带组名前缀，与 Cite 1.43 一致。 */
-function referenceLabel(entry: ReferenceEntry): string {
-  return entry.group ? `${entry.group} ${entry.number}` : String(entry.number);
-}
-
 /** 生成引用上标；同一注释的再次引用共享编号，但保留独立的上标 id。 */
-function referenceSup(context: BuildContext, entry: ReferenceEntry, occurrence: number): Element {
-  const label = referenceLabel(entry);
+function referenceSup(context: BuildContext, entry: ReferenceEntry): Element {
+  const label = entry.group ? `${entry.group} ${entry.number}` : String(entry.number);
   const sup = element(
     "sup",
     {
       className: ["reference", "wikitext-ref"],
-      dataNodeId: entry.node.id,
-      title: entry.node.raw ?? "",
+      dataNodeId: entry.firstUse.id,
     },
     [
       element(
@@ -816,18 +815,15 @@ function referenceSup(context: BuildContext, entry: ReferenceEntry, occurrence: 
         ],
       ),
     ],
-    entry.node,
   );
-  const data = mark(entry.node);
   sup.data = {
-    ...data,
     wikitext: {
-      ...data.wikitext,
+      ...mark(entry.firstUse).wikitext,
       number: entry.number,
       key: entry.key,
       ...(entry.name ? { name: entry.name } : {}),
       ...(entry.group ? { group: entry.group } : {}),
-      occurrence,
+      occurrence: entry.markers.length + 1,
     },
   };
   return sup;
@@ -839,55 +835,79 @@ function referenceElement(context: BuildContext, node: WikitextReference): Eleme
     // 条目内容再次转换时不能把嵌套 ref 计入编号，否则会产生没有列表项的序号。
     return unnumberedReference(context, node);
   }
-  const name = node.name?.trim();
+  const name = node.name?.trim() || undefined;
   const group = referenceGroup(state, referenceGroupName(node.group));
-  const hasContent = (node.raw ?? "").trim() !== "" || node.children.length > 0;
-  if (name) {
-    const definition = group.definitions.get(name);
-    if (definition) {
-      definition.occurrences++;
-      if (hasContent) {
-        reportDegrade(
-          context,
-          node,
-          "REFERENCE_DUPLICATE_DEFINITION",
-          `Reference "${name}" is defined more than once; the later definition is ignored.`,
-        );
-      }
-      return referenceSup(context, definition, definition.occurrences);
-    }
-    const entry: ReferenceEntry = {
-      node,
+  let entry = name === undefined ? undefined : group.namedEntries.get(name);
+  if (!entry) {
+    entry = {
+      firstUse: node,
       number: group.entries.length + 1,
       group: group.name,
       key: ++state.nextKey,
-      name,
-      occurrences: 1,
+      ...(name === undefined ? {} : { name }),
+      markers: [],
     };
     group.entries.push(entry);
-    group.definitions.set(name, entry);
-    if (!hasContent) {
-      reportDegrade(
-        context,
-        node,
-        "REFERENCE_MISSING_CONTENT",
-        `Reference "${name}" has no content.`,
-      );
+    if (name !== undefined) {
+      group.namedEntries.set(name, entry);
     }
-    return referenceSup(context, entry, 1);
   }
-  const entry: ReferenceEntry = {
-    node,
-    number: group.entries.length + 1,
-    group: group.name,
-    key: ++state.nextKey,
-    occurrences: 1,
-  };
-  group.entries.push(entry);
-  if (!hasContent) {
-    reportDegrade(context, node, "REFERENCE_MISSING_CONTENT", "An empty reference was defined.");
+  setReferenceDefinition(context, entry, node);
+  const sup = referenceSup(context, entry);
+  entry.markers.push(sup);
+  return sup;
+}
+
+function setReferenceDefinition(
+  context: BuildContext,
+  entry: ReferenceEntry,
+  node: WikitextReference,
+): void {
+  if ((node.raw ?? "").trim() === "" && node.children.length === 0) {
+    return;
   }
-  return referenceSup(context, entry, 1);
+  if (entry.definition) {
+    reportDegrade(
+      context,
+      node,
+      "REFERENCE_DUPLICATE_DEFINITION",
+      `Reference "${entry.name}" is defined more than once; the later definition is ignored.`,
+    );
+    return;
+  }
+  entry.definition = node;
+}
+
+function referencesPlaceholder(context: BuildContext, list: WikitextExtension): Element {
+  const state = context[REFERENCE_STATE];
+  const groupName = referenceGroupName(
+    list.attributes.find((attribute) => attribute.name === "group")?.value ?? undefined,
+  );
+  const group = state.groups.get(groupName);
+  if (group && !state.buildingList) {
+    for (const node of list.children) {
+      if (
+        node.type !== "reference" ||
+        (node.group !== undefined && node.group.trim() !== groupName)
+      ) {
+        continue;
+      }
+      // Cite 要求列表内的定义在正文中已有对应的引用。
+      const entry = group.namedEntries.get(node.name?.trim() ?? "");
+      if (entry) {
+        setReferenceDefinition(context, entry, node);
+      }
+    }
+  }
+  return element(
+    "section",
+    {
+      className: [REFERENCE_PLACEHOLDER_CLASS],
+      [REFERENCE_GROUP_PROPERTY]: groupName,
+    },
+    [],
+    list,
+  );
 }
 
 function referencesSections(context: BuildContext, state: ReferenceState): Element[] {
@@ -896,15 +916,29 @@ function referencesSections(context: BuildContext, state: ReferenceState): Eleme
   }
   state.buildingList = true;
   const sections = [...state.groups.values()].map((group) => {
-    const items = group.entries.map((entry) =>
-      element("li", { className: ["wikitext-references__item"] }, [
+    const items = group.entries.map((entry) => {
+      if (!entry.definition) {
+        reportDegrade(
+          context,
+          entry.firstUse,
+          "REFERENCE_MISSING_CONTENT",
+          entry.name
+            ? `Reference "${entry.name}" has no content.`
+            : "An empty reference was defined.",
+        );
+      }
+      const title = entry.definition?.raw ?? entry.firstUse.raw ?? "";
+      for (const marker of entry.markers) {
+        marker.properties.title = title;
+      }
+      return element("li", { className: ["wikitext-references__item"] }, [
         element(
           "span",
           { className: [REFERENCE_TEXT_CLASS] },
-          convertChildren(context, entry.node.children),
+          convertChildren(context, entry.definition?.children ?? []),
         ),
-      ]),
-    );
+      ]);
+    });
     return element(
       "div",
       {
@@ -1191,7 +1225,9 @@ function convert(
     case "reference":
       return referenceElement(context, node);
     case "extension":
-      return extensionElement(context, node);
+      return node.name === "references"
+        ? referencesPlaceholder(context, node)
+        : extensionElement(context, node);
     case "unknown":
       if (node.reason !== "nestedTableUnsupported") {
         reportDegrade(

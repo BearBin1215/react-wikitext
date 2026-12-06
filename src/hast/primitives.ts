@@ -22,22 +22,23 @@ export const LINK_STATE = Symbol("wikitext.links");
 /** 目录状态在 context 上的私有槽位。 */
 export const TOC_STATE = Symbol("wikitext.toc");
 
-/** 单条引用的编号、分组与出现次数。 */
+/** 引用条目及正文中指向它的上标。 */
 export interface ReferenceEntry {
-  readonly node: WikitextReference;
+  readonly firstUse: WikitextReference;
   readonly number: number;
   readonly group: string;
   /** Cite 1.43 的全局 key：命名引用首次出现时分配，重复引用不增加。 */
   readonly key: number;
   readonly name?: string;
-  occurrences: number;
+  readonly markers: Element[];
+  definition?: WikitextReference;
 }
 
 /** 一个引用分组的已收集条目。 */
 export interface ReferenceGroupState {
   readonly name: string;
   readonly entries: ReferenceEntry[];
-  readonly definitions: Map<string, ReferenceEntry>;
+  readonly namedEntries: Map<string, ReferenceEntry>;
 }
 
 /** 整篇文档的引用收集状态。 */

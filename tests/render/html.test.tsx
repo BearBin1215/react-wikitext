@@ -1,7 +1,11 @@
+import { act } from "@testing-library/react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ParserConfig } from "@/configs";
+import { WikitextView } from "@/view";
 import { configWithHtmlTags } from "../helpers/configs";
-import { renderedParagraphs, renderView, renderViewWithConfig } from "../helpers/parse";
+import { prepare, renderedParagraphs, renderView, renderViewWithConfig } from "../helpers/parse";
 
 function render(source: string, config?: ParserConfig): string {
   return config ? renderViewWithConfig(source, config) : renderView(source);
@@ -98,6 +102,41 @@ describe("block HTML pairing", () => {
     expect(html).toContain('<tr class="wikitext-html-block wikitext-html-tr"');
     expect(html).toContain('<td class="wikitext-html-block wikitext-html-td c"');
     expect(html.match(/<td /gu)).toHaveLength(2);
+  });
+
+  it("hydrates native tables with implicit row groups without replacing the server nodes", async () => {
+    const source = [
+      "<table>",
+      "<tr><td>A</td></tr>",
+      "<tr><td>B</td></tr>",
+      "<caption>Caption</caption>",
+      "<tr><td><table><tr><td>C</td></tr></table></td></tr>",
+      "</table>",
+    ].join("\n");
+    const view = <WikitextView snapshot={prepare(source)} />;
+    const container = document.createElement("div");
+    const html = renderToString(view);
+    expect(html.match(/<tbody>/gu)).toHaveLength(3);
+    container.innerHTML = html;
+    const table = container.querySelector("table");
+    expect(Array.from(table?.children ?? [], (node) => node.tagName)).toEqual([
+      "TBODY",
+      "CAPTION",
+      "TBODY",
+    ]);
+    const errors: unknown[] = [];
+    let root: ReturnType<typeof hydrateRoot> | undefined;
+    try {
+      await act(async () => {
+        root = hydrateRoot(container, view, { onRecoverableError: (error) => errors.push(error) });
+      });
+      expect(errors).toEqual([]);
+      expect(container.querySelector("table")).toBe(table);
+    } finally {
+      if (root) {
+        await act(async () => root?.unmount());
+      }
+    }
   });
 
   it.each(["text", "one\n\ntwo"])("keeps an unclosed container through EOF: %s", (content) => {

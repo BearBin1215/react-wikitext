@@ -2,6 +2,7 @@ import type {
   WikitextAttribute,
   WikitextNode,
   WikitextOrigin,
+  WikitextReference,
   WikitextSyntaxNode,
   WikitextTemplateParameter,
 } from "../ast/model";
@@ -20,12 +21,12 @@ import {
   parseFileData,
   splitTarget,
   syntaxAttributes,
-  syntaxRawDecoded,
+  syntaxRaw,
   syntaxText,
   syntaxTextDecoded,
 } from "./fields";
 import { needsBlockNormalization } from "./block-policy";
-import { decodeText } from "./text";
+import { decodeRawText, decodeText } from "./text";
 
 /**
  * 行内片段：来自源码语法节点（可附带从源码截取的文本）、归一化生成的文本，
@@ -797,33 +798,45 @@ function fileNode(
   };
 }
 
-function extensionInner(context: NormalizeContext, syntax: WikitextSyntaxNode): string {
-  return syntaxRawDecoded(context, childOfType(syntax, "ext-inner"));
-}
-
 function referenceNode(
   context: NormalizeContext,
   syntax: WikitextSyntaxNode,
   state: InlineState,
-): WikitextNode {
+): WikitextReference {
   const attributes = syntaxAttributes(syntax);
   const name = attributes.find((attribute) => attribute.name === "name")?.value ?? undefined;
   const group = attributes.find((attribute) => attribute.name === "group")?.value ?? undefined;
   const inner = childOfType(syntax, "ext-inner");
+  const raw = syntaxRaw(context, inner);
+  // Cite 区分空白源码和空白实体。比如 &#32; 会被视为脚注内容。
+  const hasBody = /[^ \t\r\n\v]/u.test(raw);
   return {
     type: "reference",
     id: "",
     ...(name === undefined ? {} : { name }),
     ...(group === undefined ? {} : { group }),
     attributes,
-    raw: syntaxRawDecoded(context, inner),
-    children: inner ? containerChildren(context, state, inner.children) : [],
+    raw: decodeRawText(raw),
+    children: inner && hasBody ? containerChildren(context, state, inner.children) : [],
     ...nodeLocation(context, { syntax }),
   };
 }
 
-function extensionNode(context: NormalizeContext, syntax: WikitextSyntaxNode): WikitextNode {
-  const name = (typeof syntax.props.name === "string" ? syntax.props.name : "").toLowerCase();
+function extensionNode(
+  context: NormalizeContext,
+  syntax: WikitextSyntaxNode,
+  state: InlineState,
+  name: string,
+): WikitextNode {
+  const inner = childOfType(syntax, "ext-inner");
+  const children: WikitextReference[] = [];
+  if (name === "references" && inner) {
+    for (const child of inner.children) {
+      if (child.type === "ext" && child.props.name === "ref") {
+        children.push(referenceNode(context, child, state));
+      }
+    }
+  }
   return {
     type: "extension",
     id: "",
@@ -831,8 +844,8 @@ function extensionNode(context: NormalizeContext, syntax: WikitextSyntaxNode): W
     attributes: syntaxAttributes(syntax),
     selfClosing: isSelfClosingHtml(syntax),
     block: BLOCK_EXT_TAGS.has(name),
-    raw: extensionInner(context, syntax),
-    children: [],
+    raw: decodeRawText(syntaxRaw(context, inner)),
+    children,
     ...nodeLocation(context, { syntax }),
   };
 }
@@ -921,7 +934,7 @@ function inlineConversion(
       if (name === "ref") {
         return referenceNode(context, syntax, state);
       }
-      return extensionNode(context, syntax);
+      return extensionNode(context, syntax, state, name);
     }
     case "magic-link": {
       const value = syntaxTextDecoded(syntax);

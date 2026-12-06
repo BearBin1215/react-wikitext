@@ -266,6 +266,10 @@ export function restoreWikitextRenderSnapshot(value: unknown): WikitextRenderSna
     tocMinHeadings: TOC_AUTO_MIN_HEADINGS,
     tocColumns: 1,
   });
+  const finalizedViolation = hastBudgetViolation(finalized.hast);
+  if (finalizedViolation) {
+    invalid(finalizedViolation);
+  }
   return {
     kind: "render",
     id: value.id,

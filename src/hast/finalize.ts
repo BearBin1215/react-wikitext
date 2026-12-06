@@ -199,7 +199,31 @@ function finalizeChildren(
       }
     }
     child.children = finalizeChildren(child.children, options);
+    if (child.tagName === "table" && !options.policy.stripTags.includes("tbody")) {
+      child.children = wrapTableRows(child.children);
+    }
     result.push(child);
+  }
+  return result;
+}
+
+/** 服务端显式输出浏览器会自动插入的行组，以便 React 复用表格节点。 */
+function wrapTableRows(children: readonly ElementContent[]): ElementContent[] {
+  const result: ElementContent[] = [];
+  let body: Element | undefined;
+  for (const child of children) {
+    if (child.type === "element" && child.tagName === "tr") {
+      if (!body) {
+        body = { type: "element", tagName: "tbody", properties: {}, children: [] };
+        result.push(body);
+      }
+      body.children.push(child);
+    } else if (body && child.type === "text" && /^[\t\n\f\r ]*$/u.test(child.value)) {
+      body.children.push(child);
+    } else {
+      body = undefined;
+      result.push(child);
+    }
   }
   return result;
 }
@@ -645,7 +669,8 @@ function headlineSpan(node: Element): Element {
 
 function collectHeadings(root: Root, strategy: WikitextHeadingIdStrategy): WikitextHeadingInfo[] {
   const headings: WikitextHeadingInfo[] = [];
-  const used = new Map<string, number>();
+  const used = new Set<string>();
+  const nextSuffix = new Map<string, number>();
   let section = 0;
 
   const visit = (node: RootContent | ElementContent): void => {
@@ -668,9 +693,16 @@ function collectHeadings(root: Root, strategy: WikitextHeadingIdStrategy): Wikit
         headings.push({ nodeId, level, text });
       } else {
         const key = base.toLowerCase();
-        const count = (used.get(key) ?? 0) + 1;
-        used.set(key, count);
-        const id = count === 1 ? base : `${base}_${count}`;
+        let id = base;
+        if (used.has(key)) {
+          let suffix = nextSuffix.get(key) ?? 2;
+          while (used.has(`${key}_${suffix}`)) {
+            suffix++;
+          }
+          nextSuffix.set(key, suffix + 1);
+          id = `${base}_${suffix}`;
+        }
+        used.add(id.toLowerCase());
         headline.properties = { ...headline.properties, id };
         headings.push({ nodeId, level, text, id });
       }

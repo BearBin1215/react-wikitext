@@ -277,15 +277,12 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 
 ### 7.4 引用
 
-- 每个 `ref` 按分组内的渲染顺序编号：`<sup class="reference wikitext-ref" data-node-id="…" title="原始内容"><a class="wikitext-ref__link" href="#cite_note-…" aria-label="Reference …"><span class="cite-bracket">[</span>{label}<span class="cite-bracket">]</span></a></sup>`；`label` 为序号，非默认分组追加组名前缀（如 `g 1`），`aria-label` 使用 `labels.reference` 加同一标签。
-- 引用注册表按 `(group, name)` 记录定义：命名引用再次出现时复用同一编号与条目，重复定义只保留第一次内容并产生 `REFERENCE_DUPLICATE_DEFINITION` 诊断；没有内容的引用产生 `REFERENCE_MISSING_CONTENT`。
+- 正文引用在各自分组中编号，输出为 `sup.reference.wikitext-ref`，点击序号可跳到脚注。非默认分组的序号带组名，例如 `g 1`。链接的可读名称由 `labels.reference` 与该序号组成。上标的 `title` 使用解码后的脚注定义源码。
+- 命名引用按分组和名称复用首次使用时分配的编号。后续定义可补齐正文。重复定义时保留第一份内容，并报告 `REFERENCE_DUPLICATE_DEFINITION`。生成脚注列表时，仍缺内容的条目报告 `REFERENCE_MISSING_CONTENT`。
 - id 采用 Cite 1.43 的全局 key 规则：匿名引用为 `cite_note-{key}` / `cite_ref-{key}`；命名引用为 `cite_note-{name}-{key}` / `cite_ref-{name}_{key}-{occurrence}`（出现序号从 0 开始）。分组不进入 id；组内序号只用于显示。
-- 引用内容默认追加为文末引用区：`<div class="mw-references-wrap wikitext-references" role="doc-endnotes" data-wikitext-references=""><ol class="references wikitext-references__list"><li class="wikitext-references__item" id="cite_note-…"><span class="mw-cite-backlink">…</span> <span class="reference-text">…</span></li></ol></div>`。`<references/>` 或 `<references group="x"/>` 作为占位参与布局，最终整理把对应分组的引用区放到占位处；没有占位的分组仍追加在文末。
-- `<references>` 只读取 `group` 属性；`responsive` 等其他属性不参与渲染，也不产生 Cite 错误。
-- 引用区按分组聚合：每个分组只生成一个引用区。无论引用定义在占位之前还是之后，最终整理都会把它放进该分组第一个占位，并移除同组其余占位。
-- 无 `group` 的占位只匹配默认组，不会消费其他分组的引用区；不同分组的占位分别生效。
-- 不输出 Cite error 的可视消息：未定义命名引用、同名不同内容、嵌套 `<ref>`、非法 `<references>` 参数都不会生成错误提示，只按当前注册表与字段读取结果渲染（可能为空或忽略属性）。
-- `<references/>` 总在标签位置结束当前段落；分组尚无引用时输出为空。
+- 每个分组生成一个 `div.wikitext-references[role="doc-endnotes"]`，脚注由 `ol.references` 下的 `li` 承载，正文放在 `span.reference-text` 中。最终整理将列表放到同组第一个 `<references>` 标记的位置，其余标记移除。没有标记的列表放在正文之后、分类底栏之前。省略 `group` 的标记匹配默认组。
+- `<references>` 内的 `<ref>` 定义可以补齐前文同组的命名引用。未指定 `group` 时继承外层分组。定义只提供脚注内容，正文中的引用才生成上标。列表属性只处理 `group`。
+- `<references>` 会在标签处结束当前段落。没有对应列表时，标记的位置没有可见输出。
 - 回链位于引用内容之前：单个引用是 `^` 链接；同一命名引用多次出现时按 `1.0`、`1.1` 顺序生成多个 `<sup>` 链接。回链链接同时带 `wikitext-references__backlink`、`role="doc-backlink"` 与可读名称；恢复快照时会先移除旧回链再重建。
 - 组内条目超过 10 个时引用区追加 `mw-references-columns`。
 - 引用内容按语义子树渲染（链接、列表、表格、模板占位、文本等），这些节点随后进入 HAST 索引，`WikitextFragment` 可以渲染 `ref` 的子节点。引用区内部再次出现的 `ref` 不参与编号，渲染为无序号占位。
@@ -301,7 +298,7 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 - `__NOTOC__` 在任何位置都会关闭目录，优先级高于 `__TOC__`、`__FORCETOC__` 和自动目录；`toc: false` 优先级最高。
 - 未展开的模板、解析器函数与参数中的魔术字不参与目录判断。没有标题时不输出目录。
 - 目录只在最终整理阶段生成一次：`toHast` 只输出占位，阈值与放置都由 finalize 根据最终标题列表决定，包含层级、编号、文本和 `#逻辑锚点` 链接。
-- 标题锚点由标题纯文本生成：去首尾空白、空白折叠为 `_`、控制字符移除，除 `_`、`.`、`:`、`-` 与字母/数字/组合标记外的 ASCII 字符编码为 `.HH`，非 ASCII 字符保留；重复 id 按大小写不敏感追加 `_2`、`_3`。
+- 标题锚点由标题纯文本生成：去首尾空白、空白折叠为 `_`、控制字符移除，除 `_`、`.`、`:`、`-` 与字母/数字/组合标记外的 ASCII 字符编码为 `.HH`，非 ASCII 字符保留。按不区分大小写的方式记录已分配的标题 ID。发生冲突时从 `_2` 起使用第一个空闲后缀。
 - `headingIdStrategy: "none"` 时只显示文本，不生成链接。
 - 目录条目文本是标题的纯文本；标题内的引用上标与行内标记不会在目录中保留结构。
 - `columns > 1` 时目录根节点追加 `wikitext-toc--columns-N` class，由样式表实现多列。
@@ -323,14 +320,15 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 
 - `nowiki` 只输出纯文本；`pre` 与 `syntaxhighlight` 使用 `pre` 元素，不做语法高亮。`pre` 的内部原文按纯文本保留，不处理其中的 `<nowiki>` 等标签。
 - `poem` 按空行分段，段内换行输出 `br`；`gallery` 逐行经 `resolveImage` 出图，未授权时显示文件名与说明，DOM 为本库的 `figure` 结构。`gallery` 与 MediaWiki 一致：跳过空行、`#` 开头的注释行与文件名段含注释的行，并删除说明文字中的注释。
-- `references` 只输出分组占位，引用区在最终整理阶段生成；`math` 输出 `<code class="wikitext-math">` 公式源码占位；未专门支持的标签输出源码卡片。
-- 未专门支持的标签保留名称、属性与内部原文，产生 `EXTENSION_UNSUPPORTED`，不递归渲染内部节点。
+- `references` 见[引用](#74-引用)。`math` 将公式源码放进 `<code class="wikitext-math">`。
+- 未专门支持的标签保留名称、属性与内部原文。渲染时显示源码卡片并报告 `EXTENSION_UNSUPPORTED`。
 - `block` 对块级扩展标签始终为 `true`，其他标签只在独立成行时标记为块级。
 - `semanticComponents.extension` 收到除 `ref` 外的扩展节点；`ref` 走 `reference`，`references` 占位不产生组件调用。
 
 ## 9. 表格细节
 
-- wikitext 表格的输出顺序固定为 `table > caption > tbody`，caption 不放入行；源码 HTML 表格保留作者结构，不插入 `tbody`。只有 caption 没有数据行时输出 caption 与空 tbody，不生成占位行。
+- wikitext 表格先输出可选的 `<caption>`，再输出 `<tbody>`。表格只有说明而没有数据行时，`<tbody>` 为空。
+- 最终整理会为直接位于 `<table>` 下的连续行补充 `<tbody>`，使浏览器解析出的结构和 React 预期一致。该步骤也适用于插件输出和恢复的快照，并遵循 `policy.stripTags`。
 - 只有源 `wikitable` class 套用 MediaWiki 网格视觉，普通 wikitext 表格保持浏览器默认外观；移动端表格可横向滚动。
 - 表格布局在 HAST 阶段按逻辑网格计算：`colspan` 限制在空闲列区间内，`rowspan` 限制在剩余行数内，越界声明不会溢出表格。源码 HTML `<table>` 也参与同一布局，因此作者写的 `rowspan` 可能被收敛到表格行数。
 - 每行补足到最大逻辑列数，空位生成补位单元格；逻辑列数超过 100 或单表补位超过 1000 时只缩小 span，不补格。HTML 表格同样参与补位，补位格不带 `wikitext-table__cell` class，且不参与预算省略。
@@ -347,7 +345,7 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 
 - 行内与块级的配对规则见 §3.5 与 §4。
 - 禁止标签整对丢弃；其内容不能作为 HTML 进入 DOM。
-- 不执行 HTML5 树构建：不补 `<tbody>`，不实现 `<p>`、`<li>`、`<dt>`、`<dd>`、`<tr>`、`<td>` 等标签的隐式闭合，也不做完整的 adoption agency。源码 HTML 的嵌套结果按配对规则输出，可能与浏览器的解析结果不同。
+- `<p>`、`<li>`、`<dt>`、`<dd>`、`<tr>`、`<td>` 等标签按源码配对规则处理，交错的行内标签只闭合到最近的匹配标签。输出可能与浏览器的 HTML5 树构建结果不同。
 - 不同名复杂交错无法安全展示时降级为源码卡片。
 - 未知标签显示 `wikitext-unknown` 卡片，标出 `parserType` 与源码。
 
@@ -396,7 +394,7 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 
 ### 12.2 实例 id
 
-- 准备阶段生成逻辑标题锚点；语义 `heading` 与 HTML `h1`–`h6` 都参与，重复 id 按大小写不敏感追加 `_2`、`_3`。锚点值使用 §7.5 的 `.HH` 转义形式。视图在 `headingIdStrategy === "instance"` 时追加前缀。
+- 准备阶段为语义 `heading` 与 HTML `h1`–`h6` 生成逻辑标题锚点，规则见 §7.5。视图在 `headingIdStrategy === "instance"` 时追加前缀。
 - `idPrefix` 会过滤为 `[A-Za-z0-9_-]` 并截断到 128 字符；清洗后为空或未传入时，回退到由 React `useId` 产生的 `wikitext-{id}-` 前缀。
 - 实例映射同时改写标题 `id`、文档内 `#fragment` 链接与 `headers` 属性；不运行插件、resolver 或源码结构识别。
 - `mediawiki` 策略保留裸锚点，适合与宿主约定一致的单实例场景；多实例应使用默认 `instance`。

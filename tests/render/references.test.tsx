@@ -28,6 +28,62 @@ function textOf(html: string): string {
 }
 
 describe("references", () => {
+  it.each(['<ref name="later"/>', '<ref name="later"> \n\t </ref>'])(
+    "fills a named ref from a later inline definition after %j",
+    (firstUse) => {
+      const source = firstUse + "<ref>other</ref><ref name=\"later\">''source''</ref>";
+      const parsed = parse(source, { config: ZH_CONFIG });
+      const prepared = prepareWikitext(parsed);
+      expect(prepared.diagnostics).toEqual([]);
+
+      const html = renderToStaticMarkup(<WikitextView snapshot={prepared} idPrefix="refs-" />);
+      const root = document.createElement("div");
+      root.innerHTML = html;
+      expect(
+        Array.from(root.querySelectorAll(".reference-text"), (node) => node.textContent),
+      ).toEqual(["source", "other"]);
+      const note = root.querySelector("#refs-cite_note-later-1");
+      expect(note?.querySelector("i")?.textContent).toBe("source");
+      const markers = root.querySelectorAll('sup:has(a[href="#refs-cite_note-later-1"])');
+      expect(Array.from(markers, (node) => [node.id, node.getAttribute("title")])).toEqual([
+        ["refs-cite_ref-later_1-0", "''source''"],
+        ["refs-cite_ref-later_1-1", "''source''"],
+      ]);
+      expect(
+        Array.from(note?.querySelectorAll(".mw-cite-backlink a") ?? [], (link) =>
+          link.getAttribute("href"),
+        ),
+      ).toEqual(["#refs-cite_ref-later_1-0", "#refs-cite_ref-later_1-1"]);
+    },
+  );
+
+  it("uses list definitions for prior named refs in the list's group", () => {
+    const source = [
+      'g<ref name="a" group="g"/> h<ref name="a" group="h"/>',
+      '<references group="g">',
+      '<ref name="a">group g [[Link|source]]</ref>',
+      '<ref name="unused">unused</ref>',
+      '<ref name="a" group="h">wrong group</ref>',
+      "</references>",
+      '<references group="h"><ref name="a" group="h">group h source</ref></references>',
+    ].join("\n");
+    const parsed = parse(source, { config: ZH_CONFIG, retainSyntax: false });
+    const prepared = prepareWikitext(parsed, { resolveLink: () => ({ href: "/wiki/Link" }) });
+    expect(prepared.diagnostics).toEqual([]);
+
+    const restored = restoreWikitextRenderSnapshot(serializeWikitextRenderSnapshot(prepared));
+    const html = renderToStaticMarkup(<WikitextView snapshot={restored} />);
+    const root = document.createElement("div");
+    root.innerHTML = html;
+    expect([...root.querySelectorAll(".reference-text")].map((node) => node.textContent)).toEqual([
+      "group g source",
+      "group h source",
+    ]);
+    expect(root.querySelector(".reference-text a")?.getAttribute("href")).toBe("/wiki/Link");
+    expect(root.querySelectorAll("sup.reference")).toHaveLength(2);
+    expect(root.querySelectorAll(".mw-cite-backlink a")).toHaveLength(2);
+  });
+
   it("numbers refs in document order and renders their content at the end", () => {
     const html = render(
       "a<ref>first [[L]]</ref>b<ref>second {{T}}</ref>",
@@ -74,13 +130,6 @@ describe("references", () => {
     expect(html).toContain('id="cite_ref-a_1-0"');
     expect(html).toContain('id="cite_ref-a_1-1"');
     expect(html).not.toContain(">y<");
-  });
-
-  it("treats references tags as no-ops", () => {
-    const html = render("a<ref>x</ref><references/>\n<references>ignored</references>");
-    expect(html).not.toContain("Unsupported node");
-    expect(html).not.toContain("ignored");
-    expect(listPart(html).match(/class="wikitext-references__item"/gu)).toHaveLength(1);
   });
 
   it("omits the reference list when there are no refs", () => {
@@ -155,15 +204,17 @@ describe("references", () => {
   });
 
   it("places the reference list at the references marker", () => {
-    const html = render('a<ref name="n">x</ref>\n<references/>\nb<ref name="n"/>\n[[Category:C]]');
-    expect(html).not.toContain("wikitext-references-placeholder");
-    expect(html.indexOf("wikitext-categories")).toBeGreaterThan(
-      html.indexOf("wikitext-references"),
+    const html = render(
+      "a<ref>x</ref>\n<references/>\nb<ref>y</ref>\n<references>ignored</references>",
     );
-    expect(html).toContain('href="#cite_note-n-1"');
-    expect(html).toContain('id="cite_ref-n_1-0"');
-    expect(html).toContain('id="cite_ref-n_1-1"');
-    expect(html).toContain('role="doc-backlink"');
+    const root = document.createElement("div");
+    root.innerHTML = html;
+    const view = root.querySelector(".wikitext-view");
+    expect(Array.from(view?.children ?? [], (node) => node.tagName)).toEqual(["P", "DIV", "P"]);
+    expect(
+      Array.from(root.querySelectorAll(".reference-text"), (node) => node.textContent),
+    ).toEqual(["x", "y"]);
+    expect(root.textContent).not.toContain("ignored");
   });
 
   it("restores reference ids after re-sanitizing", () => {

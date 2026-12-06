@@ -1,6 +1,5 @@
 import type { Element, ElementContent, Text } from "hast";
 import type { WikitextExtension, WikitextFile } from "../ast/model";
-import { REFERENCE_GROUP_PROPERTY, REFERENCE_PLACEHOLDER_CLASS } from "./references";
 import { sanitizeImageUrl } from "./sanitize";
 import {
   element,
@@ -28,19 +27,6 @@ export function extensionElement(
 ): Element | Text | null {
   const raw = node.raw ?? "";
   switch (node.name) {
-    case "references": {
-      const group =
-        node.attributes.find((attribute) => attribute.name === "group")?.value?.trim() ?? "";
-      return element(
-        "section",
-        {
-          className: [REFERENCE_PLACEHOLDER_CLASS],
-          [REFERENCE_GROUP_PROPERTY]: group,
-        },
-        [],
-        node,
-      );
-    }
     case "nowiki":
       // MediaWiki 1.43 的 nowiki 只输出纯文本，不生成包裹元素。
       return textNode(raw);

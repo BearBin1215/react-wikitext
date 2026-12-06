@@ -93,7 +93,7 @@ After the augmentation, register a matching converter during preparation; otherw
 | `comment`                                                     | `value`                                                                                                |
 | `unknown`                                                     | `parserType`, `value`, `block`, optional `reason`                                                      |
 
-Extension tags without dedicated rendering still use `extension` nodes that retain the name and inner source; they never become `unknown`.
+Extension tags use `extension` nodes. The `raw` field holds the decoded text inside the tag. For `<references>`, `children` contains the `reference` definitions inside the list.
 
 Custom nodes require extending `WikitextNodeMap`; the handler flow and degradation rules are in the [customization guide](../guide/customization.mdx#custom-semantic-nodes).
 

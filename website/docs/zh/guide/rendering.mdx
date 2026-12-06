@@ -78,10 +78,10 @@ export default function Demo() {
 
 ## 参考文献
 
-- 每个 `<ref>` 在所属分组内按渲染顺序编号，生成 `<sup class="reference wikitext-ref">`、`cite-bracket` 编号与 Cite 1.43 的 id。
-- 引用内容汇总为 `<div class="mw-references-wrap wikitext-references" role="doc-endnotes">`；命名引用复用同一条目，分组各自编号。
-- `<references/>` 或 `<references group="x"/>` 决定对应分组引用区的位置；每个分组只生成一个引用区，同组多个标记只有第一个生效，引用定义在占位前后不影响结果；没有占位的分组追加在正文之后、分类底栏之前。注释项按 MediaWiki 结构带回链 `span.mw-cite-backlink` 与 `span.reference-text`。
-- 重复定义与空引用产生诊断；未定义引用、同名不同内容与嵌套 `<ref>` 不输出可见的 Cite 错误消息。命名引用的上标 id 形如 `cite_ref-name_key-0`、`cite_ref-name_key-1`，匿名引用为 `cite_ref-N`。
+- 各组独立编号。同组同名的 `<ref>` 共用一个脚注，脚注会链接回每一处引用。
+- 可以先写 `<ref name="note"/>`，稍后在正文或同组的 `<references>…</references>` 中定义脚注正文。
+- 每组脚注显示在第一个对应的 `<references>` 标记处。没有标记的分组显示在正文之后、分类底栏之前。
+- 重复定义时保留第一份内容并报告诊断。仍缺少正文的脚注也会报告诊断。
 
 ## 目录
 
@@ -134,7 +134,6 @@ export default function Demo() {
 | 模板与 Lua 不执行              | 默认只占位；`/expand` 仅支持纯 wikitext 模板与受支持的解析器函数 |
 | 图片默认不加载                 | 需要宿主通过图片解析回调授权                                     |
 | 标记不配对的嵌套 wikitext 表格 | 整表降级；标记配对完整的嵌套表格与 HTML `<table>` 嵌套可渲染     |
-| 重复引用定义                   | 保留第一次内容，并产生诊断                                       |
 | 目录能力有限                   | 不滚动联动、不吸顶；折叠仅由 CSS 复选框实现                      |
 | 同步解析预算                   | 100 KB 级密集文本可能阻塞主线程；需要 Worker                     |
 | 无编辑器 SDK                   | 不包含 CodeMirror、编辑事务、双向选区或源码重写                  |
@@ -145,8 +144,8 @@ export default function Demo() {
 默认管线以 MediaWiki 1.43 为参照，以下是最容易在阅读时注意到的差异：
 
 - 标题锚点统一使用 `.HH` 转义形式，不生成 MediaWiki 的 html5 主锚点与 legacy 备用锚点；目录文本为纯文本，不复制标题内的行内结构。
-- 引用区按分组聚合，同组多个 `<references/>` 只有第一个生效；不输出 Cite 错误消息。
-- HTML 不做 HTML5 隐式闭合、错位标签修复与 `<tbody>` 插入。
+- MediaWiki 可以在同组的多个 `<references/>` 处分别输出脚注。本库每组输出一份列表，引用诊断通过快照提供。
+- 源码 HTML 省略闭合标签或标签嵌套有误时，渲染结果可能与 MediaWiki 不同。
 - interwiki、语言链接与 `-{…}-` 语言转换不支持，需要解析回调或预处理。
 - `gallery`、`math`、`syntaxhighlight` 等扩展标签使用本库结构或占位，与 MediaWiki 对应扩展的 DOM 不同。
 
