@@ -15,13 +15,8 @@ import {
   type InlinePiece,
 } from "./inline";
 import { syntaxAttributes } from "./fields";
-import { decodeRawText, findBlankLine } from "./text";
+import { decodeRawText } from "./text";
 import { allowsIndentPre, hasPreformattedLine } from "./preformatted";
-
-const STOP_TAGS = new Set(["heading", "hr", "table", "list", "redirect"]);
-
-/** 块级 HTML 子内容归一化的回调；由调用方注入，避免与 blocks 模块形成循环依赖。 */
-export type BuildBlockNodes = NormalizeBlockBuilder;
 
 interface HtmlBlockResult {
   readonly node: WikitextNode;
@@ -54,20 +49,14 @@ function piecesWithin(
   return pieces;
 }
 
-/**
- * 归一化一个块级 HTML 元素，并返回其结束位置。
- * @param context 归一化上下文。
- * @param nodes 当前块级容器中的语法节点。
- * @param index 开标签在 `nodes` 中的下标。
- * @param depth 当前块级嵌套深度。
- * @param buildBlocks 子内容块级归一化回调。
- */
+/** 从 `index` 处的开标签开始配对并归一化；`limit` 限定当前容器或列表行的源码上界。 */
 export function normalizeHtmlBlock(
   context: NormalizeContext,
   nodes: readonly WikitextSyntaxNode[],
   index: number,
   depth: number,
-  buildBlocks: BuildBlockNodes,
+  buildBlocks: NormalizeBlockBuilder,
+  limit: number,
 ): HtmlBlockResult {
   const open = nodes[index]!;
   const tag = htmlTagName(open);
@@ -80,6 +69,9 @@ export function normalizeHtmlBlock(
     let depthCount = 1;
     for (let cursor = index + 1; cursor < nodes.length; cursor++) {
       const candidate = nodes[cursor]!;
+      if (candidate.range[0] >= limit) {
+        break;
+      }
       if (candidate.type === "html" && htmlTagName(candidate) === tag) {
         if (isClosingHtml(candidate)) {
           depthCount--;
@@ -90,30 +82,17 @@ export function normalizeHtmlBlock(
         } else if (!isSelfClosingHtml(candidate)) {
           depthCount++;
         }
-      } else if (STOP_TAGS.has(candidate.type)) {
-        break;
       }
       inner.push(candidate);
     }
   }
 
-  const endOfInner = close
+  const endOffset = close
     ? close.range[1]
     : inner.length > 0
-      ? inner[inner.length - 1]!.range[1]
+      ? Math.min(inner[inner.length - 1]!.range[1], limit)
       : open.range[1];
-  let endOffset = endOfInner;
-  let contentLimit = close ? close.range[0] : endOfInner;
-  let effectiveInner = inner;
-  if (!close && kind !== "banned" && !RAW_TEXT_BLOCK_TAGS.has(tag)) {
-    const blank = findBlankLine(source.slice(open.range[1], endOfInner));
-    if (blank) {
-      const blankStart = open.range[1] + blank.index;
-      contentLimit = blankStart;
-      endOffset = blankStart + blank.length;
-      effectiveInner = inner.filter((node) => node.range[0] < blankStart);
-    }
-  }
+  const contentLimit = close ? close.range[0] : endOffset;
 
   const closed = close !== undefined || isSelfClosingHtml(open) || kind === "void";
 
@@ -150,21 +129,20 @@ export function normalizeHtmlBlock(
     ];
   } else if (tag === "blockquote") {
     // MediaWiki 会给 blockquote 的文本内容包上段落，并且不允许行首空格预格式化。
-    children = buildBlocks(effectiveInner, contentLimit, depth + 1, {
+    children = buildBlocks(inner, contentLimit, depth + 1, {
       disablePreformatted: true,
       blockGapParagraphs: true,
     });
   } else if (INLINE_CONTENT_BLOCK_TAGS.has(tag) || BLOCK_CONTENT_TAGS.has(tag)) {
     // 行内容器（p、li、td 等）不启用缩进预格式化；div/center 含预格式化行时才按块级归一化。
     // 容器与单元格一样不在块级结构两侧包段落：HTML 整理阶段只给 body/blockquote 补 `<p>`。
-    const preformatted =
-      allowsIndentPre(tag) && hasPreformattedLine(context, effectiveInner, contentLimit);
+    const preformatted = allowsIndentPre(tag) && hasPreformattedLine(context, inner, contentLimit);
     children =
-      needsBlockNormalization(effectiveInner) || preformatted
-        ? buildBlocks(effectiveInner, contentLimit, depth + 1, { blockGapParagraphs: false })
+      needsBlockNormalization(inner) || preformatted
+        ? buildBlocks(inner, contentLimit, depth + 1, { blockGapParagraphs: false })
         : normalizeInlinePieces(
             context,
-            trimInlinePieces(piecesWithin(effectiveInner, source, contentLimit)),
+            trimInlinePieces(piecesWithin(inner, source, contentLimit)),
           );
   } else {
     children = [];

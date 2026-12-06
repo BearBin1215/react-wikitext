@@ -127,11 +127,13 @@ export default function Demo() {
 编译器只执行受支持的纯 wikitext 子集：
 
 - 模板嵌入与参数替换：匿名参数、具名参数、参数默认值与动态参数名。
-- `noinclude` / `includeonly` / `onlyinclude`。
+- 模板嵌入标签：隐藏 `noinclude` 内容，保留 `includeonly` 内容；存在成对的 `onlyinclude` 时，只嵌入这些片段。
 - `#if`、`#ifeq`、`#switch`、`#iferror`、`#expr`、`#ifexpr`。
 - `#len`、`#sub`、`#replace`、`#titleparts`、`#padleft`、`#padright`、`#urlencode`、`#urldecode`。
 - `#lc`、`#uc`、`#lcfirst`、`#ucfirst`、`#trim`、`#tag`。
 - `{{!}}` 与 `{{=}}`。
+
+直接渲染页面时，这些标签遵循[页面视图规则](./syntax-support.mdx#html-与扩展标签)。
 
 `#expr` 支持与 MediaWiki 相同的运算符和优先级：`div` 是 `/` 的别名，`%` 不是 MediaWiki 运算符。结果格式化为最多 14 位有效数字；计算错误或结果为非有限数时，会产生 `EXPRESSION_ERROR`。
 

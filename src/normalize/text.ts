@@ -25,17 +25,6 @@ export function splitTextLines(text: string, start: number): TextLineSegment[] {
   return lines;
 }
 
-/** 空行：两个换行之间只有空格或制表符。 */
-const BLANK_LINE = /\n[ \t]*\n/u;
-
-/** 定位文本中的第一个空行；返回匹配的起点与长度，没有空行时返回 null。 */
-export function findBlankLine(
-  text: string,
-): { readonly index: number; readonly length: number } | null {
-  const match = BLANK_LINE.exec(text);
-  return match ? { index: match.index, length: match[0].length } : null;
-}
-
 function normalizeInlineText(text: string): string {
   return text.replace(/\n/gu, " ");
 }

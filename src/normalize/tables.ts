@@ -4,12 +4,10 @@ import { nodeLocation } from "./context";
 import { trimInlinePieces, piecesFromNodes, normalizeInlinePieces } from "./inline";
 import { childOfType, syntaxAttributes } from "./fields";
 
-type BlockBuilder = NormalizeBlockBuilder;
-
 function cellContent(
   context: NormalizeContext,
   cell: WikitextSyntaxNode,
-  buildBlocks: BlockBuilder | undefined,
+  buildBlocks: NormalizeBlockBuilder | undefined,
   depth: number,
 ): WikitextNode[] {
   const inner = childOfType(cell, "td-inner");
@@ -33,7 +31,7 @@ function cellContent(
 function buildCell(
   context: NormalizeContext,
   cell: WikitextSyntaxNode,
-  buildBlocks: BlockBuilder | undefined,
+  buildBlocks: NormalizeBlockBuilder | undefined,
   depth: number,
 ): WikitextNode {
   const subtype = typeof cell.props.subtype === "string" ? cell.props.subtype : "td";
@@ -61,7 +59,7 @@ function buildRow(
   context: NormalizeContext,
   row: WikitextSyntaxNode | undefined,
   cells: readonly WikitextSyntaxNode[],
-  buildBlocks: BlockBuilder | undefined,
+  buildBlocks: NormalizeBlockBuilder | undefined,
   depth: number,
 ): WikitextNode {
   const range: readonly [number, number] =
@@ -116,7 +114,7 @@ function countTableMarkers(context: NormalizeContext, node: WikitextSyntaxNode):
 export function normalizeTable(
   context: NormalizeContext,
   node: WikitextSyntaxNode,
-  buildBlocks?: BlockBuilder,
+  buildBlocks?: NormalizeBlockBuilder,
   depth = 0,
 ): WikitextNode {
   if (countTableMarkers(context, node) > 0) {

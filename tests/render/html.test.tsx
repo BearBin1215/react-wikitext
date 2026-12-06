@@ -100,18 +100,49 @@ describe("block HTML pairing", () => {
     expect(html.match(/<td /gu)).toHaveLength(2);
   });
 
-  it("auto-closes unclosed block HTML", () => {
-    const html = render("<div>text");
-    expect(html).toContain('<div class="wikitext-html-block wikitext-html-div"');
-    expect(html).toContain("text");
+  it.each(["text", "one\n\ntwo"])("keeps an unclosed container through EOF: %s", (content) => {
+    const root = document.createElement("div");
+    root.innerHTML = render(`before\n<div>${content}`);
+    expect(root.querySelector(".wikitext-view")?.lastElementChild?.tagName).toBe("DIV");
+    expect(root.querySelector(".wikitext-html-div")?.textContent?.replace(/\s+/gu, " ")).toBe(
+      content.replace(/\s+/gu, " "),
+    );
+    expect(root.querySelectorAll(".wikitext-view > .wikitext-paragraph")).toHaveLength(1);
   });
 
-  it("closes unclosed block HTML at a blank line", () => {
-    const html = render("before\n<div>one\n\ntwo");
-    expect(html).toContain(
-      '<div class="wikitext-html-block wikitext-html-div" data-node-id="0.1">one</div>',
+  it.each([
+    ["heading", "== h ==", "h2"],
+    ["list", "* a\n* b", "ul"],
+    ["definition list", "; term : definition", "dl"],
+    ["table", "{|\n|a||b\n|}", "table"],
+    ["horizontal rule", "----", "hr"],
+  ])("keeps a wiki %s inside its HTML container", (_name, content, selector) => {
+    const root = document.createElement("div");
+    root.innerHTML = render(`<div class="box">\n${content}\n</div>\nafter`);
+    expect(root.querySelector(`.box > ${selector}`)).not.toBeNull();
+    expect(root.querySelector(".wikitext-unknown")).toBeNull();
+    expect(root.querySelector(".wikitext-view > .wikitext-paragraph")?.textContent).toBe("after");
+  });
+
+  it("pairs nested containers across wiki structures", () => {
+    const root = document.createElement("div");
+    root.innerHTML = render(
+      '<div class="outer">\n== H ==\n<div class="inner">\n* item\n</div>\n----\n</div>',
     );
-    expect(html).toContain('<p class="wikitext-paragraph">two</p>');
+    expect(root.querySelector(".outer > h2")).not.toBeNull();
+    expect(root.querySelector(".outer > .inner > ul > li")?.textContent).toBe("item");
+    expect(root.querySelector(".outer > hr")).not.toBeNull();
+    expect(root.querySelector(".wikitext-unknown")).toBeNull();
+  });
+
+  it("keeps banned content suppressed across wiki structures", () => {
+    const config = configWithHtmlTags(["script"]);
+    const html = render("<script>secret\n== hidden ==\n* hidden\n</script>visible", config);
+    expect(html).toContain("Blocked HTML: script");
+    expect(html).toContain("visible");
+    expect(html).not.toContain("secret");
+    expect(html).not.toContain("hidden");
+    expect(html).not.toContain("wikitext-unknown");
   });
 
   it("skips banned tag content and self-closing tags", () => {

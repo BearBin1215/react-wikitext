@@ -20,7 +20,7 @@
 | 浏览器包能力受限 | 无原生 range；`lint()`、`toHtml()`、`json()`、`querySelectorAll()` 不在支持面内；range 由适配器重建 | [解析器接入](./parser-integration.md#1-运行时事实) |
 | 扁平 HTML token | HTML 以开/闭 token 表示；表格存在隐式表头行与 caption 特殊单元格 | [解析器接入](./parser-integration.md#42-关键-token-事实) |
 | 一个 text token 跨多个段落 | 段落只能在语义层拆分 | [解析器接入](./parser-integration.md#42-关键-token-事实) |
-| wikitext 嵌套表格不支持 | 整表降级为源码卡片；HTML `<table>` 嵌套可渲染 | [渲染规范](./rendering-spec.md#9-表格细节) |
+| 上游摊平的嵌套 wikitext 表格 | 无法重建完整嵌套时，整表降级为源码卡片；完整嵌套与 HTML `<table>` 嵌套可渲染 | [渲染规范](./rendering-spec.md#34-表格) |
 | 100 KB 密集文本同步解析阻塞 | 需降低上限或放入 Worker | [总体架构](./architecture.md#8-性能与规模) |
 | 同步准备不接受异步插件 | 需要异步时使用 `prepareWikitextAsync` | [文档站 prepare 页面](../../website/docs/zh/api/prepare.mdx) |
 | 固定 HAST 预算 | prepare 与 restore 共用 50,000 节点 / 1,000 深度；语义表格超限时省略行末尾空补位格，HTML 表格的补位格不省略，仍可能整页失败 | [设计决策](./decisions.md#18-补位格预算降级) |
@@ -41,8 +41,7 @@
 
 - **HTML 块容器内容与首末行**：`div`、`center`、HTML 源 `td` 等非 `blockquote` 容器中，MediaWiki 的段落边界取决于开闭标签行：只有严格位于开标签行与闭合标签行之间的文字行会包 `<p>`（`<div>\na\nb\n</div>` 为 `<p>a b</p>`；`<div>a\n\nb\n</div>` 只有 `b` 包段落），开标签行与闭合标签行上的文字不包段落。本库对纯文本容器整体按行内输出（两个例子都输出 `<div>a b</div>`，`<td>` 同理）；容器含块级结构，或 `div`/`center` 含行首空格预格式化行时改按块级分段，空行两侧文字包 `<p>`（`<div>a\n\n<div>c</div>\n\nb</div>` 的 `a`、`b`），MediaWiki 因位于首/末行不包，因此可能多出段落。
 - **blockquote 段落**：MediaWiki 会给开/闭标签行上的文字也包进段落（与 `div` 相反）；本库始终按块级分段，段数在部分开闭标签行组合下与 MediaWiki 不同（`<blockquote>a\n\nb</blockquote>` MediaWiki 为一段，本库为两段）。
-- **预格式化与列表的行结构**：判定按源码物理行进行；跨行注释或跨行模板若改变预处理后的行首字符，可能漏判或多判（缩进预格式化与列表行都受影响），不做特殊处理。HTML 源 `<td>`/`<th>` 内的缩进预格式化暂不支持，按普通文本渲染。
-- **自动闭合**：未闭合的块级 HTML 在空行处自动闭合；MediaWiki 在闭合标签出现前保持块模式。
+- **预格式化与列表的行结构**：判定按源码物理行进行；跨行注释、include 标签或模板若改变预处理后的行首字符，可能漏判或多判（缩进预格式化与列表行都受影响），不做跨行重组。HTML 源 `<td>`/`<th>` 内的缩进预格式化暂不支持，按普通文本渲染。
 - **EOF 尾行**：虚拟空行只补充给文档根；子容器末尾的空行按普通空行处理，可能与 MediaWiki 相差一个 `<br>`。文件末尾没有换行符的纯空白预格式化行仍计一个空行。
 - **行尾空白**：空行中的空格与制表符不保留在 `<br>` 之后；浏览器渲染视觉等价。
 
@@ -60,8 +59,7 @@
 
 ### 3.2 HTML、表格与属性
 
-- **HTML 结构**：不执行隐式闭合、错位标签修复（adoption agency）和 `<tbody>` 插入；`<p>a<p>b`、`<li>a<li>b`、`<tr><td>a<td>b`、`<b><i>x</b>y</i>` 等结构的输出与 MediaWiki 的 HTML 整理结果不同。块级 HTML 配对遇到标题、列表、表格、水平线等停止标签时提前结束，其后的闭合标签成为未知节点（`<div>\n== h ==\n</div>` 的 `</div>`）；MediaWiki 会把这些结构保留在容器内。
-- **预处理标签**：MediaWiki 页面视图显示 `<noinclude>` 内容、隐藏 `<includeonly>` 内容，并剥掉 `<onlyinclude>` 标签后保留内容；本库把这些标签都作为 unknown 源码卡片。`/expand` 只在模板嵌入模式处理它们。
+- **HTML 结构**：不执行隐式闭合、错位标签修复（adoption agency）和 `<tbody>` 插入；`<p>a<p>b`、`<li>a<li>b`、`<tr><td>a<td>b`、`<b><i>x</b>y</i>` 等结构的输出与 MediaWiki 的 HTML 整理结果不同。列表项内只支持同一行完整闭合的块级 HTML，跨行配对仍降级为源码卡片。
 - **表格细节**：源码 HTML 表格也按逻辑网格校正 `rowspan`/`colspan` 并补位，单行表中的 `rowspan=2` 会变成 1；HTML 表格不补 `<tbody>`；只有 caption 的表格不生成 MediaWiki 的空占位行；`;; a : b` 的定义列表层级不同。
 
 ### 3.3 文件与引用

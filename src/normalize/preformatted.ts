@@ -12,30 +12,35 @@ const BLOCK_TAG_ON_LINE = new RegExp(`</?(?:${BLOCK_TAG_SOURCE}|hr)\\b`, "iu");
 /** 行的首个非空白内容为表格起始；MediaWiki 在预格式化判定前先处理表格。 */
 const TABLE_START = /^[ \t]*\{\|/u;
 
-/** 注释在源码中的区间；预处理器会先删除注释，再按行判断缩进预格式化。 */
-interface CommentRange {
+/** 预处理器移除的源码区间；只有注释独占行会连同换行吞并。 */
+interface InvisibleRange {
   readonly start: number;
   readonly end: number;
+  readonly comment: boolean;
 }
 
-/** 收集当前容器直接子节点中的注释区间。 */
-export function commentRanges(nodes: readonly WikitextSyntaxNode[]): CommentRange[] {
-  const ranges: CommentRange[] = [];
+/** 收集当前容器中的注释、includeonly 内容与 noinclude/onlyinclude 标签区间。 */
+export function invisibleRanges(nodes: readonly WikitextSyntaxNode[]): InvisibleRange[] {
+  const ranges: InvisibleRange[] = [];
   for (const node of nodes) {
-    if (node.type === "comment") {
-      ranges.push({ start: node.range[0], end: node.range[1] });
+    if (node.type === "comment" || node.type === "include" || node.type === "noinclude") {
+      ranges.push({
+        start: node.range[0],
+        end: node.range[1],
+        comment: node.type === "comment",
+      });
     }
   }
   return ranges;
 }
 
-/** 删除行内注释后的一段文本；`start` 是该段在源码中的起点。 */
+/** 删除行内不可见节点后的一段文本；`start` 是该段在源码中的起点。 */
 export interface MaskedLineSegment {
   readonly text: string;
   readonly start: number;
 }
 
-/** 删除行内完整注释后的行；`segments` 保留原文偏移，`text` 是各段拼接后的文本。 */
+/** 删除行内不可见节点后的行；`segments` 保留原文偏移，`text` 是各段拼接后的文本。 */
 interface MaskedLine {
   readonly text: string;
   readonly hasComment: boolean;
@@ -43,16 +48,16 @@ interface MaskedLine {
 }
 
 /**
- * 删除该行内的注释；跨行注释无法在不改变行结构的前提下还原，返回 null。
+ * 删除该行内的不可见节点；跨行节点无法在不改变行结构的前提下还原，返回 null。
  * `hasComment` 表示该行确实包含注释，供注释独占行判定使用。
  */
-export function maskLineComments(
+export function maskInvisibleLine(
   source: string,
   lineStart: number,
   lineEnd: number,
-  comments: readonly CommentRange[],
+  ranges: readonly InvisibleRange[],
 ): MaskedLine | null {
-  if (comments.length === 0) {
+  if (ranges.length === 0) {
     return {
       text: source.slice(lineStart, lineEnd),
       hasComment: false,
@@ -60,10 +65,10 @@ export function maskLineComments(
     };
   }
   let low = 0;
-  let high = comments.length;
+  let high = ranges.length;
   while (low < high) {
     const middle = (low + high) >>> 1;
-    if (comments[middle]!.end <= lineStart) {
+    if (ranges[middle]!.end <= lineStart) {
       low = middle + 1;
     } else {
       high = middle;
@@ -72,19 +77,19 @@ export function maskLineComments(
   const segments: MaskedLineSegment[] = [];
   let cursor = lineStart;
   let hasComment = false;
-  for (let index = low; index < comments.length; index++) {
-    const comment = comments[index]!;
-    if (comment.start >= lineEnd) {
+  for (let index = low; index < ranges.length; index++) {
+    const range = ranges[index]!;
+    if (range.start >= lineEnd) {
       break;
     }
-    if (comment.start < lineStart || comment.end > lineEnd) {
+    if (range.start < lineStart || range.end > lineEnd) {
       return null;
     }
-    hasComment = true;
-    if (comment.start > cursor) {
-      segments.push({ text: source.slice(cursor, comment.start), start: cursor });
+    hasComment ||= range.comment;
+    if (range.start > cursor) {
+      segments.push({ text: source.slice(cursor, range.start), start: cursor });
     }
-    cursor = comment.end;
+    cursor = range.end;
   }
   if (cursor < lineEnd) {
     segments.push({ text: source.slice(cursor, lineEnd), start: cursor });
@@ -107,18 +112,18 @@ interface LinePreAnalysis {
 /**
  * 判定物理行的缩进预格式化状态。
  *
- * 对应 MediaWiki：行首为单个空格、注释删除后仍有内容（或已处于 `<pre>` 中），
+ * 对应 MediaWiki：去掉行内注释与 include 标签后，行首为空格且仍有内容（或已处于 `<pre>` 中），
  * 行内没有块级 HTML 标签，且首个非空白内容不是表格起始。`preOpen` 为真时，
  * 只含空格的行会延续同一个 `<pre>`。
  */
 export function analyzePreformattedLine(
   context: NormalizeContext,
-  comments: readonly CommentRange[],
+  ranges: readonly InvisibleRange[],
   lineStart: number,
   lineEnd: number,
   preOpen: boolean,
 ): LinePreAnalysis {
-  const masked = maskLineComments(context.source, lineStart, lineEnd, comments);
+  const masked = maskInvisibleLine(context.source, lineStart, lineEnd, ranges);
   if (masked === null) {
     return { pre: false, commentOnly: false };
   }
@@ -134,17 +139,6 @@ export function analyzePreformattedLine(
     return { pre: false, commentOnly: false };
   }
   return { pre: preOpen || masked.text.trim() !== "", commentOnly: false };
-}
-
-/** 该物理行是否按行首空格进入预格式化。 */
-function isPreformattedLine(
-  context: NormalizeContext,
-  comments: readonly CommentRange[],
-  lineStart: number,
-  lineEnd: number,
-  preOpen: boolean,
-): boolean {
-  return analyzePreformattedLine(context, comments, lineStart, lineEnd, preOpen).pre;
 }
 
 /**
@@ -170,7 +164,7 @@ export function hasPreformattedLine(
     return false;
   }
   const end = Math.min(last.range[1], limit);
-  const comments = commentRanges(nodes);
+  const invisible = invisibleRanges(nodes);
   const { positions } = context;
   const firstLine = positions.lineAt(first.range[0]);
   for (let line = firstLine; line < positions.lineCount; line++) {
@@ -178,7 +172,7 @@ export function hasPreformattedLine(
     if (lineStart > end) {
       break;
     }
-    if (isPreformattedLine(context, comments, lineStart, lineEnd, false)) {
+    if (analyzePreformattedLine(context, invisible, lineStart, lineEnd, false).pre) {
       return true;
     }
   }

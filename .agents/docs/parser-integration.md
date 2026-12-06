@@ -156,6 +156,7 @@ closed, closing, selfClosing, subtype, extension
 ### 4.2 关键 token 事实
 
 - HTML 是扁平的 `html` 开/闭 token，`closing` 可读；不要假设它有嵌套子内容。
+- 页面视图模式下，`include` token 包含整个 `<includeonly>` 区域；`noinclude` token 只包含一个 `<noinclude>` 或 `<onlyinclude>` 开/闭标签，正文仍是普通兄弟节点。语义处理见[渲染规范 §3.7](./rendering-spec.md#37-页面视图中的-include-标签)。
 - 表格表头在缺少 `|-` 时以 `td[subtype=th]` 直接作为 `table` 的子节点；`caption` 是 `td[subtype=caption]`。
 - 列表标记 `list` / `dd` 的文本带尾随空格，正文是兄弟节点。
 - 一个 text token 可以跨多个段落；拆分在语义归一化阶段完成，不在语法树层拆。

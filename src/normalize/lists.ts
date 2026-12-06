@@ -1,6 +1,6 @@
 import type { WikitextNode, WikitextRange, WikitextSyntaxNode } from "../ast/model";
 import { WikitextParseError } from "../ast/errors";
-import type { NormalizeContext } from "./context";
+import type { NormalizeBlockBuilder, NormalizeContext } from "./context";
 import { nodeLocation } from "./context";
 import {
   classifyHtmlTag,
@@ -10,7 +10,7 @@ import {
   isSelfClosingHtml,
   trackBannedTag,
 } from "./html";
-import { normalizeHtmlBlock, type BuildBlockNodes } from "./html-block";
+import { normalizeHtmlBlock } from "./html-block";
 import {
   commentNode,
   hasMeaningfulPieces,
@@ -18,7 +18,7 @@ import {
   trimInlinePieces,
   type InlinePiece,
 } from "./inline";
-import { commentRanges, maskLineComments, type MaskedLineSegment } from "./preformatted";
+import { invisibleRanges, maskInvisibleLine, type MaskedLineSegment } from "./preformatted";
 
 const LIST_PREFIX = /^([*#;:]+)[ \t]*/u;
 
@@ -150,7 +150,7 @@ function lineSegments(
   startIndex: number,
   range: { readonly start: number; readonly end: number },
   depth: number,
-  buildBlocks: BuildBlockNodes,
+  buildBlocks: NormalizeBlockBuilder,
   banned: string[],
 ): ContentSegment[] {
   const segments: ContentSegment[] = [];
@@ -181,7 +181,7 @@ function lineSegments(
       }
     }
     if (banned.length === 0 && node.range[0] >= consumed && isBlockHtmlStart(node)) {
-      const result = normalizeHtmlBlock(context, nodes, index, depth, buildBlocks);
+      const result = normalizeHtmlBlock(context, nodes, index, depth, buildBlocks, range.end);
       if (result.closed && result.endOffset <= range.end) {
         flush();
         segments.push({ block: result.node });
@@ -217,7 +217,7 @@ function itemContent(
   nodes: readonly WikitextSyntaxNode[],
   syntax: WikitextSyntaxNode,
   depth: number,
-  buildBlocks: BuildBlockNodes,
+  buildBlocks: NormalizeBlockBuilder,
 ): WikitextNode[] {
   const children: WikitextNode[] = [...(item.leadingComments ?? [])];
   const banned: string[] = [];
@@ -290,7 +290,7 @@ function buildBlock(
   nodes: readonly WikitextSyntaxNode[],
   syntax: WikitextSyntaxNode,
   depth: number,
-  buildBlocks: BuildBlockNodes,
+  buildBlocks: NormalizeBlockBuilder,
 ): WikitextNode {
   assertDepth(context, depth);
   const children: WikitextNode[] = block.items.map((item) => {
@@ -334,13 +334,13 @@ export function normalizeList(
   context: NormalizeContext,
   node: WikitextSyntaxNode,
   nodes: readonly WikitextSyntaxNode[],
-  buildBlocks: BuildBlockNodes,
+  buildBlocks: NormalizeBlockBuilder,
   limit: number,
   blockDepth: number,
 ): ListResult {
   const { positions, source } = context;
   const startIndex = positions.lineAt(node.range[0]);
-  const comments = commentRanges(nodes);
+  const invisible = invisibleRanges(nodes);
   const collected: ListLine[] = [];
   let pendingComments: WikitextSyntaxNode[] = [];
   let stop = startIndex;
@@ -352,8 +352,8 @@ export function normalizeList(
     }
     const end = Math.min(lineEnd, limit);
     const raw = source.slice(lineStart, end);
-    const masked = maskLineComments(source, lineStart, end, comments) ?? {
-      // 跨行注释改变行结构：与缩进预格式化一致，按物理行处理。
+    const masked = maskInvisibleLine(source, lineStart, end, invisible) ?? {
+      // 跨行注释或 include 标签可能改变行结构；这里仍按物理行处理。
       text: raw,
       hasComment: false,
       segments: [{ text: raw, start: lineStart }],
@@ -393,21 +393,32 @@ export function normalizeList(
   );
   const roots: VirtualBlock[] = [];
   const stack: Array<{ block: VirtualBlock; item: VirtualItem; char: string }> = [];
-  let previousChars: string[] = [];
+  let previousPrefix = "";
 
   for (const line of collected) {
     const chars = [...line.chars];
     // 先检查前缀深度，避免为超深列表构造几层虚拟块后才递归。
     assertDepth(context, blockDepth + chars.length);
-    let common = 0;
+    const normalizedPrefix = line.chars.replace(/;/gu, ":");
+    // 同层的 dt/dd 共享 dl；层级变化时按 MediaWiki getCommon 比较原前缀与上次规范化前缀。
+    let common = normalizedPrefix === previousPrefix ? chars.length : 0;
     while (
       common < chars.length &&
-      common < previousChars.length &&
-      chars[common] === previousChars[common]
+      common < previousPrefix.length &&
+      chars[common] === previousPrefix[common]
     ) {
       common++;
     }
     const startDepth = Math.min(common, chars.length - 1);
+    if (common > 0 && common < chars.length && chars[common - 1] === ":") {
+      const parent = stack[common - 1]!;
+      if (parent.item.tag === "dt") {
+        const description: VirtualItem = { tag: "dd", children: [] };
+        parent.block.items.push(description);
+        stack[common - 1] = { block: parent.block, item: description, char: ":" };
+      }
+    }
+    const continuedBlock = startDepth < common ? stack[startDepth]!.block : undefined;
     stack.length = startDepth;
 
     for (let depth = startDepth; depth < chars.length; depth++) {
@@ -415,8 +426,8 @@ export function normalizeList(
       const tag = listTag(char);
       const parent = depth > 0 ? stack[depth - 1]!.item : undefined;
       const blocks = parent ? parent.children : roots;
-      let block = blocks[blocks.length - 1];
-      if (!block || block.tag !== tag) {
+      let block = depth === startDepth ? continuedBlock : undefined;
+      if (!block) {
         block = { tag, items: [] };
         blocks.push(block);
       }
@@ -457,7 +468,7 @@ export function normalizeList(
         commentNode(context, comment),
       );
     }
-    previousChars = chars;
+    previousPrefix = normalizedPrefix;
   }
 
   return {

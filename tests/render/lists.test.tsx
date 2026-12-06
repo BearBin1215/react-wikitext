@@ -37,6 +37,24 @@ describe("lists", () => {
     expect(html).toContain('<dd class="wikitext-list__item">indented</dd>');
   });
 
+  it.each([
+    [
+      "; A\n:* a\n; B\n:* b",
+      "<dl><dt>A</dt><dd><ul><li>a</li></ul></dd></dl><dl><dt>B</dt><dd><ul><li>b</li></ul></dd></dl>",
+    ],
+    [
+      "; A\n;* a\n; B",
+      "<dl><dt>A</dt></dl><dl><dt><ul><li>a</li></ul></dt></dl><dl><dt>B</dt></dl>",
+    ],
+    ["; A\n:: a\n; B", "<dl><dt>A</dt><dd><dl><dd>a</dd></dl></dd></dl><dl><dt>B</dt></dl>"],
+    ["; A\n: a\n; B\n: b", "<dl><dt>A</dt><dd>a</dd><dt>B</dt><dd>b</dd></dl>"],
+  ])("matches MediaWiki definition-list transitions: %s", (source, expected) => {
+    const root = document.createElement("div");
+    root.innerHTML = render(`<div>\n${source}</div>`);
+    const container = root.querySelector(".wikitext-html-div")!;
+    expect(container.innerHTML.replace(/ (?:class|data-node-id)="[^"]*"/gu, "")).toBe(expected);
+  });
+
   it("splits definition terms at a top-level colon without requiring spaces", () => {
     const html = render(";name:Definition");
     expect(html).toContain('<dt class="wikitext-list__item">name</dt>');

@@ -904,6 +904,10 @@ function inlineConversion(
   state: InlineState,
 ): WikitextNode | undefined {
   switch (syntax.type) {
+    case "include":
+    case "noinclude":
+      // 页面视图隐藏 includeonly 整个 token；noinclude/onlyinclude 的标签不进入正文。
+      return undefined;
     case "link":
       return linkNode(context, syntax, state);
     case "ext-link":

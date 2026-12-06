@@ -1,6 +1,6 @@
 import type { WikitextNode, WikitextRange, WikitextSyntaxNode } from "../ast/model";
 import { WikitextParseError } from "../ast/errors";
-import type { NormalizeBlockOptions, NormalizeContext } from "./context";
+import type { NormalizeBlockBuilder, NormalizeBlockOptions, NormalizeContext } from "./context";
 import { nodeLocation } from "./context";
 import { normalizeList } from "./lists";
 import { normalizeTable } from "./tables";
@@ -23,12 +23,14 @@ import {
   isBlockHtmlClosing,
   isBlockHtmlStart,
 } from "./html";
-import { normalizeHtmlBlock, type BuildBlockNodes } from "./html-block";
-import { analyzePreformattedLine, commentRanges } from "./preformatted";
+import { normalizeHtmlBlock } from "./html-block";
+import { analyzePreformattedLine, invisibleRanges } from "./preformatted";
 import { childOfType, parseFileData, splitTarget, syntaxTextDecoded } from "./fields";
 import { fileLayoutIsBlock } from "../ast/file-options";
 
 const SYNTAX_ONLY_TYPES = new Set([
+  "include",
+  "noinclude",
   "heading-trail",
   "table-syntax",
   "html-attrs",
@@ -156,7 +158,7 @@ function specialBlock(
   nodes: readonly WikitextSyntaxNode[],
   depth: number,
   limit: number,
-  buildBlocks: BuildBlockNodes,
+  buildBlocks: NormalizeBlockBuilder,
 ): SpecialResult | "skip" | undefined {
   switch (node.type) {
     case "html": {
@@ -167,7 +169,7 @@ function specialBlock(
       if (!isBlockHtmlStart(node)) {
         return undefined;
       }
-      const result = normalizeHtmlBlock(context, nodes, index, depth, buildBlocks);
+      const result = normalizeHtmlBlock(context, nodes, index, depth, buildBlocks, limit);
       return { nodes: [result.node], consumedTo: result.endOffset };
     }
     case "list":
@@ -379,7 +381,7 @@ export function normalizeBlocks(
   let paragraphOpen = false;
   // 文档首行的注释不吞并换行；子容器的首行由开标签、表格分隔符或列表标记占据，第一个换行只结束该行。
   let line: LineState = lineState(!documentRoot, false);
-  const comments = commentRanges(nodes);
+  const invisible = invisibleRanges(nodes);
   // 散落文字可以延续到仍含块级结构的后续行；预先标记这些行，行尾据此判断是否延续。
   const blockLines = new Set<number>();
   for (const node of nodes) {
@@ -392,7 +394,7 @@ export function normalizeBlocks(
 
   // 嵌套容器继承 `disablePreformatted`（`blockquote` 内的 `div` 同样禁用），
   // 但首行语义与散落文字分段只属于当前容器，不向嵌套容器继承。
-  const buildBlocks: BuildBlockNodes = (inner, innerLimit, innerDepth, innerOptions) =>
+  const buildBlocks: NormalizeBlockBuilder = (inner, innerLimit, innerDepth, innerOptions) =>
     normalizeBlocks(context, inner, innerLimit, innerDepth, {
       ...options,
       ...innerOptions,
@@ -474,7 +476,7 @@ export function normalizeBlocks(
       options.disablePreformatted === true || (cellFirstLine && lineIndex === firstLineIndex);
     const analysis = suppressed
       ? { pre: false, commentOnly: false }
-      : analyzePreformattedLine(context, comments, lineStart, lineEnd, pre.current !== null);
+      : analyzePreformattedLine(context, invisible, lineStart, lineEnd, pre.current !== null);
     line.pre = analysis.pre;
     if (analysis.commentOnly && pre.current) {
       // 注释独占行被预处理器连同换行删除，已打开的 `<pre>` 直接延续到下一行。

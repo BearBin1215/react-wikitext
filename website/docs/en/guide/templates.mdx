@@ -127,11 +127,13 @@ The returned `snapshot` is already a normal parsed snapshot; **do not parse agai
 The compiler executes only a supported subset of pure wikitext:
 
 - Transclusion with anonymous, named, default and dynamic parameters.
-- `noinclude` / `includeonly` / `onlyinclude`.
+- Transclusion tags: omit `noinclude` content and keep `includeonly` content. When paired `onlyinclude` tags are present, transclude only those sections.
 - `#if`, `#ifeq`, `#switch`, `#iferror`, `#expr`, `#ifexpr`.
 - `#len`, `#sub`, `#replace`, `#titleparts`, `#padleft`, `#padright`, `#urlencode`, `#urldecode`.
 - `#lc`, `#uc`, `#lcfirst`, `#ucfirst`, `#trim`, `#tag`.
 - `{{!}}` and `{{=}}`.
+
+When rendering a page directly, these tags follow the [page-view rules](./syntax-support.mdx#html-and-extension-tags).
 
 `#expr` supports the same operators and precedence as MediaWiki: `div` is an alias for `/`, and `%` is not a MediaWiki operator. Results are formatted with at most 14 significant digits; calculation errors and non-finite values produce `EXPRESSION_ERROR`.
 
