@@ -2,11 +2,11 @@
 
 文档类型：实现规范（Normative）
 
-适用范围：`wikiparser-node@1.48.2` 浏览器包的加载、默认适配器、配置快照、源码语法树、range/属性重建、`retainSyntax`、预算与 oracle。
+适用范围：`wikiparser-node@2.2.2` 浏览器包的加载、默认适配器、配置快照、源码语法树、range/属性重建、`retainSyntax`、预算与 oracle。
 
 公开类型见[文档站 parse 页面](../../website/docs/zh/api/parse.mdx)；测试分工见[开发约定](./development.md)；未完成事项见[路线图](./roadmap.md)。
 
-解析器精确锁定为 `wikiparser-node@1.48.2`，不提供兼容区间，也不支持多版本并存。升级时按本文第 8 节整体替换，并以 `tests/` 中的 oracle、range 与真实语料 fixture 作为回归基线。
+解析器精确锁定为 `wikiparser-node@2.2.2`，不提供兼容区间，也不支持多版本并存。升级时按本文第 8 节整体替换，并以 `tests/` 中的 oracle、range 与真实语料 fixture 作为回归基线。
 
 ## 1. 运行时事实
 
@@ -16,7 +16,8 @@
 | --- | --- | --- | --- |
 | `Parser.parse()` | 有 | 有 | 有 |
 | live token 遍历 | 有 | 有 | 有 |
-| 原生 `getRange()` | `json()` 结果有 range，token 本身没有 | 无 | 无 |
+| `buildLists()`（生成 `list-range`） | 有 | 有（`list-range` 分支被裁掉） | 有 |
+| 原生 `getRange()` | `json()` 结果有 range，token 本身没有 | 仅 list/dd 上有空实现，返回 `undefined` | 可产出 `list-range` |
 | `json()` | 有 | 不在支持面内 | 不在支持面内 |
 | `lint()` | 有 | 不在支持面内 | 不在支持面内 |
 | `toHtml()` | 有 | 无 | 无 |
@@ -27,7 +28,7 @@
 结论：
 
 - 浏览器运行时只使用 `bundle.min.js` 的 `parse()` + token 遍历。
-- 不依赖 `json()`、`lint()`、`toHtml()`、`querySelectorAll()`、`getAttr()`。
+- 不依赖 `json()`、`lint()`、`toHtml()`、`buildLists()`、`querySelectorAll()`、`getAttr()`。
 - 原生 range 不存在，必须由适配器重建；属性必须从 `*-attr` 子 token 提取。
 - Node 完整版只作为开发期 oracle，不进入运行时。
 - parser 会把 CRLF 归一化为 LF，坐标处理见 §3。
@@ -86,7 +87,7 @@ addParserFunctionAliases(snapshot);
 const rootToken = getBrowserParser().parse(
   source,            // 已 LF 归一化
   false,             // include = false
-  PARSE_MAX_STAGE,   // 11，与浏览器包默认阶段一致
+  PARSE_MAX_STAGE,   // 11，固定值；见 §3 的阶段说明
   snapshot,
   context.pageName,
 );
@@ -103,10 +104,11 @@ return buildSyntaxTree(rootToken, source, context.limits);
 关键点：
 
 - **必须先做 LF 归一化**：parser 内部会把 CRLF 归一化，但 token `toString()` 不含 `\r`；用原源码反查 range 会整体错位。
-- 上游 `config/*.json` 没有 `excludes` 字段；浏览器 parse 会读取它，缺失会报 `excludes is not iterable`，因此 `normalizeConfig` 补 `excludes: []`。
+- 解析阶段固定为 `11`。2.x 浏览器包默认 `12`，但阶段 12 是 `list-range`：Node 版在 `maxStage > MAX_STAGE(11)` 时调用 `buildLists()` 包装 `;`/`:` 定义列表范围，浏览器最小包没有该 token。传 11 让浏览器语法树与 Node oracle 保持一致；升级后若改成 12，range 与样本语料测试会同时失败。
+- 上游 `config/*.json` 没有 `excludes` 字段，而 `excludes` 是解析期的内部数组。2.x 的 `Parser.parse` 会先调用 `Parser.getConfig(config)`：配置里带 `excludes` 时直接返回 `{...config, excludes: []}` 并跳过归一化。`normalizeConfig` 始终补 `excludes: []`，使 2.x 走这条短路分支，保持与 1.x 相同的解析行为（不注入 `translate` 魔法字、不做 BCP47 `variants` 归一化）。不要删除这个补丁，否则同一份解析器配置会被上游改写。
 - 上游默认配置缺少部分 `#函数` 别名；默认适配器在配置快照中补齐 `#urlencode`、`#lc`、`#uc`、`#lcfirst`、`#ucfirst`、`#padleft`、`#padright`，只改快照，不改写共享配置。
 - 不按数组字段混合合并站点配置；调用方传入 config 时整体深拷贝使用。
-- 库公开 `MEDIAWIKI_CONFIG`，来源是 `wikiparser-node@1.48.2` 的 `config/default.json` 快照；原始上游配置 JSON 不单独导出，来源记录在源码注释中。
+- 库公开 `MEDIAWIKI_CONFIG`，来源是 `wikiparser-node@2.2.2` 的 `config/default.json` 快照；原始上游配置 JSON 不单独导出，来源记录在源码注释中。
 - 最小配置不作为公共导出；测试与 playground 直接读取上游 `wikiparser-node/config/minimum.json`。在它下面 ref/gallery/图片参数会退化，相关测试会显式覆盖这种差异。
 - `pageName` 用于页面上下文（如 `{{PAGENAME}}`）；库不擅自造页面名。
 - 同一份源码配不同 config 或 pageName 可能产生不同 AST；它们属于解析输入。
@@ -226,12 +228,12 @@ Node 完整版只用于测试，提供 `json()` 原生 range 和 `toHtml()`：
 
 ## 8. 版本升级清单
 
-`wikiparser-node` 精确锁定 `1.48.2`；升级时逐项检查：
+`wikiparser-node` 精确锁定 `2.2.2`；升级时逐项检查：
 
 1. `npm pack` 检查浏览器 bundle 名称、文件是否存在、大小是否突变。
 2. 检查 `package.json` 的 `sideEffects`、`browser`、深层路径是否变化。
 3. 检查浏览器 bundle 提供的全局名是否仍为 `Parser`，以及 `Object.keys` 锚点是否仍能保留 IIFE。
-4. 检查 `Parser.parse` 签名、默认 maxStage、config 必需字段是否变化。
+4. 检查 `Parser.parse` 签名、默认 maxStage、阶段表与 config 必需字段是否变化；2.x 起 `maxStage` 还接受阶段名，默认值从 11 变为 12。
 5. 检查 token 类型、props 白名单、`toString()` 行为是否变化。
 6. 检查 HTML/表格/扩展属性子 token 结构是否变化（`*-attr`、`attr-value`、`closing`、`image-parameter`）。
 7. 检查文本归一化行为（CRLF、实体、换行）是否变化；运行 CRLF fixture。

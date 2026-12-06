@@ -52,6 +52,10 @@ export function getBrowserParser(): UpstreamParser {
 /** 适配器名称，写入文档元数据。 */
 export const PARSER_NAME = "wikiparser-node";
 /** 适配器对应的上游版本。 */
-export const PARSER_VERSION = "1.48.2";
-/** 与浏览器包默认阶段一致；升级解析器时需要重新审查。 */
+export const PARSER_VERSION = "2.2.2";
+/**
+ * 最大解析阶段，固定为 11。
+ * 上游浏览器包在 2.x 改为默认 12，但 12 对应 Node 版 `buildLists()` 生成的 `list-range` token，
+ * 浏览器最小包不产生它；这里保持 11 让语法树与 range oracle 对齐。
+ */
 export const PARSE_MAX_STAGE = 11;

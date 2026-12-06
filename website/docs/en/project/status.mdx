@@ -20,17 +20,17 @@ Installation is covered in [Quick start](../guide/quick-start.mdx).
 
 ## Runtime compatibility
 
-| Item                 | Supported range                                                   |
-| -------------------- | ----------------------------------------------------------------- |
-| React                | `>=18.2 <20` (peer dependency)                                    |
-| React DOM            | `>=18.2 <20`; optional peer for server rendering or hydration     |
-| Node                 | `>=20.19` for install and runtime; `>=22.13` with `engine-strict` |
-| Module format        | ESM and CJS, both with type declarations                          |
-| Bundlers             | Vite and webpack 5 consumer builds are covered by tests           |
-| Browsers             | Output targets ES2022; IE and older browsers are unsupported      |
-| Runtime dependencies | No Wikimedia, font CDN, or external API dependency                |
+| Item                 | Supported range                                                       |
+| -------------------- | --------------------------------------------------------------------- |
+| React                | `>=18.2 <20` (peer dependency)                                        |
+| React DOM            | `>=18.2 <20`; optional peer for server rendering or hydration         |
+| Node                 | `^22.13` or `>=24.11` for install and runtime; Node 20 is unsupported |
+| Module format        | ESM and CJS, both with type declarations                              |
+| Bundlers             | Vite and webpack 5 consumer builds are covered by tests               |
+| Browsers             | Output targets ES2022; IE and older browsers are unsupported          |
+| Runtime dependencies | No Wikimedia, font CDN, or external API dependency                    |
 
-The Node floor is determined by the dependency chain; default installs only warn on a mismatch, while `engine-strict` fails unless all transitive engine requirements are met.
+The Node floor is determined by the dependency chain: 22.13 and later 22.x releases are supported, as are releases from 24.11 on; 20.x, 21.x, 23.x, and 24.0–24.10 are outside the range. Default installs only warn on a mismatch, while `engine-strict` fails unless all transitive engine requirements are met.
 
 The published package contains `dist/`, `NOTICE`, and `THIRD_PARTY_LICENSES`; npm also includes the README and LICENSE. See the [contributing guide](./contributing.mdx) for building from source.
 
@@ -38,7 +38,7 @@ The published package contains `dist/`, `NOTICE`, and `THIRD_PARTY_LICENSES`; np
 
 | Item                | Value                                               |
 | ------------------- | --------------------------------------------------- |
-| Parser              | `wikiparser-node@1.48.2`                            |
+| Parser              | `wikiparser-node@2.2.2`                             |
 | Default site config | `MEDIAWIKI_CONFIG` from the same version's snapshot |
 
 Upgrading the parser changes AST shape, source ranges, and the rendering baseline. Re-run rendering and security review.
@@ -85,7 +85,7 @@ After upgrading this library, React, or the bundler config, revalidate rendering
 ## License
 
 - The library is released under **GPL-3.0-or-later**.
-- `wikiparser-node@1.48.2` uses the same license.
+- `wikiparser-node@2.2.2` uses the same license.
 - Third-party notices are in `NOTICE` and `THIRD_PARTY_LICENSES` at the repository root.
 
 Check GPL-3.0-or-later compatibility before distributing builds that include this library.

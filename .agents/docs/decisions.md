@@ -26,7 +26,7 @@
 
 ## 3. 解析器与渲染入口解耦
 
-**决策**：固定 `wikiparser-node@1.48.2` 浏览器 IIFE；默认适配器、IIFE 加载与配置快照只属于根入口的 `Wikitext` 与 `/parse`；`/expand`、`/worker` 与 `/unified` 接收宿主注入的 parser。只渲染已准备文档的宿主使用 `/view`，该入口不加载 parser。
+**决策**：固定 `wikiparser-node@2.2.2` 浏览器 IIFE；默认适配器、IIFE 加载与配置快照只属于根入口的 `Wikitext` 与 `/parse`；`/expand`、`/worker` 与 `/unified` 接收宿主注入的 parser。只渲染已准备文档的宿主使用 `/view`，该入口不加载 parser。
 
 **理由**：源码组件必须解析源码，放在根入口符合库的主用途；只渲染的宿主仍可通过 `/view` 避免全局 `Parser` 初始化；解析器接口与默认实现分离，自定义 adapter 可输出相同语法树而不加载 IIFE；配置在工厂创建时快照，避免每次解析隐式修改全局配置。
 
