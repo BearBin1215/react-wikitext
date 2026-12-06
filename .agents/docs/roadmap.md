@@ -72,7 +72,7 @@
 ### 3.4 能力边界与有意差异
 
 - **站点链接与语言**：interwiki、语言链接和 `-{…}-` 语言转换不实现，见上方稳定限制表；默认 parser 配置识别多语言命名空间别名（例如英文页面里的 `分类:X` 会被当作分类），可用站点配置覆盖。
-- **扩展标签 DOM**：`gallery`、`math`、`syntaxhighlight` 等按本库结构或占位输出，与对应扩展的 MediaWiki DOM 不同；不承诺逐节点兼容。
+- **扩展标签 DOM**：`gallery`、`math`、`syntaxhighlight` 等按本库结构或占位输出，与对应扩展的 MediaWiki DOM 不同；不承诺逐节点兼容。`poem` 的容器没有 MediaWiki 的 `poem` 类名。
 - **有意保留的差异**（细节见[渲染规范](./rendering-spec.md)）：外链协议仅 http/https/mailto、协议相对链接补 `https:`、无 resolver 的内部链接不是红链、magic links 始终输出纯文本、分类底栏由库生成、回链使用 `^`、表格补位格与 `th[scope="col"]`。
 
 ## 4. API 审阅留下的方向

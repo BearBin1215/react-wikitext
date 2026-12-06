@@ -38,8 +38,6 @@ describe("toHtml oracle for structure-stable fixtures", () => {
   const fixtures = [
     "''italic'' '''bold''' with '''''both'''''",
     "a\n\nb",
-    "a\n\n\nb",
-    "a\n\n\n\nb",
     "\n\nb",
     "a\n\n\n",
     "a\n\n\n\n\nb",

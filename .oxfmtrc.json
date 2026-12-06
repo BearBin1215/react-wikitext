@@ -8,6 +8,7 @@
     "node_modules/",
     ".vscode/",
     "tests/fixtures/samples/",
+    "tests/fixtures/mediawiki/expected/",
     "pnpm-lock.yaml",
     "playwright-report/",
     "test-results/",

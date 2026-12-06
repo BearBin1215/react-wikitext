@@ -1,0 +1,17 @@
+{
+  "generator": "MediaWiki 1.43.11",
+  "lang": "zh",
+  "cases": {
+    "paragraph-blank-3": "a\n\n\nb",
+    "paragraph-blank-4": "a\n\n\n\nb",
+    "paragraph-comment-line": "a\n<!--c-->\nb",
+    "heading-inline": "== ''x'' [[A|y]] ==\n",
+    "list-definition-split": "; term : definition\n; term2\n: def2\n",
+    "list-followed-by-text": "* a\nb",
+    "table-caption": "{|\n|+ cap\n| a\n|}",
+    "table-multiline-cell": "{|\n| a\nb\nc\n|}",
+    "table-cell-block-html": "{|\n| a\n<div>x</div>\nb\n|}",
+    "quote-line-break": "''a\nb''",
+    "quote-nested-order": "''a'''b''''"
+  }
+}

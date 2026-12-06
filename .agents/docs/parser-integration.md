@@ -217,6 +217,7 @@ Node 完整版只用于测试，提供 `json()` 原生 range 和 `toHtml()`：
 
 - range oracle 将浏览器语法树与 `Parser.parse(...).json()` 逐节点比较 type/range，并对条目样本做同样对比。
 - `toHtml` oracle 只选择结构稳定的 fixture（引号、简单段落、基础链接）比较标签序列与文本；表格/列表不以 `toHtml` 为规范真值。
+- 少量渲染回归直接与 [MediaWiki 录制结果](../../tests/fixtures/mediawiki/README.md) 离线比较；`toHtml` 用于检查 parser 升级时的输出变化。同一输入优先用 MediaWiki 结果验证渲染行为。
 - oracle 不进入运行时，也不作为语义树设计的唯一真值；未知降级与占位行为由渲染规范定义。
 
 运行时不得依赖完整版或 `toHtml()`；静态依赖测试检查解析层没有调用 Node-only API。
