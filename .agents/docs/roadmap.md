@@ -17,7 +17,8 @@
 | 限制 | 说明 | 详见 |
 | --- | --- | --- |
 | parser 精确锁定单一版本 | 不提供兼容区间，不支持多版本并存；升级即整体替换 | [解析器接入](./parser-integration.md#8-版本升级清单) |
-| 浏览器包能力受限 | 无原生 range；`lint()`、`toHtml()`、`json()`、`querySelectorAll()` 不在支持面内；range 由适配器重建 | [解析器接入](./parser-integration.md#1-运行时事实) |
+| 浏览器最小包能力受限 | 有相对/绝对位置 API，但 `json()`、`lint()` 返回 `undefined`；`toHtml()`、`querySelectorAll()` 不在支持面内；适配器结合文本顺序与相对位置构造 range | [解析器接入](./parser-integration.md#1-运行时事实) |
+| NUL/DEL 源码映射缺失 | 源码含 U+0000/U+007F 时，上游删除字符，可能造成后续 range/origin 错位或解析失败；换行归一化已有映射，这类删除尚无映射。修复需统一页面、模板及最终源码的归一化并登记来源变换，另行评估 | [解析器接入](./parser-integration.md#43-range-重建) |
 | 扁平 HTML token | HTML 以开/闭 token 表示；表格存在隐式表头行与 caption 特殊单元格 | [解析器接入](./parser-integration.md#42-关键-token-事实) |
 | 一个 text token 跨多个段落 | 段落只能在语义层拆分 | [解析器接入](./parser-integration.md#42-关键-token-事实) |
 | 上游摊平的嵌套 wikitext 表格 | 无法重建完整嵌套时，整表降级为源码卡片；完整嵌套与 HTML `<table>` 嵌套可渲染 | [渲染规范](./rendering-spec.md#34-表格) |

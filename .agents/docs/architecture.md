@@ -80,7 +80,7 @@ playground 负责：
 
 `createWikitextParser(adapter)` 统一执行源码归一化、预算合并、语法树校验、语义转换与诊断整理；它只负责串联各阶段，不加载默认上游解析器。`createWikiparser` 才组合默认适配器并加载 `wikiparser-node` 浏览器 bundle。
 
-默认适配器把上游 token 树转换为本包定义的 `WikitextSyntaxRoot`：保留真实 token 类型、标量 props、属性及 `[start, end)` 区间，并按父文本顺序重建 range 与 unist position。解析器工厂负责合并预算、校验适配器返回的结构与 range，并把生效值写入 `resolveOptions()` 与快照 `meta.limits`；优先级与检查点见[解析器接入](./parser-integration.md#6-预算)。
+默认适配器把上游 token 树转换为本包定义的 `WikitextSyntaxRoot`：保留真实 token 类型、标量 props、属性及 `[start, end)` 区间，结合文本顺序与上游相对位置构造 range，再由 LF 源码行索引计算 unist position；定位与缓存规则见[解析器接入](./parser-integration.md#43-range-重建)。解析器工厂负责合并预算、校验适配器返回的结构与 range，并把生效值写入 `resolveOptions()` 与快照 `meta.limits`；优先级与检查点见[解析器接入](./parser-integration.md#6-预算)。
 
 `buildSemanticTree` 把源码语法树转换为判别联合的 wiki 语义 AST：
 

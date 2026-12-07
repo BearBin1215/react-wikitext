@@ -37,6 +37,12 @@ This site describes the main branch and may include unreleased changes. Run `npm
 - After updating dependencies and the lockfile, clear or update cache keys for parsing, template compilation, and render snapshots, then rebuild caches from the original source. Schema versions remain unchanged; that does not make caches produced by the old parser reusable.
 - Revalidate parsing, template expansion, server rendering, and hydration in your application. Existing component imports, resolvers, and the explicit pipeline require no migration. The default site configuration is updated with the parser; custom configurations remain host-owned.
 
+## Source position corrections
+
+The main branch corrects source positions for empty template parameters, empty defaults, empty link labels, include and extension tag contents, and file parameters. It also fixes parsing failures and misplaced image caption text caused by some file parameter combinations. Reparsing may change `range`, `position`, and `origin`; public APIs and schema versions remain unchanged.
+
+When upgrading to a version containing these corrections, include the package version in cache keys and rebuild parsed, compiled, and render snapshots from the original source. Restoring an old snapshot does not repair its stored positions.
+
 ## Runtime compatibility
 
 | Item                 | Supported range                                                       |

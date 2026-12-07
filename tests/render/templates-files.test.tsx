@@ -295,6 +295,19 @@ describe("files", () => {
     expect(html).toContain("caption note");
   });
 
+  it("keeps caption and reference text when a nested template contains equals signs", () => {
+    const citation = "{{Cite|url=https://example.org/?id=1|title=Source}}";
+    const html = render(`[[File:X.png|thumb|<center>Caption<ref>${citation}</ref></center>]]`);
+    const root = document.createElement("div");
+    root.innerHTML = html;
+    expect(root.querySelector(".wikitext-file__caption center")?.firstChild?.textContent).toBe(
+      "Caption",
+    );
+    expect(
+      root.querySelector(".wikitext-references .wikitext-template")?.getAttribute("title"),
+    ).toBe(citation);
+  });
+
   it("counts anonymous links in an inline image caption before later links", () => {
     const html = renderView("[[File:X.png|[https://example.com]]] [https://example.org]");
     const root = document.createElement("div");

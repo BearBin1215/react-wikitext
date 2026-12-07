@@ -13,6 +13,10 @@ interface ConsumerResult {
   readonly tableCells?: readonly string[];
   readonly expansionStatus?: string;
   readonly recordCount?: number;
+  readonly ranges?: {
+    readonly emptyParameter: readonly number[];
+    readonly includeContent: readonly number[];
+  };
 }
 
 function collectErrors(page: Page): string[] {
@@ -48,6 +52,7 @@ function expectParseResult(result: ConsumerResult): void {
   expect(result.heading).toBe("Head");
   expect(result.link?.text).toBe("label");
   expect(result.tableCells).toEqual(["a", "b"]);
+  expect(result.ranges).toEqual({ emptyParameter: [4, 4], includeContent: [19, 20] });
 }
 
 async function expectRootDom(page: Page): Promise<void> {

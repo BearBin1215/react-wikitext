@@ -17,9 +17,9 @@
 | `Parser.parse()` | 有 | 有 | 有 |
 | live token 遍历 | 有 | 有 | 有 |
 | `buildLists()`（生成 `list-range`） | 有 | 有（`list-range` 分支被裁掉） | 有 |
-| 原生 `getRange()` | `json()` 结果有 range，token 本身没有 | 仅 list/dd 上有空实现，返回 `undefined` | 可产出 `list-range` |
-| `json()` | 有 | 不在支持面内 | 不在支持面内 |
-| `lint()` | 有 | 不在支持面内 | 不在支持面内 |
+| `getRelativeIndex()` / `getAbsoluteIndex()` | 有 | 有 | 有 |
+| `json()`（含 range） | 有 | 方法存在，返回 `undefined` | 有 |
+| `lint()` | 有 | 方法存在，返回 `undefined` | 有 |
 | `toHtml()` | 有 | 无 | 无 |
 | `querySelectorAll()` | 有 | 无 | 有 |
 | 属性读取 | 完整 | 大多数 token 没有 `getAttr` | 类似 |
@@ -27,9 +27,10 @@
 
 结论：
 
-- 浏览器运行时只使用 `bundle.min.js` 的 `parse()` + token 遍历。
+- 浏览器运行时使用 `bundle.min.js` 的 `parse()`、token 遍历与 `getRelativeIndex()`。
 - 不依赖 `json()`、`lint()`、`toHtml()`、`buildLists()`、`querySelectorAll()`、`getAttr()`。
-- 原生 range 不存在，必须由适配器重建；属性必须从 `*-attr` 子 token 提取。
+- 最小包可读取相对/绝对位置，但不能直接序列化带 range 的整树；适配器结合文本顺序与相对位置构造区间，属性从 `*-attr` 子 token 提取。
+- 最小包默认 `Parser.viewOnly === true`，位置计算可缓存兄弟偏移；适配器不修改这项共享状态。
 - Node 完整版只作为开发期 oracle，不进入运行时。
 - parser 会把 CRLF 归一化为 LF，坐标处理见 §3。
 
@@ -163,12 +164,20 @@ closed, closing, selfClosing, subtype, extension
 - 列表标记 `list` / `dd` 的文本带尾随空格，正文是兄弟节点。
 - 一个 text token 可以跨多个段落；拆分在语义归一化阶段完成，不在语法树层拆。
 - `#REDIRECT` 只有位于第一行才是 `redirect`。
-- `image-parameter` 通过 `name` 标识参数，内容在子节点里；解析器不会把 `=` 放进子 token 文本，搜索子 token 时需要从等号之后开始。
+- `image-parameter` 通过 `name` 标识参数，子节点是否包含名称与 `=` 取决于配置及参数识别结果。最小配置可能把 `link=` 当作 caption 文本，后接独立的外链 token；不能统一跳过等号。
 - 语法标记 token（`table-syntax`、`*-attr-dirty`、`heading-trail`、`quote`、`list` 等）保留在语法树；语义归一化按需跳过或消费。
 
 ### 4.3 Range 重建
 
-`buildSyntaxTree` 用父节点文本与 `child.toString()` 的顺序查找重建 range：重复文本必须从上次 cursor 继续查找，`indexOf` 返回 `-1` 时保留 cursor。根节点长度必须等于归一化源码长度。零长度节点的锚点规则由实现与 range fixture 固定，修改时以 `tests/parser/` 的 oracle 为准。
+实现位于 `src/parse/buildSyntax.ts`：
+
+- 根区间固定为 `[0, source.length)`；子文本在父循环中读取一次，直接传给递归构造与定位。
+- 普通非空子节点从上次 cursor 开始按 `indexOf(childText, cursor)` 定位；找不到时使用 cursor。顺序查找避免重复文本误配到前面的兄弟。
+- 空子节点，以及 `include`、`ext`、`image-parameter` 的所有子节点，使用 `parent.getRelativeIndex(index)` 加父起点计算起点，终点为起点加子文本长度。相对位置包含不可见的分隔符与标签间隔，空参数/默认值/链接标签不需要手写锚点，include 和扩展标签内容也不会匹配到开标签中的同名字符或分隔符。
+- 同一父节点首次需要相对位置且有多个子节点时，先查询末位子节点，预热兄弟偏移缓存，再查询当前子节点；每个父节点只预热一次。逐个正向查询而不预热，可能反复扫描先前兄弟。
+- 每个子节点构造后更新 cursor，包括空节点。位置通过同一份 LF 源码行索引计算；属性区间仍从 token 到 range 的映射取得。
+
+不对每个节点调用 `getAbsoluteIndex()`，也不依赖私有 padding 或 `getGaps()`。正确性由 `tests/oracle/range.test.ts` 和样本语料在默认、minimum、zhwiki 配置下对照 Node `json()` 验证；空节点锚点、include 与文件参数另有独立坐标断言。`[[|x]]` 在完整包与最小包中会产生不同结构，使用浏览器行为断言，不纳入整树同构对照。
 
 ### 4.4 属性提取
 
@@ -217,7 +226,7 @@ closed, closing, selfClosing, subtype, extension
 
 Node 完整版只用于测试，提供 `json()` 原生 range 和 `toHtml()`：
 
-- range oracle 将浏览器语法树与 `Parser.parse(...).json()` 逐节点比较 type/range，并对条目样本做同样对比。
+- range oracle 将浏览器语法树与 `Parser.parse(...).json()` 逐节点比较数量、路径、type/range，并对条目样本做同样对比；Node 文本节点缺少 type 时按 `text` 比较。
 - `toHtml` oracle 只选择结构稳定的 fixture（引号、简单段落、基础链接）比较标签序列与文本；表格/列表不以 `toHtml` 为规范真值。
 - 少量渲染回归直接与 [MediaWiki 录制结果](../../tests/fixtures/mediawiki/README.md) 离线比较；`toHtml` 用于检查 parser 升级时的输出变化。同一输入优先用 MediaWiki 结果验证渲染行为。
 - oracle 不进入运行时，也不作为语义树设计的唯一真值；未知降级与占位行为由渲染规范定义。
@@ -234,16 +243,16 @@ Node 完整版只用于测试，提供 `json()` 原生 range 和 `toHtml()`：
 2. 检查 `package.json` 的 `sideEffects`、`browser`、深层路径是否变化。
 3. 检查浏览器 bundle 提供的全局名是否仍为 `Parser`，以及 `Object.keys` 锚点是否仍能保留 IIFE。
 4. 检查 `Parser.parse` 签名、默认 maxStage、阶段表与 config 必需字段是否变化；2.x 起 `maxStage` 还接受阶段名，默认值从 11 变为 12。
-5. 检查 token 类型、props 白名单、`toString()` 行为是否变化。
+5. 检查 token 类型、props 白名单、`toString()`、`getRelativeIndex(index)` 的浏览器可用性与行为；确认最小包仍默认开启 `viewOnly` 缓存，末位查询仍能预热兄弟偏移。
 6. 检查 HTML/表格/扩展属性子 token 结构是否变化（`*-attr`、`attr-value`、`closing`、`image-parameter`）。
-7. 检查文本归一化行为（CRLF、实体、换行）是否变化；运行 CRLF fixture。
+7. 检查文本归一化行为（CRLF、实体、换行、NUL/DEL 删除）是否变化；运行 CRLF fixture。NUL/DEL 映射尚未支持，见路线图。
 8. 运行全部 range fixture，与 Node 版原生 range 对比。
 9. 运行渲染 fixture、pipeline/unified 测试与 playground e2e；更新 HTML 配对/表格隐式行 fixture。
 10. 构建生产 consumer 并运行 `pnpm test:consumer:browser`，确认 Vite/webpack 的页面与 Worker 在压缩产物中仍能解析；只检查字符串不足以证明 parser 可用。
 11. 检查 Node 版 `toHtml` oracle 输出是否变化；不要用它覆盖表格语义。
 12. 更新 `MEDIAWIKI_CONFIG` 快照、`PARSER_VERSION`、`NOTICE` 与 `THIRD_PARTY_LICENSES`。
 13. 启动 playground 并运行 e2e，确认 parser 在开发态可用。
-14. 运行 `pnpm bench`，在相同环境对比报告中的 parse/prepare/render/expand 变化；数值变化记录到摘要，不作为唯一升级门槛。
+14. 运行 `pnpm bench`，在相同环境对比 `syntax-convert` 与 parse/prepare/render/expand；独立转换每次使用新 token 树，重点检查宽列表、宽链接与大量空参数的兄弟定位成本。数值变化记录到摘要，不作为唯一升级门槛。
 15. 任何一步失败都应先回退版本；差异未查清时不要升级。
 
 运行检查时使用 `package.json` 中的脚本与 [CONTRIBUTING](../../CONTRIBUTING.md) 的提交前清单；边界由静态导入检查、入口隔离测试、consumer 隔离脚本与生产浏览器用例覆盖。

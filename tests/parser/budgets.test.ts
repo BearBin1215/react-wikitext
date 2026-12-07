@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   createWikitextParser,
+  createWikiparser,
   parseWikitext,
   WikitextParseError,
   type WikitextParserAdapter,
@@ -38,6 +39,14 @@ function parseError(run: () => unknown): WikitextParseError {
 }
 
 describe("parse budgets", () => {
+  it("enforces construction budgets for many empty template parameters", () => {
+    const parser = createWikiparser();
+    const source = `{{T${"|".repeat(2_400)}}}`;
+    expect(parseError(() => parser.compile(source, { maxSyntaxNodes: 30 })).code).toBe(
+      "SOURCE_TOO_COMPLEX",
+    );
+  });
+
   it.each([
     ["maxSourceLength", { maxSourceLength: Number.NaN }],
     ["maxSourceLength", { maxSourceLength: Number.POSITIVE_INFINITY }],

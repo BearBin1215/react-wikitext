@@ -15,10 +15,14 @@ import {
   serializeWikitextRenderSnapshot,
 } from "@/hast";
 import { createWikiparser } from "@/parse";
+import { buildSyntaxTree } from "@/parse/buildSyntax";
+import { getBrowserParser, PARSE_MAX_STAGE } from "@/parse/loadParser";
+import type { ParserConfig } from "@/configs";
+import { normalizeConfig } from "@/configs/config";
 import { WikitextView } from "@/view";
 import { expandWikitext } from "../helpers/expand";
 import { buildFixture } from "../helpers/fixtures";
-import { ZH_CONFIG } from "../helpers/configs";
+import { MINIMUM_CONFIG, ZH_CONFIG } from "../helpers/configs";
 
 const OUTPUT_DIR = resolve("test-results/bench");
 const REPORT_PATH = resolve(OUTPUT_DIR, "report.json");
@@ -111,11 +115,35 @@ async function measureProfiled(
   return { total: summarize(totals), phases };
 }
 
-function countHast(node: unknown): number {
+function countTreeNodes(node: unknown): number {
   const candidate = node as { children?: readonly unknown[] };
   return (
-    1 + (candidate.children ?? []).reduce<number>((total, child) => total + countHast(child), 0)
+    1 +
+    (candidate.children ?? []).reduce<number>((total, child) => total + countTreeNodes(child), 0)
   );
+}
+
+/** 每次转换使用新 token 树；解析和配置复制不计入转换耗时。 */
+function measureSyntax(source: string, config: ParserConfig = ZH_CONFIG) {
+  const samples: number[] = [];
+  let nodes = 0;
+  for (let index = 0; index < WARMUP + SAMPLES; index++) {
+    const token = getBrowserParser().parse(
+      source,
+      false,
+      PARSE_MAX_STAGE,
+      normalizeConfig(config),
+      "Bench syntax",
+    );
+    const started = performance.now();
+    const syntax = buildSyntaxTree(token, source);
+    const elapsed = performance.now() - started;
+    if (index >= WARMUP) {
+      samples.push(elapsed);
+    }
+    nodes = countTreeNodes(syntax);
+  }
+  return { nodes, result: summarize(samples) };
 }
 
 function git(args: readonly string[]): string | null {
@@ -184,6 +212,7 @@ async function main(): Promise<void> {
     return prepared;
   });
   const serializedArticle = serializeWikitextRenderSnapshot(articlePrepared);
+  const articleSyntax = measureSyntax(articleSource);
   fixtures.push({
     name: "article-20k",
     kind: "regular",
@@ -192,10 +221,12 @@ async function main(): Promise<void> {
     sourceSummary: "headings, links, lists, tables, templates, refs and HTML blocks",
     nodeCounts: {
       semantic: flattenNodes(article.ast).length,
-      hast: countHast(articlePrepared.hast),
+      hast: countTreeNodes(articlePrepared.hast),
+      syntax: articleSyntax.nodes,
     },
     stages: {
       parse: await measure(() => parser.parse(articleSource, { pageName: "Bench article" })),
+      "syntax-convert": articleSyntax.result,
       prepare: articlePrepare.total,
       ...articlePrepare.phases,
       serialize: await measure(() => serializeWikitextRenderSnapshot(articlePrepared)),
@@ -217,17 +248,54 @@ async function main(): Promise<void> {
   });
 
   const dense = parser.parse(denseSource, { pageName: "Bench lists" });
+  const denseSyntax = measureSyntax(denseSource);
   fixtures.push({
     name: "dense-lists",
     kind: "dense-list",
     degraded: false,
     sourceChars: denseSource.length,
     sourceSummary: "2400 independent list items",
-    nodeCounts: { semantic: flattenNodes(dense.ast).length },
+    nodeCounts: { semantic: flattenNodes(dense.ast).length, syntax: denseSyntax.nodes },
     stages: {
       parse: await measure(() => parser.parse(denseSource, { pageName: "Bench lists" })),
+      "syntax-convert": denseSyntax.result,
     },
   });
+
+  for (const fixture of [
+    {
+      name: "syntax-wide-links",
+      source: Array.from({ length: 2_400 }, (_, index) => `[[Item ${index}|label]]`).join(" "),
+      summary: "2400 sibling links with repeated labels",
+      config: ZH_CONFIG,
+    },
+    {
+      name: "syntax-empty-parameters",
+      source: `{{T${"|".repeat(2_400)}}}`,
+      summary: "one template with 2400 empty parameters",
+      config: ZH_CONFIG,
+    },
+    {
+      name: "syntax-file-parameters",
+      source: Array.from(
+        { length: 600 },
+        (_, index) => `[[File:X.png|1px|alt=Test|link=https://example.com/${index}]]`,
+      ).join(" "),
+      summary: "600 files with size, alt and external link parameters (minimum config)",
+      config: MINIMUM_CONFIG,
+    },
+  ]) {
+    const syntax = measureSyntax(fixture.source, fixture.config);
+    fixtures.push({
+      name: fixture.name,
+      kind: "syntax",
+      degraded: false,
+      sourceChars: fixture.source.length,
+      sourceSummary: fixture.summary,
+      nodeCounts: { syntax: syntax.nodes },
+      stages: { "syntax-convert": syntax.result },
+    });
+  }
 
   const tableDocument = parser.parse(tableSource, { pageName: "Bench tables" });
   const tablePrepared = prepareWikitext(tableDocument);
@@ -239,7 +307,7 @@ async function main(): Promise<void> {
     sourceSummary: "40 tables with captions plus references",
     nodeCounts: {
       semantic: flattenNodes(tableDocument.ast).length,
-      hast: countHast(tablePrepared.hast),
+      hast: countTreeNodes(tablePrepared.hast),
     },
     stages: {
       prepare: await measure(() => {
@@ -375,13 +443,15 @@ async function main(): Promise<void> {
     `Node: ${report.environment.node}; parser: ${report.parser.name}@${report.parser.version}`,
     `Commit: ${report.git.commit ?? "unknown"}${report.git.dirty ? " (dirty)" : ""}`,
     "",
-    "| Fixture | Stage | Samples | Median (ms) | IQR (ms) |",
-    "| --- | --- | --- | --- | --- |",
+    "syntax-convert measures conversion of a fresh token tree; upstream parsing is excluded.",
+    "",
+    "| Fixture | Syntax nodes | Stage | Samples | Median (ms) | IQR (ms) |",
+    "| --- | --- | --- | --- | --- | --- |",
   ];
   for (const fixture of fixtures) {
     for (const [stage, result] of Object.entries(fixture.stages)) {
       lines.push(
-        `| ${fixture.name}${fixture.degraded ? " (degraded)" : ""} | ${stage} | ${result.samples.length} | ${result.median.toFixed(2)} | ${result.p25.toFixed(2)}–${result.p75.toFixed(2)} |`,
+        `| ${fixture.name}${fixture.degraded ? " (degraded)" : ""} | ${fixture.nodeCounts.syntax ?? "—"} | ${stage} | ${result.samples.length} | ${result.median.toFixed(2)} | ${result.p25.toFixed(2)}–${result.p75.toFixed(2)} |`,
       );
     }
   }
@@ -389,38 +459,6 @@ async function main(): Promise<void> {
   console.log(`Benchmark report written to ${REPORT_PATH}`);
 }
 
-const REQUIRED_STAGES = new Set([
-  "parse",
-  "prepare",
-  "prepare-clone",
-  "prepare-plugin",
-  "prepare-convert",
-  "prepare-rehype",
-  "prepare-assemble",
-  "serialize",
-  "restore",
-  "render",
-  "expand",
-  "expand:normalize",
-  "expand:page-syntax",
-  "expand:template",
-  "expand:evaluate",
-  "expand:fetch",
-  "expand:assemble",
-  "expand:final-syntax",
-  "expand:build",
-  "copy",
-]);
-
 describe("performance report", () => {
-  it("measures parse, prepare, render and expand and writes a report", async () => {
-    await main();
-    const report = JSON.parse(readFileSync(REPORT_PATH, "utf8")) as {
-      fixtures: readonly { stages: Record<string, unknown> }[];
-    };
-    const stages = new Set(report.fixtures.flatMap((fixture) => Object.keys(fixture.stages)));
-    for (const stage of REQUIRED_STAGES) {
-      expect(stages.has(stage)).toBe(true);
-    }
-  }, 600_000);
+  it("measures parse, prepare, render and expand and writes a report", main, 600_000);
 });

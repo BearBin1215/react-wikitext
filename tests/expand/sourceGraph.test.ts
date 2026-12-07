@@ -60,6 +60,49 @@ describe("source graph normalization", () => {
 });
 
 describe("expanded source mapping", () => {
+  it("expands parser functions inside file sizes without consuming following source", async () => {
+    const source = "[[File:X.png|x{{#if:{{#expr:7>=6}}|373|323}}px]]\nafter";
+    const result = await expandWikitext(source);
+    expect(result.expansion.status).toBe("complete");
+    expect(result.snapshot.source).toBe("[[File:X.png|x373px]]\nafter");
+    const mapped = mapSourceSpan(result.snapshot.graph, {
+      sourceId: result.snapshot.activeSourceId,
+      start: result.snapshot.source.indexOf("after"),
+      end: result.snapshot.source.length,
+    });
+    expect(mapped.coverage).toBe("complete");
+    expect(mapped.matches).toHaveLength(1);
+    expect(getSpanText(result.snapshot.graph, mapped.matches[0]!.to)).toBe("after");
+    expect(mapped.matches[0]!.precision).toBe("exact");
+  });
+
+  it("expands consecutive empty arguments and keeps following argument mappings exact", async () => {
+    const source = "{{T||a=|b=x|z}}";
+    const result = await expandWikitext(source, {
+      templates: {
+        "Template:T": "[{{{1|default}}}][{{{a|default}}}][{{{b}}}][{{{2}}}][{{{missing|}}}]",
+      },
+    });
+    const snapshot = result.snapshot;
+    expect(snapshot.source).toBe("[][][x][z][]");
+    expect(result.expansion.status).toBe("complete");
+    for (const value of ["x", "z"]) {
+      const start = snapshot.source.indexOf(value);
+      const mapped = mapSourceSpan(snapshot.graph, {
+        sourceId: snapshot.activeSourceId,
+        start,
+        end: start + 1,
+      });
+      expect(mapped.coverage).toBe("complete");
+      expect(mapped.matches).toHaveLength(1);
+      expect(mapped.matches[0]).toMatchObject({
+        to: { start: source.indexOf(value), end: source.indexOf(value) + 1 },
+        precision: "exact",
+      });
+      expect(getSpanText(snapshot.graph, mapped.matches[0]!.to)).toBe(value);
+    }
+  });
+
   it("maps argument output back to the page argument", async () => {
     const result = await expandWikitext("{{Echo|a}}{{Echo|b}}", { templates: TEMPLATES });
     const snapshot = result.snapshot;

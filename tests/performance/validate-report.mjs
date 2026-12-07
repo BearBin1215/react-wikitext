@@ -37,6 +37,7 @@ if (!report.git.commit) {
 const required = {
   "article-20k": [
     "parse",
+    "syntax-convert",
     "prepare",
     "prepare-clone",
     "prepare-plugin",
@@ -47,7 +48,10 @@ const required = {
     "restore",
     "render",
   ],
-  "dense-lists": ["parse"],
+  "dense-lists": ["parse", "syntax-convert"],
+  "syntax-wide-links": ["syntax-convert"],
+  "syntax-empty-parameters": ["syntax-convert"],
+  "syntax-file-parameters": ["syntax-convert"],
   "tables-references": ["prepare"],
   "provider-table-1k": ["copy"],
   "expand-repeated": [
@@ -91,6 +95,9 @@ for (const [name, stages] of Object.entries(required)) {
   }
   if (!fixture.nodeCounts || Object.keys(fixture.nodeCounts).length === 0) {
     fail(`fixture ${name} has no node counts`);
+  }
+  if (stages.includes("syntax-convert") && !(fixture.nodeCounts.syntax > 0)) {
+    fail(`fixture ${name} has no syntax node count`);
   }
 }
 const degraded = byName.get("expand-degraded");

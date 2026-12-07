@@ -67,25 +67,37 @@ describe("semantic AST construction", () => {
   });
 
   it("throws SOURCE_TOO_COMPLEX when syntax nesting is too deep", () => {
-    let token: TokenLike = { type: "leaf", toString: () => "" };
+    let token: TokenLike = { type: "leaf", toString: () => "", getRelativeIndex: () => 0 };
     for (let index = 0; index < 1_500; index++) {
       const child = token;
-      token = { type: "nested", childNodes: [child], toString: () => "" };
+      token = {
+        type: "nested",
+        childNodes: [child],
+        toString: () => "",
+        getRelativeIndex: () => 0,
+      };
     }
-    const rootToken: TokenLike = { type: "root", childNodes: [token], toString: () => "" };
+    const rootToken: TokenLike = {
+      type: "root",
+      childNodes: [token],
+      toString: () => "",
+      getRelativeIndex: () => 0,
+    };
     expect(() => buildSyntaxTree(rootToken, "")).toThrowError(WikitextParseError);
   });
 
   it("applies constructor budgets to the root and stops before later siblings", () => {
-    const leaf: TokenLike = { type: "text", toString: () => "a" };
+    const leaf: TokenLike = { type: "text", toString: () => "a", getRelativeIndex: () => 0 };
     const nested: TokenLike = {
       type: "paragraph",
       childNodes: [leaf],
       toString: () => "a",
+      getRelativeIndex: () => 0,
     };
     let siblingVisited = false;
     const sibling: TokenLike = {
       type: "text",
+      getRelativeIndex: () => 0,
       toString: () => {
         siblingVisited = true;
         return "b";
@@ -95,6 +107,7 @@ describe("semantic AST construction", () => {
       type: "root",
       childNodes: [nested, sibling],
       toString: () => "ab",
+      getRelativeIndex: () => 0,
     };
     expect(() => buildSyntaxTree(rootToken, "ab", { maxSyntaxNodes: 2 })).toThrowError(
       WikitextParseError,
@@ -106,10 +119,11 @@ describe("semantic AST construction", () => {
     const rootToken: TokenLike = {
       type: "root",
       childNodes: [
-        { type: "text", toString: () => "a" },
-        { type: "text", toString: () => "b" },
+        { type: "text", toString: () => "a", getRelativeIndex: () => 0 },
+        { type: "text", toString: () => "b", getRelativeIndex: () => 0 },
       ],
       toString: () => "ab",
+      getRelativeIndex: () => 0,
     };
     expect(buildSyntaxTree(rootToken, "ab", { maxSyntaxNodes: 3 }).children).toHaveLength(2);
     expect(() => buildSyntaxTree(rootToken, "ab", { maxSyntaxNodes: 2 })).toThrowError(

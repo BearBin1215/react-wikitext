@@ -127,6 +127,8 @@ function flattenOracle(node: OracleNode, path = "0"): Array<{ node: OracleNode; 
 interface RangeDifference {
   path: string;
   type: string;
+  actualPath: string;
+  actualType: string;
   expected: [number, number];
   actual: [number, number];
   zeroLength: boolean;
@@ -160,7 +162,9 @@ export function compareRanges(source: string, config?: ParserConfig): RangeDiffe
     if (!expected || !actual) {
       differences.push({
         path: expected?.path ?? actual?.path ?? String(index),
-        type: expected?.node.type ?? actual?.node.type ?? "missing",
+        type: expected ? (expected.node.type ?? "text") : "missing",
+        actualPath: actual?.node.id ?? "missing",
+        actualType: actual?.node.type ?? "missing",
         expected: expected?.node.range ?? [-1, -1],
         actual: actual?.node.range ? [actual.node.range[0], actual.node.range[1]] : [-1, -1],
         zeroLength: false,
@@ -169,10 +173,19 @@ export function compareRanges(source: string, config?: ParserConfig): RangeDiffe
     }
     const expectedRange = expected.node.range ?? [-1, -1];
     const actualRange: [number, number] = [actual.node.range[0], actual.node.range[1]];
-    if (expectedRange[0] !== actualRange[0] || expectedRange[1] !== actualRange[1]) {
+    const expectedType = expected.node.type ?? "text";
+    if (
+      expected.path !== actual.path ||
+      expected.path !== actual.node.id ||
+      expectedType !== actual.node.type ||
+      expectedRange[0] !== actualRange[0] ||
+      expectedRange[1] !== actualRange[1]
+    ) {
       differences.push({
         path: expected.path,
-        type: expected.node.type ?? actual.node.type,
+        type: expectedType,
+        actualPath: actual.node.id,
+        actualType: actual.node.type,
         expected: expectedRange,
         actual: actualRange,
         zeroLength: expectedRange[0] === expectedRange[1],

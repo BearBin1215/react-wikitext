@@ -22,6 +22,7 @@ export interface TokenLike {
   readonly extension?: string;
   readonly childNodes?: readonly TokenLike[];
   toString(): string;
+  getRelativeIndex(index: number): number;
 }
 
 interface UpstreamParser {

@@ -70,6 +70,7 @@ playground 的约束：
 - `pnpm bench` 生成 `test-results/bench/report.json` 与 `summary.md`，随后校验报告。运行错误、缺少必测阶段或空报告直接失败。
 - 必测阶段与阶段名以 `tests/performance/validate-report.mjs` 和基准配置为准；新增阶段需要同步校验器。
 - 阶段计时来自 `src/instrumentation.ts` 的 `WikitextStageSink`，默认关闭；基准通过编译与准备的 `profile` 选项按调用传入采样器，不存在模块级状态。
+- `syntax-convert` 单独测量 token 树到源码语法树的转换：每次先解析出新 token 树，解析与配置复制不计时，避免复用上游位置缓存；报告同时记录语法节点数。修改定位逻辑前先保存基准报告，运行后在同一环境对比普通文章、宽列表/链接、空参数与文件参数。`pnpm bench` 会重建基准输出目录，playground e2e 会清理整个 `test-results/`，需要保留的对照报告须另存到该目录之外。
 - 耗时变化只进入摘要，不设固定门槛。共享 CI 只适合同环境相对比较；更换机器或依赖后应重新建立基线。
 - 性能目标与规模策略见[总体架构](./architecture.md#8-性能与规模)。
 

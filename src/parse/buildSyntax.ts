@@ -9,7 +9,6 @@ import {
 import { createPositionIndex, type PositionIndex } from "../ast/position";
 import { extractAttributes, toSyntaxAttributes } from "./attributes";
 import { type TokenLike } from "./loadParser";
-import { resolveChildRange } from "./ranges";
 
 const PROP_KEYS = [
   "name",
@@ -55,7 +54,7 @@ function extractProps(token: TokenLike): Readonly<Record<string, WikitextPrimiti
 
 /**
  * 把上游 token 树转换为本包定义的源码语法树。
- * 浏览器 bundle 没有原生区间，需要按父节点文本顺序重建。
+ * 普通文本按顺序定位，空节点及带隐含语法间隔的内容使用上游相对位置。
  * @param rootToken 上游解析器返回的根 token。
  * @param source 归一化后的源码。
  * @param limits 构造预算；缺省时使用共享默认值。
@@ -73,8 +72,8 @@ export function buildSyntaxTree(
 
   const build = (
     token: TokenLike,
-    parentStart: number,
-    parentText: string,
+    start: number,
+    text: string,
     path: string,
     depth: number,
   ): WikitextSyntaxNode => {
@@ -92,36 +91,38 @@ export function buildSyntaxTree(
       );
     }
 
-    const rawText = token.toString();
-    const ownText = depth === 0 ? source : rawText;
-    const range: WikitextRange = [parentStart, parentStart + ownText.length];
+    const range: WikitextRange = [start, start + text.length];
     tokenRanges.set(token, range);
     const position = positions.position(range);
 
     const children: WikitextSyntaxNode[] = [];
     let cursor = 0;
+    let relativeIndicesReady = false;
     const childTokens = token.childNodes ?? [];
     for (const [index, child] of childTokens.entries()) {
       const childPath = `${path}.${index}`;
-      let searchCursor = cursor;
       const childText = child.toString();
-      // `image-parameter` 的名称与值分属不同 token，且不带 `=`；
-      // 参数以 `=` 开头时，子 token 的文本要从等号之后开始搜索。
-      if (token.type === "image-parameter" && childText && cursor === 0) {
-        const equals = parentText.indexOf("=");
-        if (equals >= 0 && childText !== parentText) {
-          searchCursor = equals + 1;
+      let childOffset: number;
+      if (
+        !childText ||
+        token.type === "include" ||
+        token.type === "ext" ||
+        token.type === "image-parameter"
+      ) {
+        if (!relativeIndicesReady) {
+          // 先计算末位兄弟的位置，避免宽节点逐个查询时反复扫描前面的兄弟。
+          if (childTokens.length > 1) {
+            token.getRelativeIndex(childTokens.length - 1);
+          }
+          relativeIndicesReady = true;
         }
+        childOffset = token.getRelativeIndex(index);
+      } else {
+        const match = text.indexOf(childText, cursor);
+        childOffset = match < 0 ? cursor : match;
       }
-      const resolved = resolveChildRange(child, parentText, parentStart, {
-        cursor: searchCursor,
-        lastChild: index === childTokens.length - 1,
-      });
-      const startOffset = resolved.start - parentStart;
-      const endOffset = resolved.end - parentStart;
-      const childSource = ownText.slice(startOffset, endOffset);
-      children.push(build(child, resolved.start, childSource, childPath, depth + 1));
-      cursor = resolved.nextCursor;
+      children.push(build(child, start + childOffset, childText, childPath, depth + 1));
+      cursor = childOffset + childText.length;
     }
 
     const rawAttributes = extractAttributes(token);

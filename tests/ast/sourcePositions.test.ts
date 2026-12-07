@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { flattenNodes, getSourceText, type WikitextNode } from "@/ast";
 import { parse } from "../helpers/parse";
+import { MINIMUM_CONFIG } from "../helpers/configs";
 
 function spanOf(node: WikitextNode | undefined): readonly [number, number] | undefined {
   return node?.origin ? [node.origin.start, node.origin.end] : undefined;
@@ -12,6 +13,35 @@ function texts(source: string): WikitextNode[] {
 }
 
 describe("semantic source positions", () => {
+  it("keeps empty template parameters and following values at their source offsets", () => {
+    const document = parse("{{T||a=|b=x}}");
+    const parameters = flattenNodes(document.ast).filter(
+      (node) => node.type === "templateParameter",
+    );
+    expect(parameters.map(spanOf)).toEqual([
+      [4, 4],
+      [5, 7],
+      [8, 11],
+    ]);
+    expect(parameters.map((node) => getSourceText(document, node))).toEqual(["", "a=", "b=x"]);
+    const value = flattenNodes(document.ast).find(
+      (node) => node.type === "text" && node.value === "x",
+    )!;
+    expect(spanOf(value)).toEqual([10, 11]);
+    expect(getSourceText(document, value)).toBe("x");
+  });
+
+  it("keeps file caption text on its own range in minimum config", () => {
+    const source = "[[File:X.png|alt=Test|link=https://example.com/x|[[A|label]]]]";
+    const document = parse(source, { config: MINIMUM_CONFIG });
+    const label = flattenNodes(document.ast).find(
+      (node) => node.type === "text" && node.value === "label",
+    )!;
+    expect(label).toBeDefined();
+    expect(spanOf(label)).toEqual([source.indexOf("label"), source.indexOf("label") + 5]);
+    expect(getSourceText(document, label)).toBe("label");
+  });
+
   it("keeps trimmed heading text pointing at the real source", () => {
     const document = parse("==  Head  ==");
     const text = flattenNodes(document.ast).find((node) => node.type === "text");
