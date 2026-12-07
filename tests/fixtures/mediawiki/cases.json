@@ -12,6 +12,25 @@
     "table-multiline-cell": "{|\n| a\nb\nc\n|}",
     "table-cell-block-html": "{|\n| a\n<div>x</div>\nb\n|}",
     "quote-line-break": "''a\nb''",
-    "quote-nested-order": "''a'''b''''"
+    "quote-nested-order": "''a'''b''''",
+    "references-basic": "a<ref>first</ref>b<ref>''second''</ref><references/>",
+    "references-batches": "a<ref name=\"x\">first</ref><references/>b<ref name=\"x\">second</ref><ref>third</ref><references/>",
+    "references-groups": "a<ref group=\"g\">g first</ref><ref>default</ref><references group=\"g\"/>b<ref group=\"g\">g second</ref><references/><references group=\"g\"/>",
+    "references-list-definition": "a<ref name=\"a\" group=\"g\"/><references group=\"g\"><ref name=\"a\">group note</ref></references>",
+    "references-list-direction": "<ref name=\"x\"/><references><ref name=\"x\" dir=\"rtl\">body</ref></references>",
+    "references-repeated-definition": "a<ref name=\"a\">same</ref><ref name=\"a\">same</ref><references/>",
+    "references-empty-list": "abc<references/>def",
+    "references-empty-line": "a\n<references/>\nb",
+    "references-empty-spacing": "a\n<references/>\n\nb",
+    "references-empty-spacing-multiple": "a\n\n<references/>\n\n<references/>\nb",
+    "references-empty-spacing-end": "a\n<references/>\n",
+    "references-filled-spacing": "a<ref>note</ref>\n<references/>\n\nb\n<references/>\n\nc",
+    "references-wrapped": "a<ref>x</ref><span><references/></span>b",
+    "references-table-cell": "{|\n| a<ref>x</ref><references/>b\n|}",
+    "references-before-use": "abc<references/>def<ref>later</ref>",
+    "references-responsive-disabled": "a<ref>note</ref><references responsive=\"0\"/>",
+    "references-direction": "a<ref dir=\"RTL\">note</ref><references/>",
+    "references-follow": "a<ref name=\"a\">first</ref><ref follow=\"a\">second</ref><references/>",
+    "references-block-content": "a<ref>\n* first\n* second\n</ref><references/>"
   }
 }

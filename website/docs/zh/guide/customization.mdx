@@ -85,26 +85,36 @@ import "react-wikitext/tokens.css"; // 只有变量
 />
 ```
 
-| 字段                         | 默认值                          |
-| ---------------------------- | ------------------------------- |
-| `templateNotExpanded`        | `Template not expanded`         |
-| `parserFunctionNotEvaluated` | `Parser function not evaluated` |
-| `filePlaceholder`            | `File`                          |
-| `reference`                  | `Reference`                     |
-| `toc`                        | `Contents`                      |
-| `tocHide`                    | `hide`                          |
-| `tocShow`                    | `show`                          |
-| `tocToggle`                  | `Toggle table of contents`      |
-| `categories`                 | `Categories`                    |
-| `unknownNode`                | `Unsupported node`              |
-| `redirectTo`                 | `Redirect to`                   |
-| `blockedLink`                | `Blocked link`                  |
-| `blockedHtml`                | `Blocked HTML`                  |
-| `renderFailed`               | `Render failed`                 |
-| `nestedTableUnsupported`     | `Nested table not supported`    |
-| `pageDoesNotExist`           | `(page does not exist)`         |
+| 字段                           | 默认值                                                                  |
+| ------------------------------ | ----------------------------------------------------------------------- |
+| `templateNotExpanded`          | `Template not expanded`                                                 |
+| `parserFunctionNotEvaluated`   | `Parser function not evaluated`                                         |
+| `filePlaceholder`              | `File`                                                                  |
+| `reference`                    | `Reference`                                                             |
+| `referenceError`               | `Cite error`                                                            |
+| `referenceMissingContent`      | `No text was provided for reference "{name}".`                          |
+| `referenceDuplicateDefinition` | `Reference "{name}" is defined more than once with different content.`  |
+| `referenceInvalidParameter`    | `Invalid {tag} parameter: {parameter}.`                                 |
+| `referenceEmpty`               | `An unnamed reference must have content.`                               |
+| `referenceNested`              | `Nested <ref> or <references> tags are not allowed here.`               |
+| `referenceGroupMismatch`       | `Reference "{name}" belongs to a different group: "{group}".`           |
+| `referenceListUnused`          | `Reference "{name}" is defined in the list but was not used before it.` |
+| `toc`                          | `Contents`                                                              |
+| `tocHide`                      | `hide`                                                                  |
+| `tocShow`                      | `show`                                                                  |
+| `tocToggle`                    | `Toggle table of contents`                                              |
+| `categories`                   | `Categories`                                                            |
+| `unknownNode`                  | `Unsupported node`                                                      |
+| `redirectTo`                   | `Redirect to`                                                           |
+| `blockedLink`                  | `Blocked link`                                                          |
+| `blockedHtml`                  | `Blocked HTML`                                                          |
+| `renderFailed`                 | `Render failed`                                                         |
+| `nestedTableUnsupported`       | `Nested table not supported`                                            |
+| `pageDoesNotExist`             | `(page does not exist)`                                                 |
 
 实际生效的文案会写入 `WikitextRenderSnapshot.meta.labels`，视图与组件读取同一份文案。
+
+引用错误文案中的 `{name}`、`{group}`、`{tag}` 与 `{parameter}` 按字段替换为对应名称，结果按纯文本显示。例如可将 `referenceMissingContent` 设为 `引用 {name} 缺少正文。`。
 
 下面的示例同时覆盖主题变量与占位文案，可以直接看到两者对输出的影响：
 

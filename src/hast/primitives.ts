@@ -32,13 +32,17 @@ export interface ReferenceEntry {
   readonly name?: string;
   readonly markers: Element[];
   definition?: WikitextReference;
+  direction?: string;
+  warning?: Element;
+  readonly continuations: WikitextReference[];
 }
 
-/** 一个引用分组的已收集条目。 */
+/** 分组批次；每次收集引用后至少含一个脚注或无目标续文。 */
 export interface ReferenceGroupState {
   readonly name: string;
   readonly entries: ReferenceEntry[];
   readonly namedEntries: Map<string, ReferenceEntry>;
+  readonly orphans: WikitextReference[];
 }
 
 /** 整篇文档的引用收集状态。 */

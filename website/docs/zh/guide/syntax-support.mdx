@@ -75,10 +75,10 @@ description: 常见 wikitext 构造在默认管线中的输出与状态速查。
 | `<nowiki>`                                                | 渲染 | 纯文本                                              | 不解析链接或模板                                                             |
 | `<noinclude>`、`<includeonly>`、`<onlyinclude>`           | 渲染 | 按页面视图规则保留或隐藏内容                        | 隐藏 `includeonly` 内容，去掉 `noinclude`/`onlyinclude` 标签后渲染内容       |
 | `<pre>`                                                   | 渲染 | 保留空白                                            | 内部按纯文本处理，不展开 `<nowiki>` 等标签                                   |
-| `<ref>`                                                   | 渲染 | `<sup class="reference wikitext-ref">` + 分组引用区 | 命名引用复用，`group` 分组；重复定义产生诊断                                 |
+| `<ref>`                                                   | 渲染 | `<sup class="reference wikitext-ref">` + 分组引用区 | 同批命名引用复用，`group` 分组；正文冲突产生诊断                             |
 | `<references>`                                            | 渲染 | 分组引用区                                          | 指定列表位置，可在标签内定义命名脚注。见[参考文献](./rendering.mdx#参考文献) |
 | `<syntaxhighlight>`                                       | 渲染 | `<pre><code class="language-*">` 原文               | 输出语言 class，不接语法高亮                                                 |
-| `<poem>`                                                  | 渲染 | `<div class="wikitext-poem">` + `<p>` 分节          | 空行分节，段内换行输出 `<br>`                                                |
+| `<poem>`                                                  | 渲染 | `<div class="wikitext-poem">` + `<p>` 分节          | 始终作为块级内容；空行分节，段内换行输出 `<br>`                              |
 | `templatestyles`、`chem`、`score`、`timeline`、`mapframe` | 降级 | 块级源码卡片                                        | 不加载样式表、公式、乐谱、时间线或地图                                       |
 | 其他受支持的扩展                                          | 渲染 | 按标签处理                                          | `semanticComponents.extension` 可覆盖                                        |
 | 其他未专门支持的扩展                                      | 降级 | 源码卡片                                            | 独立成行时按块级展示                                                         |
@@ -88,7 +88,7 @@ description: 常见 wikitext 构造在默认管线中的输出与状态速查。
 | 结构               | 行为                                                                                 |
 | ------------------ | ------------------------------------------------------------------------------------ |
 | 目录               | 阈值可通过 `toc` 调整；`__TOC__` 指定位置，`__FORCETOC__` 强制生成，`__NOTOC__` 优先 |
-| 引用区             | 默认位于正文之后、分类底栏之前；`<references/>` 可指定分组位置                       |
+| 引用区             | `<references/>` 输出该组当前批次；余下脚注位于正文之后、分类底栏之前                 |
 | 分类               | 汇总到文末 `div#catlinks.catlinks.wikitext-categories`                               |
 | 重定向             | 首行 `#REDIRECT` 渲染横幅并跳过正文                                                  |
 | 无法识别的语义节点 | 源码卡片 + 诊断，不中断整页                                                          |

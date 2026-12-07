@@ -1,10 +1,8 @@
-/** 文末引用列表的 class；最终整理据此写入条目 id。 */
+/** 引用列表的 class；最终整理据此写入条目 id。 */
 export const REFERENCE_LIST_CLASS = "wikitext-references__list";
-/** 引用区的 class；每个分组一个引用区。 */
+/** 引用区的 class；同组可按标记位置分成多批。 */
 export const REFERENCE_SECTION_CLASS = "wikitext-references";
-/** `<references>` 占位节点的 class；最终整理替换为对应分组引用区。 */
-export const REFERENCE_PLACEHOLDER_CLASS = "wikitext-references-placeholder";
-/** 引用分组属性；同时用于占位与生成的引用区。 */
+/** 生成引用区的分组属性。 */
 export const REFERENCE_GROUP_PROPERTY = "dataWikitextReferences";
 /** 注释项回链的 class；恢复快照时先移除旧回链再重建。 */
 export const REFERENCE_BACKLINK_CLASS = "wikitext-references__backlink";
@@ -33,10 +31,14 @@ function nameSegment(name: string | undefined): string | undefined {
   return normalized || undefined;
 }
 
-/** 引用条目 id；命名引用为 `cite_note-{name}-{key}`，匿名为 `cite_note-{key}`。 */
-export function referenceNoteId(anchor: ReferenceAnchor): string {
+/** 引用条目 id；无编号续文只使用名称，普通脚注同时包含全局 key。 */
+export function referenceNoteId(anchor: { readonly name: string }): string;
+export function referenceNoteId(anchor: ReferenceAnchor): string;
+export function referenceNoteId(anchor: { readonly name?: string; readonly key?: number }): string {
   const name = nameSegment(anchor.name);
-  return name ? `cite_note-${name}-${anchor.key}` : `cite_note-${anchor.key}`;
+  return name
+    ? `cite_note-${name}${anchor.key === undefined ? "" : `-${anchor.key}`}`
+    : `cite_note-${anchor.key}`;
 }
 
 /** 正文中引用上标的 id；命名引用带出现序号，匿名引用只使用 key。 */
@@ -45,5 +47,5 @@ export function referenceSupId(anchor: ReferenceAnchor, occurrence: number): str
   if (!name) {
     return `cite_ref-${anchor.key}`;
   }
-  return `cite_ref-${name}_${anchor.key}-${Math.max(occurrence - 1, 0)}`;
+  return `cite_ref-${name}_${anchor.key}-${Math.max(occurrence - 1, 0)}`.replace(/_+/gu, "_");
 }

@@ -85,26 +85,36 @@ All user-visible placeholders and notices come from `labels`. Prepare options ac
 />
 ```
 
-| Field                        | Default                         |
-| ---------------------------- | ------------------------------- |
-| `templateNotExpanded`        | `Template not expanded`         |
-| `parserFunctionNotEvaluated` | `Parser function not evaluated` |
-| `filePlaceholder`            | `File`                          |
-| `reference`                  | `Reference`                     |
-| `toc`                        | `Contents`                      |
-| `tocHide`                    | `hide`                          |
-| `tocShow`                    | `show`                          |
-| `tocToggle`                  | `Toggle table of contents`      |
-| `categories`                 | `Categories`                    |
-| `unknownNode`                | `Unsupported node`              |
-| `redirectTo`                 | `Redirect to`                   |
-| `blockedLink`                | `Blocked link`                  |
-| `blockedHtml`                | `Blocked HTML`                  |
-| `renderFailed`               | `Render failed`                 |
-| `nestedTableUnsupported`     | `Nested table not supported`    |
-| `pageDoesNotExist`           | `(page does not exist)`         |
+| Field                          | Default                                                                 |
+| ------------------------------ | ----------------------------------------------------------------------- |
+| `templateNotExpanded`          | `Template not expanded`                                                 |
+| `parserFunctionNotEvaluated`   | `Parser function not evaluated`                                         |
+| `filePlaceholder`              | `File`                                                                  |
+| `reference`                    | `Reference`                                                             |
+| `referenceError`               | `Cite error`                                                            |
+| `referenceMissingContent`      | `No text was provided for reference "{name}".`                          |
+| `referenceDuplicateDefinition` | `Reference "{name}" is defined more than once with different content.`  |
+| `referenceInvalidParameter`    | `Invalid {tag} parameter: {parameter}.`                                 |
+| `referenceEmpty`               | `An unnamed reference must have content.`                               |
+| `referenceNested`              | `Nested <ref> or <references> tags are not allowed here.`               |
+| `referenceGroupMismatch`       | `Reference "{name}" belongs to a different group: "{group}".`           |
+| `referenceListUnused`          | `Reference "{name}" is defined in the list but was not used before it.` |
+| `toc`                          | `Contents`                                                              |
+| `tocHide`                      | `hide`                                                                  |
+| `tocShow`                      | `show`                                                                  |
+| `tocToggle`                    | `Toggle table of contents`                                              |
+| `categories`                   | `Categories`                                                            |
+| `unknownNode`                  | `Unsupported node`                                                      |
+| `redirectTo`                   | `Redirect to`                                                           |
+| `blockedLink`                  | `Blocked link`                                                          |
+| `blockedHtml`                  | `Blocked HTML`                                                          |
+| `renderFailed`                 | `Render failed`                                                         |
+| `nestedTableUnsupported`       | `Nested table not supported`                                            |
+| `pageDoesNotExist`             | `(page does not exist)`                                                 |
 
 The effective labels are written to `WikitextRenderSnapshot.meta.labels`; the view and components read the same strings.
+
+The placeholders `{name}`, `{group}`, `{tag}`, and `{parameter}` in reference error labels are replaced with the corresponding names and rendered as plain text.
 
 The preview below overrides both theme variables and placeholder labels so you can see the effect:
 

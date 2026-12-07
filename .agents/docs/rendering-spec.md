@@ -38,7 +38,7 @@
 - 注释独占行（允许前后空格或制表符，可连续多个注释）位于前一换行之后、行尾有换行时整行连同换行被吞并，不参与分段；文档第一行不吞并。该行的注释删除后，残留的空白与换行一并移除，不会折叠成多余空格；注释节点仍保留在语义树中。
 - 类别行按内容行参与分段；行为开关行按空行处理；两者本身都不进入正文。标题吸收的尾部换行（`heading-trail`）不产生 `lineBreak`。
 - 连续的行内 token 与 text 行聚合为 `paragraph`；标题、列表、表格、水平线、重定向、块级 HTML、独占一行的块级结构会结束当前段落并清空待定的段落标签，其后的空行重新计数。
-- 块级 HTML（开标签与未配对的闭合标签）、块级扩展标签与块级文件出现在一行中间时，段落从该行行首断开：此前各行组成一段，本行标签前后的文字与前面的段落分离，是否包成段落见下一条；标签前只剩空的行内元素（如未闭合的行内标签）时不生成段落。`<references/>` 与禁止标签对不适用这条规则，仍按标签位置结束段落。
+- 块级 HTML（开标签与未配对的闭合标签）、块级扩展标签与块级文件出现在一行中间时，段落从该行行首断开：此前各行组成一段，本行标签前后的文字与前面的段落分离，是否包成段落见下一条；标签前只剩空的行内元素（如未闭合的行内标签）时不生成段落。禁止标签对仍按标签位置结束段落；`<references/>` 由 HAST 阶段根据是否有列表输出决定段落边界。
 - 散落文字（块级结构前后与块级结构之间的裸文本）是否包成段落由容器决定：文档根与 `blockquote` 内容包成 `paragraph`（对应 MediaWiki 的 HTML 整理阶段只为 body/blockquote 下的裸文本补 `<p>`）；表格单元格与 `blockquote` 以外的块级 HTML 容器内直接输出行内节点。散落文字会与后续仍含块级结构的行（中间至多隔一个空行）中标签前后的文字合并；遇到普通行、标题、列表、表格、预格式化或连续两个空行时，这段文字在所在行结束，后续内容另起段落。
 - 空白文本不产生段落；只有空白缓冲时直接丢弃。
 - 段落是语义节点，带 `origin` 合并区间；不写回源码语法树。空行生成的 `lineBreak` 不带 `origin`。
@@ -278,15 +278,16 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 ### 7.4 引用
 
 - 正文引用在各自分组中编号，输出为 `sup.reference.wikitext-ref`，点击序号可跳到脚注。非默认分组的序号带组名，例如 `g 1`。链接的可读名称由 `labels.reference` 与该序号组成。上标的 `title` 使用解码后的脚注定义源码。
-- 命名引用按分组和名称复用首次使用时分配的编号。后续定义可补齐正文。重复定义时保留第一份内容，并报告 `REFERENCE_DUPLICATE_DEFINITION`。生成脚注列表时，仍缺内容的条目报告 `REFERENCE_MISSING_CONTENT`。
+- 命名引用在本组当前批次中复用编号；正文或列表内定义可以补齐本批次尚缺的正文。相同源码的定义可重复使用；同名不同内容时保留首次定义，在脚注末尾显示错误并报告 `REFERENCE_DUPLICATE_DEFINITION`。仍缺内容的命名引用在脚注处显示错误并报告 `REFERENCE_MISSING_CONTENT`。空的匿名引用不分配编号，原位显示错误。
 - id 采用 Cite 1.43 的全局 key 规则：匿名引用为 `cite_note-{key}` / `cite_ref-{key}`；命名引用为 `cite_note-{name}-{key}` / `cite_ref-{name}_{key}-{occurrence}`（出现序号从 0 开始）。分组不进入 id；组内序号只用于显示。
-- 每个分组生成一个 `div.wikitext-references[role="doc-endnotes"]`，脚注由 `ol.references` 下的 `li` 承载，正文放在 `span.reference-text` 中。最终整理将列表放到同组第一个 `<references>` 标记的位置，其余标记移除。没有标记的列表放在正文之后、分类底栏之前。省略 `group` 的标记匹配默认组。
-- `<references>` 内的 `<ref>` 定义可以补齐前文同组的命名引用。未指定 `group` 时继承外层分组。定义只提供脚注内容，正文中的引用才生成上标。列表属性只处理 `group`。
-- `<references>` 会在标签处结束当前段落。没有对应列表时，标记的位置没有可见输出。
-- 回链位于引用内容之前：单个引用是 `^` 链接；同一命名引用多次出现时按 `1.0`、`1.1` 顺序生成多个 `<sup>` 链接。回链链接同时带 `wikitext-references__backlink`、`role="doc-backlink"` 与可读名称；恢复快照时会先移除旧回链再重建。
-- 组内条目超过 10 个时引用区追加 `mw-references-columns`。
-- 引用内容按语义子树渲染（链接、列表、表格、模板占位、文本等），这些节点随后进入 HAST 索引，`WikitextFragment` 可以渲染 `ref` 的子节点。引用区内部再次出现的 `ref` 不参与编号，渲染为无序号占位。
-- `semanticComponents.reference` 可替换 `<sup>`，并通过 `number` 读取序号；引用区仍会生成。`semanticComponents.extension` 覆盖其他扩展标签，不覆盖 `ref`。
+- 每个 `<references>` 在转换时输出本组截至当前位置的脚注，并清空本组命名表与显示编号；全局 key 继续递增。没有匹配标记的引用放在正文之后、分类底栏之前。默认容器为 `div.mw-references-wrap.wikitext-references[role="doc-endnotes"] > ol.references`，脚注正文放在 `span.reference-text` 中；缺失正文的错误直接作为列表项内容。
+- `<references>` 内定义只补齐此前使用过的同组命名引用。未指定 `group` 时继承外层分组。无名、空正文、未使用或分组冲突的定义在列表之后显示错误并报告 `REFERENCE_INVALID_DEFINITION`；非法参数报告 `REFERENCE_INVALID`。
+- 空的 `<references>` 不产生输出，也不拆开行内段落；独占行时按空行参与连续空行计数。归一化在节点 `data.wikitextReferenceSpacing` 中记录相邻空行状态，HAST 转换按列表是否有输出合并空行并生成段落与 `br`。有列表时由 HAST 转换在标记处拆开段落，包含行内容器包住列表的情况。
+- 回链位于引用内容之前：单个引用是 `↑` 链接；同一命名引用多次出现时按 `1.0`、`1.1` 顺序生成多个 `<sup>` 链接。回链链接同时带 `wikitext-references__backlink`、`role="doc-backlink"` 与可读名称；恢复快照时按列表项全局 key 对应上标，先移除旧回链再重建。每个上标关联自己的语义节点。
+- 本批条目超过 10 个时引用区追加 `mw-references-columns`。`responsive="0"` 时直接输出带 `wikitext-references[role="doc-endnotes"]` 的 `ol.references`，不带分栏容器；其余属性值开启响应式布局。
+- `dir` 大小写不敏感，只接受 `ltr` / `rtl`，脚注列表项带 `mw-cite-dir-ltr` / `mw-cite-dir-rtl`。`follow` 将正文接到此前同名脚注之后，不产生上标；找不到此前目标时保留独立的无编号续文，使用合法的 `li` 结构，不照搬 Cite 的 `ol > p`。
+- 引用内容按语义子树渲染，这些节点进入 HAST 索引，`WikitextFragment` 可以渲染 `ref` 的子节点。非法嵌套显示 Cite 错误。错误文案由 `labels` 提供并按纯文本替换名称；保留 `error.mw-ext-cite-error` 与库错误样式。
+- `semanticComponents.reference` 可替换 `<sup>`，并通过 `number` 读取序号；引用区仍会生成。`semanticComponents.extension` 覆盖其他扩展标签，不覆盖 `ref` 或 `references`。
 
 ### 7.5 目录
 
@@ -319,7 +320,7 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 各扩展标签的输出实现在 `extensions.ts`，需要保持的约定：
 
 - `nowiki` 只输出纯文本；`pre` 与 `syntaxhighlight` 使用 `pre` 元素，不做语法高亮。`pre` 的内部原文按纯文本保留，不处理其中的 `<nowiki>` 等标签。
-- `poem` 按空行分段，段内换行输出 `br`；`gallery` 逐行经 `resolveImage` 出图，未授权时显示文件名与说明，DOM 为本库的 `figure` 结构。`gallery` 与 MediaWiki 一致：跳过空行、`#` 开头的注释行与文件名段含注释的行，并删除说明文字中的注释。
+- `poem` 始终按块级内容处理，按空行分段，段内换行输出 `br`；`gallery` 逐行经 `resolveImage` 出图，未授权时显示文件名与说明，DOM 为本库的 `figure` 结构。`gallery` 与 MediaWiki 一致：跳过空行、`#` 开头的注释行与文件名段含注释的行，并删除说明文字中的注释。
 - `references` 见[引用](#74-引用)。`math` 将公式源码放进 `<code class="wikitext-math">`。
 - 未专门支持的标签保留名称、属性与内部原文。渲染时显示源码卡片并报告 `EXTENSION_UNSUPPORTED`。
 - `block` 对块级扩展标签始终为 `true`，其他标签只在独立成行时标记为块级。

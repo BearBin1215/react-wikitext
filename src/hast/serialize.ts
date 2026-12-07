@@ -20,7 +20,7 @@ import {
   type WikitextResolvedPolicy,
   type WikitextRoot,
 } from "../ast/model";
-import { WIKITEXT_LABEL_KEYS, type WikitextLabels } from "../ast/labels";
+import { REFERENCE_LABEL_DEFAULTS, WIKITEXT_LABEL_KEYS, type WikitextLabels } from "../ast/labels";
 import { isRecord, isStringArray } from "../shared/guards";
 
 /**
@@ -249,10 +249,14 @@ export function restoreWikitextRenderSnapshot(value: unknown): WikitextRenderSna
   if (violation) {
     invalid(violation);
   }
-  assertMeta(value.meta);
+  // 同一 schema 的早期快照可能缺少引用文案；补齐时不修改调用方的数据。
+  const meta =
+    isRecord(value.meta) && isRecord(value.meta.labels)
+      ? { ...value.meta, labels: { ...REFERENCE_LABEL_DEFAULTS, ...value.meta.labels } }
+      : value.meta;
+  assertMeta(meta);
   assertHeadings(value.headings);
   assertDiagnostics(value.diagnostics);
-  const meta = value.meta;
   const diagnostics = [...(value.diagnostics as readonly WikitextDiagnostic[])];
   const sanitized = sanitizeHast(hast as unknown as Root, meta.policy, diagnostics);
   const finalized = finalizeHast(sanitized, {

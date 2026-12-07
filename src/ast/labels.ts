@@ -8,6 +8,22 @@ export interface WikitextLabels {
   filePlaceholder: string;
   /** 引用链接的可读名称；与序号一起构成 aria-label。 */
   reference: string;
+  /** 引用错误的前缀。 */
+  referenceError: string;
+  /** 缺少引用正文；{name} 为引用名。 */
+  referenceMissingContent: string;
+  /** 同名引用正文冲突；{name} 为引用名。 */
+  referenceDuplicateDefinition: string;
+  /** 非法引用参数；{tag} 为标签名，{parameter} 为参数名。 */
+  referenceInvalidParameter: string;
+  /** 未命名引用缺少正文。 */
+  referenceEmpty: string;
+  /** 引用标签嵌套错误。 */
+  referenceNested: string;
+  /** 列表内定义的分组不一致；{name} 为引用名，{group} 为分组名。 */
+  referenceGroupMismatch: string;
+  /** 列表内定义未在前文使用；{name} 为引用名。 */
+  referenceListUnused: string;
   /** 目录标题。 */
   toc: string;
   /** 目录折叠控件的“隐藏”文案。 */
@@ -40,6 +56,14 @@ export const WIKITEXT_LABEL_KEYS = [
   "parserFunctionNotEvaluated",
   "filePlaceholder",
   "reference",
+  "referenceError",
+  "referenceMissingContent",
+  "referenceDuplicateDefinition",
+  "referenceInvalidParameter",
+  "referenceEmpty",
+  "referenceNested",
+  "referenceGroupMismatch",
+  "referenceListUnused",
   "toc",
   "tocHide",
   "tocShow",
@@ -54,12 +78,26 @@ export const WIKITEXT_LABEL_KEYS = [
   "pageDoesNotExist",
 ] as const satisfies ReadonlyArray<keyof WikitextLabels>;
 
+/** 引用错误文案；同一 schema 的早期快照可省略这些字段。 */
+export const REFERENCE_LABEL_DEFAULTS = Object.freeze({
+  referenceError: "Cite error",
+  referenceMissingContent: 'No text was provided for reference "{name}".',
+  referenceDuplicateDefinition:
+    'Reference "{name}" is defined more than once with different content.',
+  referenceInvalidParameter: "Invalid {tag} parameter: {parameter}.",
+  referenceEmpty: "An unnamed reference must have content.",
+  referenceNested: "Nested <ref> or <references> tags are not allowed here.",
+  referenceGroupMismatch: 'Reference "{name}" belongs to a different group: "{group}".',
+  referenceListUnused: 'Reference "{name}" is defined in the list but was not used before it.',
+});
+
 /** 默认英文文案；冻结以避免宿主修改默认值影响后续准备。 */
 export const DEFAULT_WIKITEXT_LABELS: WikitextLabels = Object.freeze({
   templateNotExpanded: "Template not expanded",
   parserFunctionNotEvaluated: "Parser function not evaluated",
   filePlaceholder: "File",
   reference: "Reference",
+  ...REFERENCE_LABEL_DEFAULTS,
   toc: "Contents",
   tocHide: "hide",
   tocShow: "show",

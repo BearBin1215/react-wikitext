@@ -2,12 +2,10 @@ import type { Element, ElementContent, Properties } from "hast";
 import {
   isWikitextParentNode,
   type WikitextCategory,
-  type WikitextExtension,
   type WikitextFile,
   type WikitextHtmlElement,
   type WikitextLink,
   type WikitextNode,
-  type WikitextReference,
 } from "../ast/model";
 import { getFileParameters } from "../ast/helpers";
 import { fileLayoutIsBlock } from "../ast/file-options";
@@ -26,26 +24,17 @@ import {
   withClassName,
   type BuildContext,
   type LinkState,
-  type ReferenceEntry,
-  type ReferenceGroupState,
   type ReferenceState,
 } from "./primitives";
 import { extensionElement } from "./extensions";
-import {
-  REFERENCE_COLUMNS_CLASS,
-  REFERENCE_GROUP_PROPERTY,
-  REFERENCE_LIST_CLASS,
-  REFERENCE_PLACEHOLDER_CLASS,
-  REFERENCE_SECTION_CLASS,
-  REFERENCE_TEXT_CLASS,
-  REFERENCE_WRAP_CLASS,
-  referenceGroupName,
-  referenceNoteId,
-} from "./references";
+import { referenceElement, referenceList, remainingReferences } from "./cite";
+import { REFERENCE_GROUP_PROPERTY } from "./references";
 import { applyTableLayout } from "./tableLayout";
 import { TOC_DATA_PROPERTY, TOC_PLACEHOLDER_CLASS } from "./toc";
 import { clampDimension, sanitizeHref, sanitizeImageUrl } from "./sanitize";
 import { isExternalHref } from "../shared/url";
+import { referenceSpacing, type ReferenceSpacing } from "../shared/referenceSpacing";
+import { RENDER_MAX_HAST_NODES } from "../ast/limits";
 import type {
   WikitextHastHandler,
   WikitextLinkRequest,
@@ -123,10 +112,6 @@ function isIgnorableInline(node: WikitextNode): boolean {
     node.type === "comment" ||
     (node.type === "text" && node.value.trim() === "")
   );
-}
-
-function hasVisibleContent(nodes: readonly WikitextNode[]): boolean {
-  return nodes.some((node) => !isIgnorableInline(node));
 }
 
 /** MediaWiki 标题文本中等价于空白的字符：下划线、各类空格与行分隔符。 */
@@ -231,39 +216,150 @@ function categoriesFooter(
 function paragraphElement(
   context: BuildContext,
   node: Extract<WikitextNode, { type: "paragraph" }>,
+  leadingBlank?: ElementContent[],
 ): ElementContent | ElementContent[] | null {
   // 段内的 `__TOC__` 移到段落外，避免把块级目录放进 `<p>`；`__NOTOC__` 或选项关闭时不放目录。
   const markerIndex =
     context[TOC_STATE].mode === "marker" ? node.children.findIndex(isTocSwitch) : -1;
-  const content =
+  let content =
     markerIndex >= 0
       ? node.children.filter((_child, index) => index !== markerIndex)
       : node.children;
-  const paragraph = hasVisibleContent(content)
-    ? element("p", { className: ["wikitext-paragraph"] }, convertChildren(context, content), node)
-    : undefined;
+  if (leadingBlank !== undefined) {
+    let leading = true;
+    content = content.filter((child) => {
+      if (
+        leading &&
+        (child.type === "lineBreak" || (child.type === "text" && child.value.trim() === ""))
+      ) {
+        return false;
+      }
+      if (!isIgnorableInline(child)) {
+        leading = false;
+      }
+      return true;
+    });
+  }
+  const converted = [...(leadingBlank ?? []), ...convertChildren(context, content)];
+  // 空引用列表直接消失；有输出时才在标记处拆分段落，避免生成 <p><div>。
+  const paragraphs: ElementContent[] = [];
+  let inline: ElementContent[] = [];
+  const flush = (): void => {
+    if (inline.some((child) => child.type !== "text" || child.value.trim() !== "")) {
+      paragraphs.push(element("p", { className: ["wikitext-paragraph"] }, inline, node));
+    }
+    inline = [];
+  };
+  for (const child of converted) {
+    if (containsReferenceList(child) || (child.type === "element" && child.tagName === "p")) {
+      flush();
+      paragraphs.push(child);
+    } else {
+      inline.push(child);
+    }
+  }
+  flush();
   if (markerIndex < 0) {
-    return paragraph ?? null;
+    return paragraphs;
   }
   const placeholder = tocPlaceholder();
-  if (!paragraph) {
+  if (paragraphs.length === 0) {
     return placeholder;
   }
   const before = node.children.slice(0, markerIndex).every(isIgnorableInline);
-  return before ? [placeholder, paragraph] : [paragraph, placeholder];
+  return before ? [placeholder, ...paragraphs] : [...paragraphs, placeholder];
+}
+
+/** 行内容器可以包住引用列表；其外层段落同样需要在这里断开。 */
+function containsReferenceList(node: ElementContent): boolean {
+  return (
+    node.type === "element" &&
+    (node.properties[REFERENCE_GROUP_PROPERTY] !== undefined ||
+      node.children.some(containsReferenceList))
+  );
 }
 
 function convertChildren(context: BuildContext, nodes: readonly WikitextNode[]): ElementContent[] {
   const result: ElementContent[] = [];
+  let gap: ReferenceSpacing | undefined;
+  let blank: ElementContent[] = [];
+  const flushBlank = (): void => {
+    if (blank.length > 0) {
+      result.push(element("p", { className: ["wikitext-paragraph"] }, blank));
+      blank = [];
+    }
+  };
+  const blankLine = (state: ReferenceSpacing): void => {
+    if (state.pending !== "none") {
+      if (state.pending === "break") {
+        flushBlank();
+      }
+      blank.push(element("br", {}, []));
+      state.paragraphOpen = true;
+      state.pending = "none";
+    } else {
+      state.pending = state.paragraphOpen ? "break" : "open";
+    }
+  };
   for (const child of nodes) {
-    const converted = convert(context, child);
+    const spacing =
+      child.type === "extension" && child.name === "references"
+        ? referenceSpacing(child)
+        : undefined;
+    if (gap && !spacing && isBlankParagraph(child)) {
+      // 这些换行按“列表有输出”生成，改用空列表合并后的空行状态。
+      continue;
+    }
+    let leadingBlank: ElementContent[] | undefined;
+    if (gap && !spacing && !isIgnorableInline(child)) {
+      if (child.type === "paragraph") {
+        if (gap.pending === "break") {
+          flushBlank();
+        }
+        leadingBlank = blank;
+        blank = [];
+      } else {
+        flushBlank();
+      }
+      gap = undefined;
+    }
+    const converted = convert(context, child, leadingBlank);
+    if (spacing) {
+      const empty = converted === null || (Array.isArray(converted) && converted.length === 0);
+      if (empty) {
+        gap ??= spacing;
+        blankLine(gap);
+        // 足够触发固定 HAST 预算后停止，避免插件数据带来无界循环。
+        const count = Math.min(spacing.blankLinesAfter, RENDER_MAX_HAST_NODES * 2);
+        for (let index = 0; index < count; index++) {
+          blankLine(gap);
+        }
+        continue;
+      }
+      flushBlank();
+      gap = undefined;
+    }
     if (Array.isArray(converted)) {
       result.push(...converted);
     } else if (converted) {
       result.push(converted);
     }
   }
+  flushBlank();
   return result;
+}
+
+function isBlankParagraph(node: WikitextNode): boolean {
+  return (
+    node.type === "paragraph" &&
+    node.children.every(
+      (child) =>
+        child.type === "lineBreak" ||
+        child.type === "comment" ||
+        (child.type === "behaviorSwitch" && child.name.toLowerCase() !== "toc") ||
+        (child.type === "text" && child.value.trim() === ""),
+    )
+  );
 }
 
 function isEmptyLabel(children: readonly ElementContent[]): boolean {
@@ -769,194 +865,6 @@ function argumentElement(
   );
 }
 
-function unnumberedReference(context: BuildContext, node: WikitextReference): Element {
-  return element(
-    "sup",
-    { className: ["reference", "wikitext-ref"], dataNodeId: node.id, title: node.raw ?? "" },
-    [
-      element("span", { className: ["wikitext-ref__label"] }, [
-        textNode(`[${context.labels.reference}]`),
-      ]),
-    ],
-    node,
-  );
-}
-
-function referenceGroup(state: ReferenceState, name: string): ReferenceGroupState {
-  let group = state.groups.get(name);
-  if (!group) {
-    group = { name, entries: [], namedEntries: new Map() };
-    state.groups.set(name, group);
-  }
-  return group;
-}
-
-/** 生成引用上标；同一注释的再次引用共享编号，但保留独立的上标 id。 */
-function referenceSup(context: BuildContext, entry: ReferenceEntry): Element {
-  const label = entry.group ? `${entry.group} ${entry.number}` : String(entry.number);
-  const sup = element(
-    "sup",
-    {
-      className: ["reference", "wikitext-ref"],
-      dataNodeId: entry.firstUse.id,
-    },
-    [
-      element(
-        "a",
-        {
-          className: ["wikitext-ref__link"],
-          href: `#${referenceNoteId(entry)}`,
-          ariaLabel: `${context.labels.reference} ${label}`,
-        },
-        [
-          element("span", { className: ["cite-bracket"] }, [textNode("[")]),
-          textNode(label),
-          element("span", { className: ["cite-bracket"] }, [textNode("]")]),
-        ],
-      ),
-    ],
-  );
-  sup.data = {
-    wikitext: {
-      ...mark(entry.firstUse).wikitext,
-      number: entry.number,
-      key: entry.key,
-      ...(entry.name ? { name: entry.name } : {}),
-      ...(entry.group ? { group: entry.group } : {}),
-      occurrence: entry.markers.length + 1,
-    },
-  };
-  return sup;
-}
-
-function referenceElement(context: BuildContext, node: WikitextReference): Element {
-  const state = context[REFERENCE_STATE];
-  if (state.buildingList) {
-    // 条目内容再次转换时不能把嵌套 ref 计入编号，否则会产生没有列表项的序号。
-    return unnumberedReference(context, node);
-  }
-  const name = node.name?.trim() || undefined;
-  const group = referenceGroup(state, referenceGroupName(node.group));
-  let entry = name === undefined ? undefined : group.namedEntries.get(name);
-  if (!entry) {
-    entry = {
-      firstUse: node,
-      number: group.entries.length + 1,
-      group: group.name,
-      key: ++state.nextKey,
-      ...(name === undefined ? {} : { name }),
-      markers: [],
-    };
-    group.entries.push(entry);
-    if (name !== undefined) {
-      group.namedEntries.set(name, entry);
-    }
-  }
-  setReferenceDefinition(context, entry, node);
-  const sup = referenceSup(context, entry);
-  entry.markers.push(sup);
-  return sup;
-}
-
-function setReferenceDefinition(
-  context: BuildContext,
-  entry: ReferenceEntry,
-  node: WikitextReference,
-): void {
-  if ((node.raw ?? "").trim() === "" && node.children.length === 0) {
-    return;
-  }
-  if (entry.definition) {
-    reportDegrade(
-      context,
-      node,
-      "REFERENCE_DUPLICATE_DEFINITION",
-      `Reference "${entry.name}" is defined more than once; the later definition is ignored.`,
-    );
-    return;
-  }
-  entry.definition = node;
-}
-
-function referencesPlaceholder(context: BuildContext, list: WikitextExtension): Element {
-  const state = context[REFERENCE_STATE];
-  const groupName = referenceGroupName(
-    list.attributes.find((attribute) => attribute.name === "group")?.value ?? undefined,
-  );
-  const group = state.groups.get(groupName);
-  if (group && !state.buildingList) {
-    for (const node of list.children) {
-      if (
-        node.type !== "reference" ||
-        (node.group !== undefined && node.group.trim() !== groupName)
-      ) {
-        continue;
-      }
-      // Cite 要求列表内的定义在正文中已有对应的引用。
-      const entry = group.namedEntries.get(node.name?.trim() ?? "");
-      if (entry) {
-        setReferenceDefinition(context, entry, node);
-      }
-    }
-  }
-  return element(
-    "section",
-    {
-      className: [REFERENCE_PLACEHOLDER_CLASS],
-      [REFERENCE_GROUP_PROPERTY]: groupName,
-    },
-    [],
-    list,
-  );
-}
-
-function referencesSections(context: BuildContext, state: ReferenceState): Element[] {
-  if (state.groups.size === 0) {
-    return [];
-  }
-  state.buildingList = true;
-  const sections = [...state.groups.values()].map((group) => {
-    const items = group.entries.map((entry) => {
-      if (!entry.definition) {
-        reportDegrade(
-          context,
-          entry.firstUse,
-          "REFERENCE_MISSING_CONTENT",
-          entry.name
-            ? `Reference "${entry.name}" has no content.`
-            : "An empty reference was defined.",
-        );
-      }
-      const title = entry.definition?.raw ?? entry.firstUse.raw ?? "";
-      for (const marker of entry.markers) {
-        marker.properties.title = title;
-      }
-      return element("li", { className: ["wikitext-references__item"] }, [
-        element(
-          "span",
-          { className: [REFERENCE_TEXT_CLASS] },
-          convertChildren(context, entry.definition?.children ?? []),
-        ),
-      ]);
-    });
-    return element(
-      "div",
-      {
-        className: classNames(
-          REFERENCE_WRAP_CLASS,
-          REFERENCE_SECTION_CLASS,
-          ...(group.entries.length > 10 ? [REFERENCE_COLUMNS_CLASS] : []),
-        ),
-        role: "doc-endnotes",
-        [REFERENCE_GROUP_PROPERTY]: group.name,
-      },
-      [element("ol", { className: ["references", REFERENCE_LIST_CLASS] }, items)],
-    );
-  });
-  state.buildingList = false;
-  return sections;
-}
-
 function listElement(
   context: BuildContext,
   node: Extract<
@@ -1163,6 +1071,7 @@ function redirectElement(
 function convert(
   context: BuildContext,
   node: WikitextNode,
+  leadingBlank?: ElementContent[],
 ): ElementContent | ElementContent[] | null {
   // handler 可以覆盖任意语义类型（包括内建类型）；返回 undefined 表示回退到内建规则。
   const custom = context.handlers?.[node.type] as WikitextHastHandler | undefined;
@@ -1176,7 +1085,7 @@ function convert(
     case "root":
       return convertChildren(context, node.children);
     case "paragraph":
-      return paragraphElement(context, node);
+      return paragraphElement(context, node, leadingBlank);
     case "text":
       return textNode(node.value, mark(node));
     case "heading":
@@ -1226,7 +1135,7 @@ function convert(
       return referenceElement(context, node);
     case "extension":
       return node.name === "references"
-        ? referencesPlaceholder(context, node)
+        ? referenceList(context, node)
         : extensionElement(context, node);
     case "unknown":
       if (node.reason !== "nestedTableUnsupported") {
@@ -1309,7 +1218,7 @@ export function toHast(input: WikitextToHastInput): WikitextToHastResult {
   const first = build.ast.children[0];
   const top = first && first.type === "redirect" ? [first] : build.ast.children;
   const children = convertChildren(build, top);
-  children.push(...referencesSections(build, state));
+  children.push(...remainingReferences(build));
   const categories = categoriesFooter(build, symbols.categories);
   if (categories) {
     children.push(categories);

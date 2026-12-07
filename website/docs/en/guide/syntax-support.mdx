@@ -75,23 +75,23 @@ Magic words inside templates, functions, and arguments do not affect TOC or cate
 | `<nowiki>`                                                | Render  | Plain text                                                   | Links and templates are not parsed                                                                             |
 | `<noinclude>`, `<includeonly>`, `<onlyinclude>`           | Render  | Content kept or hidden according to page-view rules          | Hides `includeonly` content; strips `noinclude`/`onlyinclude` tags and renders their content                   |
 | `<pre>`                                                   | Render  | Whitespace preserved                                         | Treated as plain text inside; nested `<nowiki>` and similar tags are not expanded                              |
-| `<ref>`                                                   | Render  | `<sup class="reference wikitext-ref">` plus grouped endnotes | Named references are reused; `group` groups; duplicates produce diagnostics                                    |
+| `<ref>`                                                   | Render  | `<sup class="reference wikitext-ref">` plus grouped endnotes | Named references are reused within a batch; `group` groups; conflicting bodies produce diagnostics             |
 | `<references>`                                            | Render  | Grouped list of notes                                        | Sets the list position and can contain named definitions. See [References](./rendering.mdx#references).        |
 | `<syntaxhighlight>`                                       | Render  | `<pre><code class="language-*">` source                      | Emits a language class; no syntax highlighting                                                                 |
-| `<poem>`                                                  | Render  | `<div class="wikitext-poem">` with `<p>` stanzas             | Blank lines split stanzas; single line breaks use `<br>`                                                       |
+| `<poem>`                                                  | Render  | `<div class="wikitext-poem">` with `<p>` stanzas             | Always block-level; blank lines split stanzas; single line breaks use `<br>`                                   |
 | `templatestyles`, `chem`, `score`, `timeline`, `mapframe` | Degrade | Block-level source card                                      | No stylesheet, formula, score, timeline, or map rendering                                                      |
 | Other supported extensions                                | Render  | Handled per tag                                              | `semanticComponents.extension` can override                                                                    |
 | Other unsupported extension tags                          | Degrade | Source card                                                  | Block-level when they occupy their own line                                                                    |
 
 ## Page-level structure
 
-| Structure              | Behavior                                                                                          |
-| ---------------------- | ------------------------------------------------------------------------------------------------- |
-| Table of contents      | `toc` adjusts the threshold; `__TOC__` sets the position; `__FORCETOC__` forces; `__NOTOC__` wins |
-| Reference section      | After the body and before categories by default; `<references/>` sets a group position            |
-| Categories             | Collected into `div#catlinks.catlinks.wikitext-categories` at the end                             |
-| Redirect               | First-line `#REDIRECT` renders a banner and skips the body                                        |
-| Unknown semantic nodes | Source card plus a diagnostic; the page keeps rendering                                           |
+| Structure              | Behavior                                                                                              |
+| ---------------------- | ----------------------------------------------------------------------------------------------------- |
+| Table of contents      | `toc` adjusts the threshold; `__TOC__` sets the position; `__FORCETOC__` forces; `__NOTOC__` wins     |
+| Reference section      | `<references/>` outputs the group's current batch; remaining notes follow the body, before categories |
+| Categories             | Collected into `div#catlinks.catlinks.wikitext-categories` at the end                                 |
+| Redirect               | First-line `#REDIRECT` renders a banner and skips the body                                            |
+| Unknown semantic nodes | Source card plus a diagnostic; the page keeps rendering                                               |
 
 ## Combined example
 

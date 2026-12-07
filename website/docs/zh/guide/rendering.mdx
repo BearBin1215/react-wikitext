@@ -78,10 +78,12 @@ export default function Demo() {
 
 ## 参考文献
 
-- 各组独立编号。同组同名的 `<ref>` 共用一个脚注，脚注会链接回每一处引用。
-- 可以先写 `<ref name="note"/>`，稍后在正文或同组的 `<references>…</references>` 中定义脚注正文。
-- 每组脚注显示在第一个对应的 `<references>` 标记处。没有标记的分组显示在正文之后、分类底栏之前。
-- 重复定义时保留第一份内容并报告诊断。仍缺少正文的脚注也会报告诊断。
+- 各组独立编号。同组同名的 `<ref>` 在同一批次中共用一个脚注，脚注会链接回每一处引用。
+- 每个 `<references>` 显示本组截至标记处的脚注，后续引用从 1 重新编号。没有匹配标记的引用显示在正文之后、分类底栏之前。
+- 可以先写 `<ref name="note"/>`，在本批列表之前的正文或列表内部定义脚注正文。列表内定义的 `group` 可以省略，此时继承外层分组。
+- 相同正文的重复定义可正常复用；同名不同内容时保留首次正文并显示错误。缺少正文、非法参数和无效的列表内定义也会显示错误，并记录在 `snapshot.diagnostics` 中。文案可通过 `labels` 配置。
+- `<ref dir="rtl">` / `dir="ltr"` 设置脚注正文的文字方向；`<ref follow="note">` 将内容接在前文同名脚注之后，不增加上标。
+- 默认超过 10 个脚注时分栏；`<references responsive="0"/>` 关闭该列表的分栏。
 
 ## 目录
 
@@ -118,7 +120,7 @@ export default function Demo() {
 - 根容器只设置调用方传入的 `lang` 与 `dir`；缺省时继承宿主。
 - 标题使用真实的 `<h1>`–`<h6>`，锚点策略见[样式与组件](./customization.mdx)。
 - 目录是带 `aria-labelledby` 的 `div[role="navigation"]`，标题来自 `labels.toc`，并包含 MediaWiki 1.43 的折叠控件 DOM。
-- 引用区是 `div[role="doc-endnotes"]`，引用链接带“引用 N”的 `aria-label`，注释项带回链。
+- 引用区带 `role="doc-endnotes"`，引用链接带“引用 N”的 `aria-label`，注释项带回链。
 - 分类区带 `role="navigation"` 与可见的分类标签；表格 `<th>` 默认带 `scope="col"`。
 - 图片的 `alt` 依次取 `resolveImage` 的 `alt`、`alt=` 参数与说明文字；都不存在时使用文件名。
 - 部分提示（被拦截的 HTML、降级表格、重定向）使用 `role="note"` 的文本。
@@ -144,7 +146,7 @@ export default function Demo() {
 默认管线以 MediaWiki 1.43 为参照，以下是最容易在阅读时注意到的差异：
 
 - 标题锚点统一使用 `.HH` 转义形式，不生成 MediaWiki 的 html5 主锚点与 legacy 备用锚点；目录文本为纯文本，不复制标题内的行内结构。
-- MediaWiki 可以在同组的多个 `<references/>` 处分别输出脚注。本库每组输出一份列表，引用诊断通过快照提供。
+- 未匹配到列表标记的自定义引用组也会在文末显示脚注，便于独立片段阅读；MediaWiki 默认对这类分组显示缺少列表的错误。
 - 源码 HTML 省略闭合标签或标签嵌套有误时，渲染结果可能与 MediaWiki 不同。
 - interwiki、语言链接与 `-{…}-` 语言转换不支持，需要解析回调或预处理。
 - `gallery`、`math`、`syntaxhighlight` 等扩展标签使用本库结构或占位，与 MediaWiki 对应扩展的 DOM 不同。

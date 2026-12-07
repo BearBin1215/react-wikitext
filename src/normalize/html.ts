@@ -85,6 +85,7 @@ export function isBlockHtmlClosing(node: WikitextSyntaxNode): boolean {
 
 export const BLOCK_EXT_TAGS: ReadonlySet<string> = new Set([
   "pre",
+  "poem",
   "references",
   "gallery",
   "syntaxhighlight",

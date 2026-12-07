@@ -26,14 +26,14 @@ export interface WikitextHastMeta {
   readonly origin?: WikitextOrigin;
   /** 该节点是否由转换器生成。 */
   readonly generated?: boolean;
-  /** 引用在文档中的序号；仅 `reference` 节点提供。 */
+  /** 引用在本组当前批次中的序号；引用上标与列表项提供。 */
   readonly number?: number;
   /**
-   * 用于生成引用锚点的全页序号，从 1 开始。仅 `reference` 节点提供。
+   * 用于生成引用锚点的全页序号，从 1 开始。引用上标与列表项提供。
    * 命名引用在首次使用时获得序号，后续使用共享该序号。
    */
   readonly key?: number;
-  /** 命名引用的 name；仅 `reference` 节点提供。 */
+  /** 命名引用的 name；引用上标、列表项与续文提供。 */
   readonly name?: string;
   /** 引用分组；未分组时省略。 */
   readonly group?: string;

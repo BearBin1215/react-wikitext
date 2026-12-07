@@ -7,8 +7,9 @@ import {
   serializeWikitextRenderSnapshot,
 } from "@/hast";
 import { WikitextFragment, WikitextView } from "@/view";
+import { restoreWikitextSnapshot, serializeWikitextSnapshot } from "@/ast";
 import { ZH_CONFIG } from "../helpers/configs";
-import { parse, renderViewWithConfig } from "../helpers/parse";
+import { parse, renderedParagraphs, renderViewWithConfig } from "../helpers/parse";
 
 function render(
   source: string,
@@ -69,7 +70,10 @@ describe("references", () => {
     ].join("\n");
     const parsed = parse(source, { config: ZH_CONFIG, retainSyntax: false });
     const prepared = prepareWikitext(parsed, { resolveLink: () => ({ href: "/wiki/Link" }) });
-    expect(prepared.diagnostics).toEqual([]);
+    expect(prepared.diagnostics.map((diagnostic) => diagnostic.code)).toEqual([
+      "REFERENCE_INVALID_DEFINITION",
+      "REFERENCE_INVALID_DEFINITION",
+    ]);
 
     const restored = restoreWikitextRenderSnapshot(serializeWikitextRenderSnapshot(prepared));
     const html = renderToStaticMarkup(<WikitextView snapshot={restored} />);
@@ -138,13 +142,14 @@ describe("references", () => {
     expect(html).not.toContain("Unsupported node");
   });
 
-  it("numbers self-closing refs and adds a backlink", () => {
+  it("numbers missing named refs and shows an error with a backlink", () => {
     const html = render('<ref name="empty"/>');
     expect(textOf(html)).toContain("[1]");
     expect(listPart(html)).toContain('id="cite_note-empty-1"');
     expect(listPart(html)).toContain('role="doc-backlink"');
     expect(listPart(html)).toContain('class="mw-cite-backlink"');
-    expect(listPart(html)).toContain('class="reference-text"');
+    expect(listPart(html)).toContain("mw-ext-cite-error");
+    expect(textOf(html)).toContain('No text was provided for reference "empty".');
   });
 
   it("passes the number to a custom reference component", () => {
@@ -210,21 +215,353 @@ describe("references", () => {
     const root = document.createElement("div");
     root.innerHTML = html;
     const view = root.querySelector(".wikitext-view");
-    expect(Array.from(view?.children ?? [], (node) => node.tagName)).toEqual(["P", "DIV", "P"]);
+    expect(Array.from(view?.children ?? [], (node) => node.tagName)).toEqual([
+      "P",
+      "DIV",
+      "P",
+      "DIV",
+    ]);
     expect(
       Array.from(root.querySelectorAll(".reference-text"), (node) => node.textContent),
     ).toEqual(["x", "y"]);
     expect(root.textContent).not.toContain("ignored");
   });
 
-  it("restores reference ids after re-sanitizing", () => {
-    const prepared = prepareWikitext(parse("<ref>x</ref>", { config: ZH_CONFIG }), {
-      headingIdStrategy: "mediawiki",
-    });
+  it("resets names and numbers per batch while preserving anchors through restore", () => {
+    const source =
+      '<ref name="x">first</ref><ref name="x"/><references/>' +
+      '<ref name="x">second</ref><ref name="x"/><references responsive="0"/>';
+    const prepared = prepareWikitext(parse(source, { config: ZH_CONFIG }));
+    expect(prepared.diagnostics).toEqual([]);
+    const html = renderToStaticMarkup(<WikitextView snapshot={prepared} idPrefix="refs-" />);
+    const root = new JSDOM(html).window.document;
+    expect(
+      [...root.querySelectorAll("sup.reference")].map((node) => [node.id, node.textContent]),
+    ).toEqual([
+      ["refs-cite_ref-x_1-0", "[1]"],
+      ["refs-cite_ref-x_1-1", "[1]"],
+      ["refs-cite_ref-x_2-0", "[1]"],
+      ["refs-cite_ref-x_2-1", "[1]"],
+    ]);
+    expect([...root.querySelectorAll(".wikitext-references__item")].map((node) => node.id)).toEqual(
+      ["refs-cite_note-x-1", "refs-cite_note-x-2"],
+    );
+    expect(
+      [...root.querySelectorAll(".mw-cite-backlink a")].map((node) => node.getAttribute("href")),
+    ).toEqual([
+      "#refs-cite_ref-x_1-0",
+      "#refs-cite_ref-x_1-1",
+      "#refs-cite_ref-x_2-0",
+      "#refs-cite_ref-x_2-1",
+    ]);
     const restored = restoreWikitextRenderSnapshot(serializeWikitextRenderSnapshot(prepared));
-    const html = renderToStaticMarkup(<WikitextView snapshot={restored} />);
-    expect(html).toContain('href="#cite_note-1"');
+    expect(renderToStaticMarkup(<WikitextView snapshot={restored} idPrefix="refs-" />)).toBe(html);
+    const restoredAgain = restoreWikitextRenderSnapshot(serializeWikitextRenderSnapshot(restored));
+    expect(renderToStaticMarkup(<WikitextView snapshot={restoredAgain} idPrefix="refs-" />)).toBe(
+      html,
+    );
+  });
+
+  it("keeps each repeated marker's own semantic node for custom components", () => {
+    const seen: string[] = [];
+    render('<ref name="x">note</ref><ref name="x"/><references/>', {
+      semanticComponents: {
+        reference: ({ node, number }) => {
+          seen.push(node.id);
+          return <sup data-name={node.name} data-number={number} />;
+        },
+      },
+    });
+    expect(seen).toHaveLength(2);
+    expect(new Set(seen).size).toBe(2);
+  });
+
+  it("does not diagnose identical definitions, but shows conflicting content once", () => {
+    const parsed = parse('<ref name="x">same</ref><ref name="x">same</ref><references/>');
+    expect(prepareWikitext(parsed).diagnostics).toEqual([]);
+    const root = new JSDOM(
+      render(
+        '<ref name="x">first</ref><ref name="x">second</ref><ref name="x">third</ref><references/>',
+      ),
+    ).window.document;
+    expect(root.querySelectorAll(".mw-ext-cite-error")).toHaveLength(1);
+    expect(root.querySelector(".reference-text")?.textContent).toContain("first");
+    expect(root.querySelector(".reference-text")?.textContent).not.toContain("second");
+    expect(root.querySelectorAll("sup.reference")).toHaveLength(3);
+  });
+
+  it("does not let a later batch fill an earlier missing definition", () => {
+    const root = new JSDOM(
+      render('<ref name="x"/><references/><ref name="x">later</ref><references/>'),
+    ).window.document;
+    expect(root.querySelectorAll(".wikitext-references")).toHaveLength(2);
+    expect(root.querySelector("#cite_note-x-1 .mw-ext-cite-error")).not.toBeNull();
+    expect(root.querySelector("#cite_note-x-2 .reference-text")?.textContent).toBe("later");
+  });
+
+  it.each([
+    "<ref/>",
+    "<ref></ref>",
+    "<ref> \n </ref>",
+    '<ref name="123">invalid</ref>',
+    '<ref foo="x">invalid</ref>',
+    '<ref dir="invalid">invalid</ref>',
+  ])("does not allocate a number to invalid inline reference %j", (invalid) => {
+    const root = new JSDOM(render(invalid + "<ref>valid</ref><references/>")).window.document;
+    expect(root.querySelectorAll(".mw-ext-cite-error")).toHaveLength(1);
+    expect([...root.querySelectorAll("sup.reference")].map((node) => node.id)).toEqual([
+      "cite_ref-1",
+    ]);
+    expect(root.querySelector(".reference-text")?.textContent).toBe("valid");
+  });
+
+  it("validates list definitions even without any preceding refs", () => {
+    const prepared = prepareWikitext(
+      parse(
+        '<references><ref name="unused">unused</ref><ref>unnamed</ref><ref name="empty"/></references>',
+      ),
+    );
+    expect(prepared.diagnostics.map((diagnostic) => diagnostic.code)).toEqual([
+      "REFERENCE_INVALID_DEFINITION",
+      "REFERENCE_INVALID_DEFINITION",
+      "REFERENCE_INVALID_DEFINITION",
+    ]);
+    const html = renderToStaticMarkup(<WikitextView snapshot={prepared} />);
+    expect(new JSDOM(html).window.document.querySelectorAll(".mw-ext-cite-error")).toHaveLength(3);
+  });
+
+  it("rejects invalid list parameters without consuming the pending group", () => {
+    const root = new JSDOM(
+      render('<ref name="x">note</ref><references name="bad"/><ref name="x"/><references/>'),
+    ).window.document;
+    expect(root.querySelectorAll(".mw-ext-cite-error")).toHaveLength(1);
+    expect(root.querySelectorAll(".wikitext-references")).toHaveLength(1);
+    expect(root.querySelectorAll(".mw-cite-backlink a")).toHaveLength(2);
+  });
+
+  it.each(["", ' responsive="0"', ' responsive="false"'])(
+    "honors responsive mode and direction for %j",
+    (responsive) => {
+      const refs = Array.from(
+        { length: 11 },
+        (_, index) => '<ref dir="RTL">note' + index + "</ref>",
+      ).join("");
+      const root = new JSDOM(render(refs + "<references" + responsive + "/>")).window.document;
+      expect(root.querySelector(".mw-references-columns") !== null).toBe(
+        !responsive.includes('"0"'),
+      );
+      expect(root.querySelectorAll(".mw-cite-dir-rtl")).toHaveLength(11);
+      expect(root.querySelector(".mw-references-wrap") !== null).toBe(!responsive.includes('"0"'));
+      expect(root.querySelector('[role="doc-endnotes"]')).not.toBeNull();
+    },
+  );
+
+  it("continues a named reference without another marker or number", () => {
+    const root = new JSDOM(
+      render('<ref name="x">first</ref><ref follow="x">second</ref><ref>other</ref><references/>'),
+    ).window.document;
+    expect(root.querySelectorAll("sup.reference")).toHaveLength(2);
+    expect(root.querySelector("#cite_note-x-1 .reference-text")?.textContent).toBe("first second");
+    expect(root.querySelector("#cite_ref-2")?.textContent).toBe("[2]");
+  });
+
+  it("compares later definitions against the note including follow text", () => {
+    const prepared = prepareWikitext(
+      parse(
+        '<ref name="x">first</ref><ref follow="x">second</ref><ref name="x">first</ref><references/>',
+      ),
+    );
+    expect(prepared.diagnostics.map((diagnostic) => diagnostic.code)).toEqual([
+      "REFERENCE_DUPLICATE_DEFINITION",
+    ]);
+  });
+
+  it("keeps unmatched follow text unnumbered and restores its anchor", () => {
+    const prepared = prepareWikitext(
+      parse('<ref follow="x">extra</ref><ref name="x">base</ref><references/>'),
+    );
+    const restored = restoreWikitextRenderSnapshot(serializeWikitextRenderSnapshot(prepared));
+    const root = new JSDOM(
+      renderToStaticMarkup(<WikitextView snapshot={restored} idPrefix="test-" />),
+    ).window.document;
+    expect(root.querySelector("#test-cite_note-x")?.textContent).toBe("extra");
+    expect(root.querySelector("#test-cite_ref-x_2-0")?.textContent).toBe("[1]");
+    expect(root.querySelector("#test-cite_note-x-2")?.getAttribute("value")).toBe("1");
+    expect(root.querySelector("ol.references > p")).toBeNull();
+  });
+
+  it("retains source spelling when detecting conflicting definitions", () => {
+    const prepared = prepareWikitext(
+      parse('<ref name="x">&amp;</ref><ref name="x">&#38;</ref><references/>', {
+        retainSyntax: false,
+      }),
+    );
+    expect(prepared.diagnostics.map((diagnostic) => diagnostic.code)).toEqual([
+      "REFERENCE_DUPLICATE_DEFINITION",
+    ]);
+  });
+
+  it("rejects nested ref tags while allowing literal examples in nowiki", () => {
+    const root = new JSDOM(render("a<ref>outer<ref>inner</ref>end</ref><references/>")).window
+      .document;
+    expect(root.querySelectorAll(".mw-ext-cite-error")).toHaveLength(1);
+    expect(root.querySelectorAll("sup.reference")).toHaveLength(0);
+    const literal = new JSDOM(render("<ref><nowiki><ref/></nowiki></ref><references/>")).window
+      .document;
+    expect(literal.querySelector(".mw-ext-cite-error")).toBeNull();
+    expect(literal.querySelector(".reference-text")?.textContent).toBe("<ref/>");
+  });
+
+  it("keeps anchors distinct for names with the same normalized spelling", () => {
+    const root = new JSDOM(render('<ref name="x__ y">A</ref><ref name="x_ y">B</ref><references/>'))
+      .window.document;
+    expect([...root.querySelectorAll(".wikitext-references__item")].map((node) => node.id)).toEqual(
+      ["cite_note-x_y-1", "cite_note-x_y-2"],
+    );
+    expect(
+      [...root.querySelectorAll("sup.reference a")].map((node) => node.getAttribute("href")),
+    ).toEqual(["#cite_note-x_y-1", "#cite_note-x_y-2"]);
+  });
+
+  it("removes an empty inline list without splitting the surrounding paragraph", () => {
+    const root = new JSDOM(render("abc<references/>def<ref>later</ref>")).window.document;
+    expect([...root.querySelectorAll("p")].map((node) => node.textContent)).toEqual(["abcdef[1]"]);
+    expect(root.querySelectorAll(".wikitext-references")).toHaveLength(1);
+  });
+
+  it.each<[string, string[]]>([
+    ["a\n<references/>\n\nb", ["a", "<br/>b"]],
+    ["a\n\n<references/>\nb", ["a", "<br/>b"]],
+    ["a\n\n<references/>\n\nb", ["a", "<br/>", "b"]],
+    ["a\n<references/>\n\n\nb", ["a", "<br/>", "b"]],
+    ["a\n\n\n<references/>\nb", ["a", "<br/>", "b"]],
+    ["a\n<references/>\n<references/>\nb", ["a", "<br/>b"]],
+    ["a\n<references/>\n\n<references/>\nb", ["a", "<br/>", "b"]],
+    ["<references/>\n\nb", ["<br/>b"]],
+    ["<references/>\n", ["<br/>"]],
+    ["a\n<references/>\n", ["a", "<br/>"]],
+    ["a\n<references>\n</references>\n\nb", ["a", "<br/>b"]],
+    ["a\n<references/>\n<!-- note -->\n\nb", ["a", "<br/> b"]],
+    ["a\n<references/>\n----\n\nb", ["a", "b"]],
+    ["a\n<references/>\n text", ["a"]],
+    ["a\n<references/>\n__NOTOC__\n\n\nb", ["a", "<br/>", "<br/>b"]],
+    ["a\n<references/>\n[[Category:C]]\n\nb", ["a", "<br/>b"]],
+  ])("counts standalone empty lists as blank lines in %j", (source, expected) => {
+    expect(renderedParagraphs(source)).toEqual(expected);
+  });
+
+  it("counts an unmatched group's empty list without consuming other notes", () => {
+    const html = render('a<ref>source</ref>\n<references group="g"/>\n\nb');
+    expect(html).toContain('<p class="wikitext-paragraph"><br/>b</p>');
     expect(html).toContain('id="cite_note-1"');
+  });
+
+  it("resets blank-line counting when the list has content", () => {
+    const html = render("a<ref>source</ref>\n<references/>\n\nb");
+    expect(html).toContain('<p class="wikitext-paragraph">b</p>');
+    expect(html).not.toContain("<br/>");
+    const next = render("a<ref>source</ref>\n<references/>\n<references/>\n\nb");
+    expect(next).toContain('<p class="wikitext-paragraph"><br/>b</p>');
+  });
+
+  it("preserves empty-list spacing through parse and render snapshot round trips", () => {
+    const parsed = parse("a\n<references/>\n\nb", { retainSyntax: false });
+    const restored = restoreWikitextSnapshot(
+      JSON.parse(JSON.stringify(serializeWikitextSnapshot(parsed))),
+    );
+    const prepared = prepareWikitext(restored);
+    expect(prepared.ast).toEqual(restored.ast);
+    const snapshot = restoreWikitextRenderSnapshot(
+      JSON.parse(JSON.stringify(serializeWikitextRenderSnapshot(prepared))),
+    );
+    const html = renderToStaticMarkup(<WikitextView snapshot={snapshot} />);
+    expect(html).toContain('<p class="wikitext-paragraph"><br/>b</p>');
+  });
+
+  it("reports conflicting directions even when the first use has no content", () => {
+    const root = new JSDOM(
+      render('<ref name="x" dir="rtl"/><ref name="x" dir="ltr">body</ref><references/>'),
+    ).window.document;
+    expect(root.querySelectorAll(".mw-ext-cite-error")).toHaveLength(1);
+    expect(
+      root.querySelector(".wikitext-references__item")?.classList.contains("mw-cite-dir-ltr"),
+    ).toBe(true);
+  });
+
+  it("normalizes underscores across the name and occurrence separator", () => {
+    const root = new JSDOM(render('<ref name="x_">one</ref><ref name="x__">two</ref><references/>'))
+      .window.document;
+    expect([...root.querySelectorAll("sup.reference")].map((node) => node.id)).toEqual([
+      "cite_ref-x_1-0",
+      "cite_ref-x_2-0",
+    ]);
+    expect(
+      [...root.querySelectorAll(".mw-cite-backlink a")].map((node) => node.getAttribute("href")),
+    ).toEqual(["#cite_ref-x_1-0", "#cite_ref-x_2-0"]);
+  });
+
+  it("supports localized error text and placeholders as plain text", () => {
+    const html = render(
+      '<ref name="&lt;bad&gt;"/>',
+      {},
+      {
+        labels: {
+          referenceError: "引用错误",
+          referenceMissingContent: "引用 {name} 缺少正文。",
+        },
+      },
+    );
+    expect(textOf(html)).toContain("引用错误: 引用 <bad> 缺少正文。");
+    expect(html).not.toContain("<bad>");
+  });
+
+  it("validates references when their error labels are empty", () => {
+    const prepared = prepareWikitext(
+      parse('<ref foo="x">invalid</ref><ref name="x"/><references><ref name="x"/></references>'),
+      { labels: { referenceInvalidParameter: "", referenceMissingContent: "" } },
+    );
+    expect(prepared.diagnostics.map((diagnostic) => diagnostic.code)).toEqual([
+      "REFERENCE_INVALID",
+      "REFERENCE_INVALID_DEFINITION",
+      "REFERENCE_MISSING_CONTENT",
+    ]);
+    const html = renderToStaticMarkup(<WikitextView snapshot={prepared} />);
+    expect(new JSDOM(html).window.document.querySelectorAll(".mw-ext-cite-error")).toHaveLength(3);
+  });
+
+  it("fills new label defaults when restoring snapshots from before cite errors", () => {
+    const serialized = serializeWikitextRenderSnapshot(prepareWikitext(parse("<ref>note</ref>")));
+    const labels = serialized.meta.labels as unknown as Record<string, string>;
+    delete labels.referenceError;
+    delete labels.referenceMissingContent;
+    expect(restoreWikitextRenderSnapshot(serialized).meta.labels.referenceError).toBe("Cite error");
+    expect(labels.referenceError).toBeUndefined();
+  });
+
+  it("restores older lists without item metadata across different groups", () => {
+    const serialized = serializeWikitextRenderSnapshot(
+      prepareWikitext(parse('<ref group="g">group</ref><ref>default</ref>')),
+    );
+    const removeItemData = (
+      node: typeof serialized.hast | (typeof serialized.hast.children)[number],
+    ): void => {
+      if (node.type === "element" && node.tagName === "li") {
+        delete node.data;
+      }
+      if (node.type === "root" || node.type === "element") {
+        node.children.forEach(removeItemData);
+      }
+    };
+    removeItemData(serialized.hast);
+    const snapshot = restoreWikitextRenderSnapshot(serialized);
+    const root = new JSDOM(
+      renderToStaticMarkup(<WikitextView snapshot={snapshot} idPrefix="old-" />),
+    ).window.document;
+    expect(root.querySelector("#old-cite_note-1 .reference-text")?.textContent).toBe("group");
+    expect(root.querySelector("#old-cite_note-2 .reference-text")?.textContent).toBe("default");
+    expect(
+      [...root.querySelectorAll(".mw-cite-backlink a")].map((node) => node.getAttribute("href")),
+    ).toEqual(["#old-cite_ref-1", "#old-cite_ref-2"]);
   });
 
   it("lets WikitextFragment render ref content", () => {

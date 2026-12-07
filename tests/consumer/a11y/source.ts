@@ -25,5 +25,13 @@ A missing image [[File:Missing.png|thumb|Missing caption]] stays a placeholder.
 == Unsupported ==
 <custom>kept as a source card</custom>
 
+== References ==
+<references/>
+Second batch with another named note<ref name="a" dir="RTL">Second batch note</ref>
+and reuse<ref name="a"/>.
+<references responsive="0"/>
+An empty reference<ref/> and a missing named note<ref name="missing"/>.
+<references/>
+
 [[Category:Demo]]
 `;

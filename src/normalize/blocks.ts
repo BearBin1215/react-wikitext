@@ -27,6 +27,7 @@ import { normalizeHtmlBlock } from "./html-block";
 import { analyzePreformattedLine, invisibleRanges } from "./preformatted";
 import { childOfType, parseFileData, splitTarget, syntaxTextDecoded } from "./fields";
 import { fileLayoutIsBlock } from "../ast/file-options";
+import { REFERENCE_SPACING, type ReferenceSpacing } from "../shared/referenceSpacing";
 
 const SYNTAX_ONLY_TYPES = new Set([
   "include",
@@ -202,6 +203,10 @@ function specialBlock(
     case "template":
     case "magic-word":
     case "ext": {
+      // 列表是否产生块级输出取决于此前收集的引用，由 HAST 阶段决定段落边界。
+      if (isReferencesExtension(node) && !isStandaloneLine(context.source, node)) {
+        return undefined;
+      }
       const converted = standaloneNode(context, node, depth, limit);
       return converted ? { nodes: [converted], consumedTo: node.range[1] } : undefined;
     }
@@ -321,7 +326,7 @@ function isBannedHtml(node: WikitextSyntaxNode): boolean {
   return node.type === "html" && classifyHtmlTag(htmlTagName(node)) === "banned";
 }
 
-/** `<references/>` 的段落截断已登记为已知偏差，不参与行级分段。 */
+/** 行内引用列表由 HAST 阶段按实际输出分段；独占行仍保留段落边界。 */
 function isReferencesExtension(node: WikitextSyntaxNode): boolean {
   return node.type === "ext" && htmlTagName(node) === "references";
 }
@@ -367,6 +372,7 @@ export function normalizeBlocks(
   let buffer: InlinePiece[] = [];
   let pending: PendingParagraph = "none";
   let paragraphOpen = false;
+  let referenceGap: ReferenceSpacing | undefined;
   // 文档首行的注释不吞并换行；子容器的首行由开标签、表格分隔符或列表标记占据，第一个换行只结束该行。
   let line: LineState = lineState(!documentRoot, false);
   const invisible = invisibleRanges(nodes);
@@ -442,6 +448,7 @@ export function normalizeBlocks(
   };
 
   const openPre = (lineStart: number, lineEnd: number): PreState => {
+    referenceGap = undefined;
     pending = "none";
     // 与 MediaWiki 一致：遇到预格式化行时先关闭当前段落。
     flush();
@@ -525,7 +532,7 @@ export function normalizeBlocks(
 
   /**
    * 输出块级结构前的文字：单元格首行与不包段落的容器直接输出，其余按段落处理。
-   * `forceParagraph` 供禁止标签与 `<references/>` 使用：即使容器不包段落，它们仍按标签位置结束段落。
+   * `forceParagraph` 供禁止标签使用：即使容器不包段落，它们仍按标签位置结束段落。
    */
   const flushBeforeBlock = (dropEmptyInline = false, forceParagraph = false): void => {
     if (cellFirstLineOpen || (!forceParagraph && !blockGapParagraphs)) {
@@ -549,6 +556,9 @@ export function normalizeBlocks(
   };
 
   const blankLine = (): void => {
+    if (referenceGap) {
+      referenceGap.blankLinesAfter++;
+    }
     if (pending === "break") {
       flush();
       pushLineBreak();
@@ -667,7 +677,13 @@ export function normalizeBlocks(
     line = lineState(false, true);
   };
 
-  const markVisible = (): void => {
+  const markVisible = (category = false): void => {
+    if (category && referenceGap) {
+      // 分类链接移除其左侧连续换行，但不会移除引用列表的占位本身。
+      referenceGap.blankLinesAfter = 0;
+    } else {
+      referenceGap = undefined;
+    }
     if (line.visible) {
       return;
     }
@@ -769,12 +785,15 @@ export function normalizeBlocks(
       continue;
     }
     if (special) {
+      const spacing: ReferenceSpacing | undefined = isReferencesExtension(node)
+        ? { paragraphOpen, pending, blankLinesAfter: 0 }
+        : undefined;
       pending = "none";
       const banned = isBannedHtml(node);
       // 同一行可能出现多个块级结构；先记下处理前的状态，禁止标签不会清除它。
       const wasDetached = line.detached;
-      if (banned || isReferencesExtension(node)) {
-        // 禁止标签对与 `<references/>` 都不从行首断开段落，仍按标签位置结束段落。
+      if (banned) {
+        // 禁止标签对不从行首断开段落，仍按标签位置结束段落。
         flushBeforeBlock(false, true);
       } else if (line.detached) {
         // 散落文字从上一行延续下来：行尾文字与本行标签前的文字同属一段散落文字，不从行首断开。
@@ -790,7 +809,12 @@ export function normalizeBlocks(
         flushBeforeBlock(true);
       }
       paragraphOpen = false;
-      output.push(...special.nodes);
+      for (const child of special.nodes) {
+        output.push(
+          spacing ? { ...child, data: { ...child.data, [REFERENCE_SPACING]: spacing } } : child,
+        );
+      }
+      referenceGap = spacing;
       if (special.consumedTo !== undefined) {
         consumedUntil = Math.max(consumedUntil, special.consumedTo);
       }
@@ -825,7 +849,7 @@ export function normalizeBlocks(
     } else if (node.type === "double-underscore") {
       line.hasSwitch = true;
     } else {
-      markVisible();
+      markVisible(node.type === "category");
     }
     buffer.push(...piecesFromNodes([node]));
   }

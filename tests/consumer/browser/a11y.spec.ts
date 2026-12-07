@@ -17,7 +17,7 @@ const CLASSIFIED_INCOMPLETE: Readonly<Record<string, string>> = {
   "color-contrast":
     "非文本字符与浮动 table-caption 的前景色无法自动计算；人工核对沿用 token 颜色，待屏幕阅读器抽查记录。",
   "label-content-name-mismatch":
-    "可见文本是 [N]，可访问名称是 Reference N；数字一致，但 [ ] 不计入文本，待人工语音控制抽查。",
+    "引用链接显示 [N]、↑ 或 N.M，可访问名称为 Reference 加序号；符号与名称的对应仍需人工语音控制抽查。",
 };
 
 interface Focused {
@@ -87,6 +87,7 @@ async function scan(page: Page, name: string): Promise<void> {
     classifiedTargets.every(
       (target) =>
         target.includes("cite_ref") ||
+        target.includes("mw-cite-backlink") ||
         target.includes("figcaption") ||
         target.includes("wikitext-tree__toggle"),
     ),
@@ -202,6 +203,30 @@ test.describe("@a11y", () => {
     await page.keyboard.press("Enter");
     await expect.poll(() => page.evaluate(() => globalThis.location.hash)).toMatch(/cite_ref-/u);
 
+    expect(errors).toEqual([]);
+  });
+
+  test("reference batches keep distinct targets and note directions", async ({ page }) => {
+    const errors = collectErrors(page);
+    await page.goto("/a11y/");
+    const view = page.locator(".wikitext-view").first();
+    await expect(view.locator(".wikitext-references")).toHaveCount(3);
+    const plainList = view.locator('ol.wikitext-references[role="doc-endnotes"]');
+    await expect(plainList).toBeVisible();
+    await expect(plainList.locator(".reference-text")).toHaveCSS("direction", "rtl");
+    await expect(view.locator(".mw-ext-cite-error")).toHaveCount(2);
+    const links = view.locator("sup.reference a");
+    await links.nth(2).click();
+    const target = await links.nth(2).getAttribute("href");
+    expect(target).toBeTruthy();
+    expect(await links.first().getAttribute("href")).not.toBe(target);
+    await expect.poll(() => page.evaluate(() => globalThis.location.hash)).toBe(target);
+    const note = page.locator(target!);
+    await expect(note.locator(".reference-text")).toHaveText("Second batch note");
+    const backlink = note.locator(".mw-cite-backlink a").last();
+    const backTarget = await backlink.getAttribute("href");
+    await backlink.click();
+    await expect.poll(() => page.evaluate(() => globalThis.location.hash)).toBe(backTarget);
     expect(errors).toEqual([]);
   });
 

@@ -751,6 +751,26 @@ figure.wikitext-file--media {
   user-select: none;
 }
 
+.mw-cite-dir-ltr .reference-text {
+  direction: ltr;
+  unicode-bidi: embed;
+}
+
+.mw-cite-dir-rtl .reference-text {
+  direction: rtl;
+  unicode-bidi: embed;
+}
+
+.wikitext-reference-error {
+  color: var(--wikitext-danger);
+  font-weight: bold;
+  unicode-bidi: embed;
+}
+
+.wikitext-references__continuation {
+  list-style: none;
+}
+
 .mw-references-columns {
   column-width: 30em;
   margin-top: 0.3em;

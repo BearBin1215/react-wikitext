@@ -37,6 +37,15 @@ function paragraphAndHeadingText(root: ParentNode): string[] {
   return Array.from(root.querySelectorAll("p, h2"), (node) => normalizeText(node.textContent));
 }
 
+function referenceNavigation(root: ParentNode): (string | null)[][] {
+  return Array.from(
+    root.querySelectorAll(
+      "sup.reference, ol.references > li, sup.reference a, .mw-cite-backlink a",
+    ),
+    (node) => [node.localName, node.id, node.getAttribute("href")],
+  );
+}
+
 describe("MediaWiki 1.43 渲染对照", () => {
   it.each(Object.entries(fixtures.cases))("%s", (id, source) => {
     const expected = document.createElement("template");
@@ -49,6 +58,7 @@ describe("MediaWiki 1.43 渲染对照", () => {
       <WikitextView
         snapshot={prepare(source, {
           resolveLink: ({ target }) => ({ href: "/wiki/" + encodeURIComponent(target) }),
+          headingIdStrategy: "mediawiki",
         })}
       />,
     );
@@ -57,5 +67,8 @@ describe("MediaWiki 1.43 渲染对照", () => {
     view.normalize();
     expect(structure(view)).toEqual(structure(expected.content));
     expect(paragraphAndHeadingText(view)).toEqual(paragraphAndHeadingText(expected.content));
+    if (id.startsWith("references-")) {
+      expect(referenceNavigation(view)).toEqual(referenceNavigation(expected.content));
+    }
   });
 });

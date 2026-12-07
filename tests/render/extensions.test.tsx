@@ -96,6 +96,16 @@ describe("extension tags", () => {
     expect(html).toContain('<p class="wikitext-paragraph">前文</p><div class="wikitext-gallery"');
   });
 
+  it("keeps poem stanzas outside paragraphs alongside reference markers", () => {
+    const html = render("before<ref>source</ref><poem>one\ntwo</poem>after\n<references/>");
+    expect(html).toContain('</sup></p><div class="wikitext-poem"');
+    expect(html).toContain(
+      '<p class="wikitext-poem__stanza">one<br/>two</p></div><p class="wikitext-paragraph">after</p>',
+    );
+    expect(html).toContain('href="#cite_note-1"');
+    expect(html).toContain('href="#cite_ref-1"');
+  });
+
   it("renders unknown extensions as block source cards when standalone", () => {
     const html = render('<templatestyles src="x"/>');
     expect(html).toContain("Unsupported node: ext");

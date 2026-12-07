@@ -132,14 +132,14 @@ function TagBridge({ node, children, ...props }: BridgeProps): ReactElement {
       }
       case "reference": {
         const Reference = context.semanticComponents.reference;
-        if (Reference) {
+        if (Reference && node.tagName === "sup") {
           return createElement(Reference, { ...base, number: referenceNumber(node) } as never);
         }
         break;
       }
       case "extension": {
         const Extension = context.semanticComponents.extension;
-        if (Extension) {
+        if (Extension && semantic.name !== "references") {
           return createElement(Extension, {
             ...base,
             name: semantic.name,

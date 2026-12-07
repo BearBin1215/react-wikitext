@@ -33,7 +33,11 @@ describe("extension identity", () => {
   });
 
   it("keeps unsupported tags inline when they share a line", () => {
-    expect(extension("before <poem>x</poem> after").block).toBe(false);
+    expect(extension("before <templatedata>x</templatedata> after").block).toBe(false);
+  });
+
+  it("keeps poem block-level when it shares a line with text", () => {
+    expect(extension("before <poem>x</poem> after").block).toBe(true);
   });
 
   it("keeps dedicated inline tags inline even on their own line", () => {

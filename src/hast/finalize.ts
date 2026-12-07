@@ -14,7 +14,6 @@ import {
   REFERENCE_GROUP_PROPERTY,
   REFERENCE_LIST_CLASS,
   REFERENCE_MW_BACKLINK_CLASS,
-  REFERENCE_PLACEHOLDER_CLASS,
   REFERENCE_SECTION_CLASS,
   REFERENCE_TEXT_CLASS,
   referenceNoteId,
@@ -269,85 +268,15 @@ function referenceGroupOf(node: Element): string {
 }
 
 /** 只有库生成的引用节点才带内部 data 标记；源码 HTML 无法写入该保留属性。 */
-function hasReferenceMarker(node: Element): boolean {
-  return typeof node.properties?.[REFERENCE_GROUP_PROPERTY] === "string";
-}
-
 function isReferenceSection(node: Element): boolean {
-  return hasHastClass(node, REFERENCE_SECTION_CLASS) && hasReferenceMarker(node);
+  return (
+    hasHastClass(node, REFERENCE_SECTION_CLASS) &&
+    typeof node.properties[REFERENCE_GROUP_PROPERTY] === "string"
+  );
 }
 
-function isReferencePlaceholder(node: Element): boolean {
-  return hasHastClass(node, REFERENCE_PLACEHOLDER_CLASS) && hasReferenceMarker(node);
-}
-
-function referenceKey(group: string, number: number): string {
-  return `${group}\u0000${number}`;
-}
-
-/**
- * 把文末引用区移动到 `<references>` 占位处；没有占位的分组仍追加到文末。
- * 多个占位只使用第一个，其余占位被移除。
- */
-function relocateReferences(root: Root): void {
-  const sections: Element[] = [];
-  let hasPlaceholder = false;
-  const collect = (children: readonly ElementContent[]): void => {
-    for (const child of children) {
-      if (child.type !== "element") {
-        continue;
-      }
-      if (isReferencePlaceholder(child)) {
-        hasPlaceholder = true;
-        continue;
-      }
-      if (isReferenceSection(child)) {
-        sections.push(child);
-        continue;
-      }
-      collect(child.children);
-    }
-  };
-  collect(root.children as ElementContent[]);
-  // 没有显式占位时保持引用区在文末的原始顺序（分类底栏之后不会再被移动）。
-  if (!hasPlaceholder) {
-    return;
-  }
-
-  const byGroup = new Map<string, Element[]>();
-  for (const section of sections) {
-    const group = referenceGroupOf(section);
-    const queue = byGroup.get(group) ?? [];
-    queue.push(section);
-    byGroup.set(group, queue);
-  }
-
-  const used = new Set<Element>();
-  const replace = (children: readonly ElementContent[]): ElementContent[] => {
-    const result: ElementContent[] = [];
-    for (const child of children) {
-      if (child.type !== "element") {
-        result.push(child);
-        continue;
-      }
-      if (isReferencePlaceholder(child)) {
-        const queue = byGroup.get(referenceGroupOf(child));
-        const section = queue?.find((candidate) => !used.has(candidate));
-        if (section) {
-          used.add(section);
-          result.push(section);
-        }
-        continue;
-      }
-      if (used.has(child)) {
-        continue;
-      }
-      child.children = replace(child.children);
-      result.push(child);
-    }
-    return result;
-  };
-  root.children = replace(root.children as ElementContent[]);
+function referenceKey(group: string, key: number): string {
+  return group + "\u0000" + key;
 }
 
 function isReferenceText(node: ElementContent): boolean {
@@ -376,7 +305,7 @@ function padOccurrence(index: number, count: number): string {
   return String(index).padStart(width, "0");
 }
 
-/** 按 Cite 1.43 结构生成引用条目回链；单个使用 `^`，多个使用 `1.0`、`1.1`。 */
+/** 按 Cite 1.43 结构生成引用条目回链；单个使用 `↑`，多个使用 `1.0`、`1.1`。 */
 function backlinkSpan(
   sups: readonly Element[],
   number: number,
@@ -384,7 +313,7 @@ function backlinkSpan(
 ): Element {
   const links: Element[] = sups.map((sup, index) => {
     const href = referenceHref(sup) ?? "#";
-    const label = sups.length === 1 ? "^" : `${number}.${padOccurrence(index, sups.length)}`;
+    const label = sups.length === 1 ? "↑" : `${number}.${padOccurrence(index, sups.length)}`;
     return {
       type: "element",
       tagName: "a",
@@ -406,7 +335,7 @@ function backlinkSpan(
       children: [links[0]],
     };
   }
-  const children: ElementContent[] = [{ type: "text", value: "^ " }];
+  const children: ElementContent[] = [{ type: "text", value: "↑ " }];
   for (const link of links) {
     children.push({
       type: "element",
@@ -430,6 +359,7 @@ function backlinkSpan(
 /** 在清洗之后写入引用 id 与回链，避免 id 进入清洗白名单。 */
 function finalizeReferences(root: Root, labels: FinalizeOptions["labels"]): void {
   const occurrences = new Map<string, Element[]>();
+  const legacyOccurrences = new Map<string, Element[]>();
   const collectOccurrences = (node: RootContent): void => {
     if (node.type !== "element") {
       return;
@@ -453,10 +383,14 @@ function finalizeReferences(root: Root, labels: FinalizeOptions["labels"]): void
       if (link) {
         link.properties = { ...link.properties, href: `#${referenceNoteId(anchor)}` };
       }
-      const key = referenceKey(meta.group, meta.number);
+      const key = referenceKey(meta.group, meta.key ?? meta.number);
       const list = occurrences.get(key) ?? [];
       list.push(node);
       occurrences.set(key, list);
+      const legacyKey = referenceKey(meta.group, meta.number);
+      const legacyList = legacyOccurrences.get(legacyKey) ?? [];
+      legacyList.push(node);
+      legacyOccurrences.set(legacyKey, legacyList);
     }
     for (const child of node.children) {
       collectOccurrences(child);
@@ -476,18 +410,33 @@ function finalizeReferences(root: Root, labels: FinalizeOptions["labels"]): void
     }
     const section = isReferenceSection(node);
     const group = section ? referenceGroupOf(node) : inheritedGroup;
-    if (inReferenceSection && node.tagName === "ol" && hasHastClass(node, REFERENCE_LIST_CLASS)) {
+    if (
+      (inReferenceSection || section) &&
+      node.tagName === "ol" &&
+      hasHastClass(node, REFERENCE_LIST_CLASS)
+    ) {
       let note = 0;
       for (const child of node.children) {
         if (child.type !== "element" || child.tagName !== "li") {
           continue;
         }
+        if (hasHastClass(child, "wikitext-references__continuation")) {
+          const metadata = child.data as { wikitext?: { name?: string } } | undefined;
+          if (metadata?.wikitext?.name) {
+            child.properties.id = referenceNoteId({ name: metadata.wikitext.name });
+          }
+          continue;
+        }
         note++;
-        const sups = occurrences.get(referenceKey(group, note)) ?? [];
+        const itemMeta = referenceMeta(child);
+        const sups =
+          (itemMeta?.key !== undefined
+            ? occurrences.get(referenceKey(group, itemMeta.key))
+            : legacyOccurrences.get(referenceKey(group, note))) ?? [];
         const first = sups[0] ? referenceMeta(sups[0]) : undefined;
         const anchor = {
-          key: first?.key ?? note,
-          ...(first?.name ? { name: first.name } : {}),
+          key: itemMeta?.key ?? first?.key ?? note,
+          ...((itemMeta?.name ?? first?.name) ? { name: itemMeta?.name ?? first?.name } : {}),
         };
         child.properties = { ...child.properties, id: referenceNoteId(anchor) };
         // 恢复快照时 HAST 已带回链；连同其后的分隔空格一起移除，避免重复。
@@ -503,8 +452,12 @@ function finalizeReferences(root: Root, labels: FinalizeOptions["labels"]): void
           }
           content.push(item);
         }
-        const referenceText = content.find(isReferenceText);
-        const textChildren = referenceText
+        const hasTextOrError = content.some(
+          (item) =>
+            isReferenceText(item) ||
+            (item.type === "element" && hasHastClass(item, "mw-ext-cite-error")),
+        );
+        const textChildren = hasTextOrError
           ? content
           : [
               {
@@ -754,7 +707,6 @@ function finalizeCategories(root: Root): void {
  */
 export function finalizeHast(root: Root, options: FinalizeOptions): FinalizeResult {
   root.children = finalizeChildren(root.children as ElementContent[], options);
-  relocateReferences(root);
   finalizeReferences(root, options.labels);
   finalizeCategories(root);
   const headings = collectHeadings(root, options.headingIdStrategy);

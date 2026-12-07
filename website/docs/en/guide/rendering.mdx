@@ -78,10 +78,12 @@ File nodes render as a placeholder by default:
 
 ## References
 
-- Each group numbers its notes independently. References with the same name in a group share one note, with a backlink to each use.
-- You can write `<ref name="note"/>` before defining the note later in the body or inside a `<references>…</references>` block for the same group.
-- Each group's notes appear at its first matching `<references>` marker. Groups without a marker appear after the body and before the category footer.
-- For duplicate definitions, the library keeps the first body and reports a diagnostic. Notes that still have no body also produce a diagnostic.
+- Each group numbers its notes independently. References with the same name in a group share one note within a batch, with a backlink to each use.
+- Each `<references>` marker displays that group's notes collected up to that point. Later references start numbering at 1 again. References without a matching marker appear after the body and before the category footer.
+- You can write `<ref name="note"/>` before defining the note in the body before this batch's list, or inside the list itself. List definitions inherit the outer group when `group` is omitted.
+- Identical definitions can be reused. Conflicting definitions keep the first body and show an error. Missing content, invalid parameters, and invalid list definitions also show errors and produce `snapshot.diagnostics`. Configure their text through `labels`.
+- `<ref dir="rtl">` / `dir="ltr"` controls note text direction. `<ref follow="note">` appends text to a preceding named note without another marker.
+- Lists with more than 10 notes use columns by default. `<references responsive="0"/>` disables columns for that list.
 
 ## Table of contents
 
@@ -118,7 +120,7 @@ The library emits semantic structure, but it is not a complete accessibility lay
 - The root container only sets the `lang` and `dir` you pass; otherwise it inherits from the host.
 - Headings use real `<h1>`–`<h6>` elements; see [Styling and components](./customization.mdx) for anchor strategies.
 - The TOC is a `div[role="navigation"]` with `aria-labelledby` text from `labels.toc`, including the MediaWiki 1.43 toggle markup.
-- The reference section is `div[role="doc-endnotes"]`; reference links use an `aria-label` of the form "Reference N".
+- The reference section has `role="doc-endnotes"`; reference links use an `aria-label` of the form "Reference N".
 - The category area uses `role="navigation"` with a visible label, and table `<th>` cells get `scope="col"` by default.
 - Image `alt` comes from `resolveImage`'s `alt`, the `alt=` parameter, or the caption text, falling back to the file name.
 - Some hints (blocked HTML, degraded tables, redirects) use `role="note"` text.
@@ -144,7 +146,7 @@ These limits come from parser capabilities or project scope and will not disappe
 The default pipeline uses MediaWiki 1.43 as a reference. These are the differences most likely to be noticed while reading:
 
 - Heading anchors always use the `.HH` escaped form, without MediaWiki's html5 primary anchor and legacy fallback pair; TOC text is plain text and does not copy inline structure from the heading.
-- MediaWiki can output separate lists at multiple `<references/>` markers for the same group. The library outputs one list per group and reports reference diagnostics in the snapshot.
+- Custom reference groups without a matching list marker also display their notes at the end, for reading standalone fragments. MediaWiki shows a missing-list error for these groups by default.
 - Source HTML with omitted end tags or misnested tags may render differently from MediaWiki.
 - Interwiki links, language links, and `-{…}-` language conversion are not supported; use a resolver or preprocess the source.
 - Extension tags such as `gallery`, `math`, and `syntaxhighlight` use this library's structure or placeholders, which differs from the DOM of the corresponding MediaWiki extensions.
