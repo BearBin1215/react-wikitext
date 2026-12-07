@@ -24,6 +24,10 @@ pnpm install
 
 `pnpm release` 由 release-it 创建 GitHub Release，需要设置 `GH_TOKEN`（本地可执行 `export GH_TOKEN=$(gh auth token)`）；未设置时会退化为在浏览器中手动创建。
 
+发布前按实际兼容性选择版本增量：收窄 Node 或 React 支持范围也属于破坏性变更，0.x 期间应发布新的次版本。依赖升级即使记录为 `chore(deps)`，也不能只采用提交类型推导出的版本；必要时显式执行 `pnpm release minor` 或指定版本号。面向使用者的升级要求写入中英文文档站的[状态与兼容性](website/docs/zh/project/status.mdx)，并在 GitHub Release 中说明。
+
+需要额外升级说明时，写入 `.github/releases/v<version>.md`；release-it 会把该版本的说明放在自动生成的提交记录之前。发布前可用 `pnpm release <version> --dry-run` 预览。
+
 ## 样式
 
 库样式源码在 `src/styles/`，使用原生 CSS 嵌套，构建时由 lightningcss 展开为平铺规则。只使用标准嵌套（`&`、后代/子代、规则内 `@media`），不要使用 Sass 的 `&--` / `&__` 拼接；playground 与文档示例会让浏览器直接解析源码。模块顺序与规则内声明顺序见[开发约定](.agents/docs/development.md)。

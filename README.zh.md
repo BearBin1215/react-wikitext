@@ -93,6 +93,7 @@ export function Article() {
 - [在线文档](https://react-wikitext.pages.dev/zh/)覆盖工作原理、支持范围、服务端渲染、自定义与故障排查。
 - [English documentation](https://react-wikitext.pages.dev/)
 - 文档源码位于 `website/`，本地预览使用 `pnpm docs:dev`。
+- 文档站跟随主分支，可能包含尚未发布的变化；升级前请核对已安装版本的包元数据和[兼容性与升级说明](https://react-wikitext.pages.dev/zh/project/status)。
 - 贡献指南见 [CONTRIBUTING.md](./CONTRIBUTING.md)。
 
 ## 与 AI 协作

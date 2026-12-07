@@ -57,7 +57,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [22, 24]
+        node-version: ["22.13.0", 22, "24.11.0", 24]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -74,6 +74,16 @@ jobs:
 
   react-18:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - react-version: 18.2.0
+            react-types-version: 18.2.79
+            react-dom-types-version: 18.2.25
+          - react-version: 18.3.1
+            react-types-version: 18.3.12
+            react-dom-types-version: 18.3.1
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -82,6 +92,8 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm add -D react@18.3.1 react-dom@18.3.1 @types/react@18.3.12 @types/react-dom@18.3.1
+      - run: pnpm add -D react@${{ matrix.react-version }} react-dom@${{ matrix.react-version }} @types/react@${{ matrix.react-types-version }} @types/react-dom@${{ matrix.react-dom-types-version }}
       - run: pnpm run typecheck:react18
-      - run: pnpm exec vitest run tests/render/WikitextView.test.tsx tests/render/templates-files.test.tsx tests/render/html.test.tsx tests/devtools/AstTree.test.tsx
+      - run: pnpm exec vitest run tests/components tests/render tests/devtools tests/preview
+      - run: pnpm run test:dist
+      - run: pnpm run test:types:consumer

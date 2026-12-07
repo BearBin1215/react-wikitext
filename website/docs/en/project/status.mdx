@@ -1,6 +1,6 @@
 ---
 title: Status and Compatibility
-description: Version status, runtime matrix, pinned upstream, schema versions, and licensing.
+description: Documentation versus published versions, upgrading to 0.6.0, runtime compatibility, pinned upstream, and schema versions.
 ---
 
 # Status and Compatibility
@@ -17,6 +17,25 @@ This page collects version status, runtime requirements, the pinned upstream, an
 | Documentation | [react-wikitext.pages.dev](https://react-wikitext.pages.dev); tracks the main branch, no version switcher |
 
 Installation is covered in [Quick start](../guide/quick-start.mdx).
+
+:::note Documentation version
+This site describes the main branch and may include unreleased changes. Run `npm view react-wikitext version engines dependencies` to check the version installed by default from npm and its runtime requirements. For an existing project, use its lockfile and the metadata of the installed package. Documentation sources for older versions are available under the corresponding GitHub version tags.
+:::
+
+## Upgrading from 0.5.x to 0.6.0
+
+0.6.0 upgrades the default parser and narrows the supported Node range, so it belongs to a new minor series. React support and public APIs remain unchanged.
+
+| Item              | 0.5.1                    | 0.6.0                     |
+| ----------------- | ------------------------ | ------------------------- |
+| Node              | `>=20.19`                | `^22.13.0` or `>=24.11.0` |
+| Default parser    | `wikiparser-node@1.48.2` | `wikiparser-node@2.2.2`   |
+| React / React DOM | `>=18.2 <20`             | `>=18.2 <20`              |
+
+- Update local development, CI, build services, and server runtimes before upgrading. Node 20, 21, 23, and 24.0–24.10 are unsupported by 0.6.0.
+- Projects that still need Node 20 can pin `react-wikitext@0.5.1` until their runtimes are upgraded.
+- After updating dependencies and the lockfile, clear or update cache keys for parsing, template compilation, and render snapshots, then rebuild caches from the original source. Schema versions remain unchanged; that does not make caches produced by the old parser reusable.
+- Revalidate parsing, template expansion, server rendering, and hydration in your application. Existing component imports, resolvers, and the explicit pipeline require no migration. The default site configuration is updated with the parser; custom configurations remain host-owned.
 
 ## Runtime compatibility
 

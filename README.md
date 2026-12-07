@@ -93,6 +93,7 @@ See the [security model](https://react-wikitext.pages.dev/guide/security) for th
 - [Documentation site](https://react-wikitext.pages.dev/) covers the pipeline, supported syntax, server rendering, customization, and troubleshooting.
 - [中文文档](https://react-wikitext.pages.dev/zh/)
 - Documentation source lives in `website/`; preview locally with `pnpm docs:dev`.
+- The site tracks the main branch and may include unreleased changes. Check your installed package's metadata and the [compatibility and upgrade notes](https://react-wikitext.pages.dev/project/status) before upgrading.
 - Contributing: [CONTRIBUTING.md](./CONTRIBUTING.md).
 
 ## Working with AI
