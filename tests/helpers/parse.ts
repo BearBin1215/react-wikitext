@@ -71,6 +71,12 @@ export function prepare(source: string, options: WikitextPrepareOptions = {}) {
 /** 测试默认使用 MediaWiki 裸锚点，避免每次断言都依赖自动实例前缀。 */
 const TEST_PREPARE_OPTIONS: WikitextPrepareOptions = { headingIdStrategy: "mediawiki" };
 
+/** 与 MediaWiki 输出对照时使用的准备选项：裸锚点加固定链接解析。 */
+export const MEDIAWIKI_COMPARE_OPTIONS: WikitextPrepareOptions = {
+  ...TEST_PREPARE_OPTIONS,
+  resolveLink: ({ target }) => ({ href: "/wiki/" + encodeURIComponent(target) }),
+};
+
 export function renderView(
   source: string,
   props: Omit<WikitextViewProps, "snapshot"> = {},
@@ -108,8 +114,12 @@ export function renderViewWithConfig(
   );
 }
 
-function oracleJson(source: string, config: ParserConfig = MEDIAWIKI_CONFIG): OracleNode {
-  return NodeParser.parse(source, false, PARSE_MAX_STAGE, cloneConfig(config), "Demo").json();
+function oracleJson(
+  source: string,
+  config: ParserConfig = MEDIAWIKI_CONFIG,
+  pageName = "Demo",
+): OracleNode {
+  return NodeParser.parse(source, false, PARSE_MAX_STAGE, cloneConfig(config), pageName).json();
 }
 
 export function oracleHtml(source: string, config: ParserConfig = MEDIAWIKI_CONFIG): string {
@@ -124,7 +134,7 @@ function flattenOracle(node: OracleNode, path = "0"): Array<{ node: OracleNode; 
   return result;
 }
 
-interface RangeDifference {
+export interface RangeDifference {
   path: string;
   type: string;
   actualPath: string;
@@ -145,13 +155,15 @@ function flattenSyntax(
   return result;
 }
 
-export function compareRanges(source: string, config?: ParserConfig): RangeDifference[] {
-  const normalized = source.replace(/\r\n?/gu, "\n");
-  const doc = parse(normalized, config ? { config } : {});
+export function compareSyntaxRanges(
+  doc: WikitextParsedSnapshot,
+  config?: ParserConfig,
+  pageName = "Demo",
+): RangeDifference[] {
   if (!doc.syntax) {
-    throw new Error("compareRanges requires retainSyntax.");
+    throw new Error("compareSyntaxRanges requires retainSyntax.");
   }
-  const oracle = oracleJson(normalized, config);
+  const oracle = oracleJson(doc.source, config, pageName);
   const differences: RangeDifference[] = [];
   const oracleNodes = flattenOracle(oracle);
   const actualNodes = flattenSyntax(doc.syntax);
@@ -193,4 +205,14 @@ export function compareRanges(source: string, config?: ParserConfig): RangeDiffe
     }
   }
   return differences;
+}
+
+export function compareRanges(
+  source: string,
+  config?: ParserConfig,
+  pageName = "Demo",
+): RangeDifference[] {
+  const normalized = source.replace(/\r\n?/gu, "\n");
+  const doc = parse(normalized, config ? { config, pageName } : { pageName });
+  return compareSyntaxRanges(doc, config, pageName);
 }

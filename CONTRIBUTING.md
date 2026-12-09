@@ -46,4 +46,5 @@ pnpm install
 - 改动构建、导出或依赖时运行 `pnpm test:consumer` 和 `pnpm build`，检查 dist 入口、类型、CSS 与子路径隔离。
 - 改动渲染产物或样式时运行 `pnpm test:consumer:browser`；无障碍相关改动运行 `pnpm test:a11y`；表格布局或预算相关改动运行 `pnpm test:budget`。
 - 性能相关改动运行 `pnpm bench`，确认 `test-results/bench/report.json` 与 `summary.md` 有效并记录同环境对比。
+- 改动解析定位、归一化或渲染时，本地有 MediaWiki 导出则运行 `pnpm corpus:extract --dump <mediawiki-export.xml>` 与 `pnpm corpus:verify`，约定见[开发约定](.agents/docs/development.md#41-oracle-与样本)。
 - 文档与行为同步；未完成事项只登记在[路线图](.agents/docs/roadmap.md)。

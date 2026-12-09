@@ -45,6 +45,7 @@
     "vite.config.ts",
     "vitest.config.ts",
     "vitest.bench.config.ts",
+    "vitest.corpus.config.ts",
     "playwright.config.ts",
     "playwright.consumer.config.ts",
     "tsdown.config.ts",

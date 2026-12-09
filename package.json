@@ -184,7 +184,9 @@
     "test:a11y": "pnpm build && pnpm test:a11y:build && playwright test --config playwright.consumer.config.ts --grep \"@a11y\"",
     "test:budget": "pnpm build && node tests/consumer/browser/generate-budget.mjs && playwright test --config playwright.consumer.config.ts --grep \"@budget\"",
     "bench": "vitest run --config vitest.bench.config.ts && node tests/performance/validate-report.mjs",
-    "oracle:mediawiki": "node tests/fixtures/mediawiki/record.mjs"
+    "oracle:mediawiki": "node tests/fixtures/mediawiki/record.mjs",
+    "corpus:extract": "node tests/corpus/extract.mjs",
+    "corpus:verify": "vitest run --config vitest.corpus.config.ts"
   },
   "dependencies": {
     "wikiparser-node": "2.2.2"
