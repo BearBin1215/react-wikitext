@@ -1,6 +1,6 @@
 ---
 title: Status and Compatibility
-description: Documentation versus published versions, upgrading to 0.6.0, runtime compatibility, pinned upstream, and schema versions.
+description: Documentation versus published versions, 0.6.0 and 0.6.1 upgrade notes, runtime compatibility, pinned upstream, and schema versions.
 ---
 
 # Status and Compatibility
@@ -37,11 +37,14 @@ This site describes the main branch and may include unreleased changes. Run `npm
 - After updating dependencies and the lockfile, clear or update cache keys for parsing, template compilation, and render snapshots, then rebuild caches from the original source. Schema versions remain unchanged; that does not make caches produced by the old parser reusable.
 - Revalidate parsing, template expansion, server rendering, and hydration in your application. Existing component imports, resolvers, and the explicit pipeline require no migration. The default site configuration is updated with the parser; custom configurations remain host-owned.
 
-## Source position corrections
+## Upgrading from 0.6.0 to 0.6.1
 
-The main branch corrects source positions for empty template parameters, empty defaults, empty link labels, include and extension tag contents, and file parameters. It also fixes parsing failures and misplaced image caption text caused by some file parameter combinations. Reparsing may change `range`, `position`, and `origin`; public APIs and schema versions remain unchanged.
+0.6.1 is a compatible fix release: public APIs, schema versions, Node and React support, and the default parser are unchanged.
 
-When upgrading to a version containing these corrections, include the package version in cache keys and rebuild parsed, compiled, and render snapshots from the original source. Restoring an old snapshot does not repair its stored positions.
+- **Source positions**: corrects positions for empty template parameters, empty defaults, empty link labels, include and extension tag contents, and file parameters, and fixes parsing failures and misplaced image caption text caused by some file parameter combinations. Reparsing may change `range`, `position`, and `origin`.
+- **Reference rendering**: aligns batched numbering, list definition validation, visible Cite errors, text direction, and continuation text with MediaWiki; adds the `REFERENCE_INVALID` and `REFERENCE_INVALID_DEFINITION` diagnostic codes and the reference error `labels` fields (built-in English defaults, overridable through `labels`).
+- **Blank lines and poem**: fixes adjacent blank lines in empty reference lists and block-level rendering of `poem`.
+- After upgrading, include the package version in cache keys and rebuild parsed, compiled, and render snapshots from the original source; restoring an old snapshot does not repair its stored positions. Rendered output differs from 0.6.0, so revalidate parsing, template expansion, server rendering, and hydration in your application.
 
 ## Runtime compatibility
 
