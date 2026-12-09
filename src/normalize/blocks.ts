@@ -367,6 +367,13 @@ export function normalizeBlocks(
   const firstLineIndex = nodes[0] ? positions.lineAt(nodes[0].range[0]) : -1;
   const cellFirstLine = options.cellFirstLine === true;
   const blockGapParagraphs = options.blockGapParagraphs !== false;
+  const boundaryLines = new Set<number>();
+  if (options.htmlBoundary) {
+    boundaryLines.add(positions.lineAt(options.htmlBoundary.open));
+    if (options.htmlBoundary.close !== undefined) {
+      boundaryLines.add(positions.lineAt(options.htmlBoundary.close));
+    }
+  }
   let cellFirstLineOpen = cellFirstLine;
   const output: WikitextNode[] = [];
   let buffer: InlinePiece[] = [];
@@ -377,7 +384,7 @@ export function normalizeBlocks(
   let line: LineState = lineState(!documentRoot, false);
   const invisible = invisibleRanges(nodes);
   // 散落文字可以延续到仍含块级结构的后续行；预先标记这些行，行尾据此判断是否延续。
-  const blockLines = new Set<number>();
+  const blockLines = new Set(boundaryLines);
   for (const node of nodes) {
     if (breaksParagraphLine(context, node)) {
       blockLines.add(positions.lineAt(node.range[0]));
@@ -464,6 +471,13 @@ export function normalizeBlocks(
       return line.pre;
     }
     const lineIndex = positions.lineAt(offset);
+    if (boundaryLines.has(lineIndex) && !line.detached) {
+      // 开闭标签已由容器消费，但所在行仍会结束此前各行的段落。
+      flush();
+      pending = "none";
+      paragraphOpen = false;
+      line.detached = true;
+    }
     const [lineStart, lineEnd] = positions.lineRange(lineIndex);
     const suppressed =
       options.disablePreformatted === true || (cellFirstLine && lineIndex === firstLineIndex);

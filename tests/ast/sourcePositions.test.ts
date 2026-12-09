@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { flattenNodes, getSourceText, type WikitextNode } from "@/ast";
+import {
+  flattenNodes,
+  getSourceText,
+  restoreWikitextSnapshot,
+  serializeWikitextSnapshot,
+  type WikitextNode,
+} from "@/ast";
 import { parse } from "../helpers/parse";
 import { MINIMUM_CONFIG } from "../helpers/configs";
 
@@ -13,6 +19,28 @@ function texts(source: string): WikitextNode[] {
 }
 
 describe("semantic source positions", () => {
+  it.each([false, true])(
+    "keeps HTML boundary text and paragraph origins through restore (retainSyntax=%s)",
+    (retainSyntax) => {
+      const source = "<div>first\r\nsecond\r\nthird\r\nlast</div>";
+      const original = parse(source, { retainSyntax });
+      const restored = restoreWikitextSnapshot(serializeWikitextSnapshot(original));
+      for (const snapshot of [original, restored]) {
+        const container = snapshot.ast.children[0];
+        expect(container?.type).toBe("htmlElement");
+        if (container?.type !== "htmlElement") {
+          throw new Error("expected an HTML container");
+        }
+        expect(container.children.map((node) => node.type)).toEqual(["text", "paragraph", "text"]);
+        expect(container.children.map((node) => getSourceText(snapshot, node))).toEqual([
+          "first",
+          "second\nthird",
+          "last",
+        ]);
+      }
+    },
+  );
+
   it("keeps empty template parameters and following values at their source offsets", () => {
     const document = parse("{{T||a=|b=x}}");
     const parameters = flattenNodes(document.ast).filter(

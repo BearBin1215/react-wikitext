@@ -1,9 +1,28 @@
 import { describe, expect, it } from "vitest";
 import { expandWikitext } from "../helpers/expand";
 import { prepareWikitext } from "@/hast";
-import { flattenNodes, isNodeType } from "@/ast";
+import { flattenNodes, getSourceText, getSpanText, isNodeType, mapSourceSpan } from "@/ast";
 
 describe("expanded pipeline", () => {
+  it("uses expanded HTML boundary lines while preserving argument origins", async () => {
+    const result = await expandWikitext("{{Box|first|second|last}}", {
+      templates: { "Template:Box": "<div>{{{1}}}\n{{{2}}}\n{{{3}}}</div>" },
+    });
+    const snapshot = result.snapshot;
+    const container = snapshot.ast.children[0];
+    if (container?.type !== "htmlElement") {
+      throw new Error("expected an HTML container");
+    }
+    expect(container.children.map((node) => node.type)).toEqual(["text", "paragraph", "text"]);
+    const paragraph = container.children[1]!;
+    expect(getSourceText(snapshot, paragraph)).toBe("second");
+    const mapped = mapSourceSpan(snapshot.graph, paragraph.origin!);
+    expect(mapped.coverage).toBe("complete");
+    expect(mapped.matches.map((match) => getSpanText(snapshot.graph, match.to))).toEqual([
+      "second",
+    ]);
+  });
+
   it("re-parses expanded output into semantic structure", async () => {
     const result = await expandWikitext("{{Box}}", {
       templates: { "Template:Box": "== Head ==\n[[A|label]]" },

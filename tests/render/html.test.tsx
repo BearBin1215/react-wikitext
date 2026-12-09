@@ -3,6 +3,7 @@ import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ParserConfig } from "@/configs";
+import { restoreWikitextRenderSnapshot, serializeWikitextRenderSnapshot } from "@/hast";
 import { WikitextView } from "@/view";
 import { configWithHtmlTags } from "../helpers/configs";
 import { prepare, renderedParagraphs, renderView, renderViewWithConfig } from "../helpers/parse";
@@ -132,6 +133,34 @@ describe("block HTML pairing", () => {
       });
       expect(errors).toEqual([]);
       expect(container.querySelector("table")).toBe(table);
+    } finally {
+      if (root) {
+        await act(async () => root?.unmount());
+      }
+    }
+  });
+
+  it("hydrates restored HTML paragraphs without replacing the server nodes", async () => {
+    const snapshot = prepare(
+      "<div>first\nsecond\nlast</div>\n<table><tr><td>a\nb\nc</td></tr></table>",
+    );
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(<WikitextView snapshot={snapshot} />);
+    const paragraphs = Array.from(container.querySelectorAll("p"));
+    expect(paragraphs.map((node) => node.textContent)).toEqual(["second", "b"]);
+    const restored = restoreWikitextRenderSnapshot(serializeWikitextRenderSnapshot(snapshot));
+    const errors: unknown[] = [];
+    let root: ReturnType<typeof hydrateRoot> | undefined;
+    try {
+      await act(async () => {
+        root = hydrateRoot(container, <WikitextView snapshot={restored} />, {
+          onRecoverableError: (error) => errors.push(error),
+        });
+      });
+      expect(errors).toEqual([]);
+      Array.from(container.querySelectorAll("p")).forEach((node, index) => {
+        expect(node).toBe(paragraphs[index]);
+      });
     } finally {
       if (root) {
         await act(async () => root?.unmount());

@@ -25,6 +25,11 @@ export interface NormalizeBlockOptions {
    * 块级 HTML 容器内保持行内输出。该选项不向嵌套容器继承，每个容器需要自行指定。
    */
   readonly blockGapParagraphs?: boolean;
+  /**
+   * HTML 容器开、闭标签的源码起点；这些标签所在行不参与普通分段。
+   * 未闭合的容器只提供开标签，末尾仍按普通正文处理。
+   */
+  readonly htmlBoundary?: { readonly open: number; readonly close?: number };
 }
 
 /** 把一段源码语法节点归一化为块级语义节点；用于容器内的块级回落。 */

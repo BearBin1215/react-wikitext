@@ -3,6 +3,7 @@ import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { WikitextView } from "@/view";
 import fixtures from "../fixtures/mediawiki/cases.json";
+import htmlFixtures from "../fixtures/mediawiki/html-containers.json";
 import { normalizeText, structure } from "../helpers/mediawikiDom";
 import { MEDIAWIKI_COMPARE_OPTIONS, prepare } from "../helpers/parse";
 
@@ -22,8 +23,8 @@ function referenceNavigation(root: ParentNode): (string | null)[][] {
   );
 }
 
-describe("MediaWiki 1.43 渲染对照", () => {
-  it.each(Object.entries(fixtures.cases))("%s", (id, source) => {
+describe.each([fixtures, htmlFixtures])("$generator ($lang) 渲染对照", (suite) => {
+  it.each(Object.entries(suite.cases))("%s", (id, source) => {
     const expected = document.createElement("template");
     expected.innerHTML = readFileSync(
       new URL("../fixtures/mediawiki/expected/" + id + ".html", import.meta.url),

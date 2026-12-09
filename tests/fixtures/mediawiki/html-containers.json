@@ -1,0 +1,24 @@
+{
+  "generator": "MediaWiki 1.48.0-wmf.8",
+  "lang": "en",
+  "cases": {
+    "html-div-lines": "<div>\na\nb\n</div>",
+    "html-div-first-line": "<div>a\nb\n</div>",
+    "html-div-last-line": "<div>\na\nb</div>",
+    "html-div-edge-lines": "<div>a\nb</div>",
+    "html-div-blank-lines": "<div>a\n\nb\n</div>",
+    "html-div-leading-blank": "<div>\n\na\n\nb\n</div>",
+    "html-div-trailing-blank": "<div>\na\n\n</div>",
+    "html-div-two-blanks": "<div>\na\n\n\nb\n</div>",
+    "html-div-nested": "<div>a\n\n<div>c</div>\n\nb</div>",
+    "html-div-nested-edges": "<div>a\n<div>b\nc</div>\nd</div>",
+    "html-center-lines": "<center>\na\nb\n</center>",
+    "html-cell-lines": "<table><tr><td>a\nb\nc</td></tr></table>",
+    "html-cell-indent": "<table><tr><td>a\n code\n</td></tr></table>",
+    "html-blockquote-blank-lines": "<blockquote>a\n\nb</blockquote>",
+    "html-blockquote-lines": "<blockquote>a\nb\n</blockquote>",
+    "html-blockquote-interior": "<blockquote>\na\n\nb\n</blockquote>",
+    "html-p-lines": "<p>a\n\nb\n</p>",
+    "html-div-inline-format": "<div>\n[[A|a]] and <b>b</b>\n\nc\n</div>"
+  }
+}

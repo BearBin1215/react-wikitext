@@ -4,6 +4,7 @@ import { nodeLocation } from "./context";
 import { RAW_TEXT_BLOCK_TAGS } from "../shared/html-tags";
 import { classifyHtmlTag, htmlTagName, isClosingHtml, isSelfClosingHtml } from "./html";
 import { needsBlockNormalization } from "./block-policy";
+import { allowsIndentPre, hasPreformattedLine } from "./preformatted";
 import {
   normalizeInlinePieces,
   piecesFromNodes,
@@ -12,7 +13,9 @@ import {
 } from "./inline";
 import { syntaxAttributes } from "./fields";
 import { decodeRawText } from "./text";
-import { allowsIndentPre, hasPreformattedLine } from "./preformatted";
+
+/** 这些容器允许在开闭标签行之间生成段落与缩进预格式化。 */
+const PARAGRAPH_CONTAINERS = new Set(["div", "center", "blockquote", "td", "th"]);
 
 interface HtmlBlockResult {
   readonly node: WikitextNode;
@@ -110,6 +113,29 @@ export function normalizeHtmlBlock(
     };
   }
 
+  const blockContent = needsBlockNormalization(inner);
+  const preformattedContent =
+    allowsIndentPre(tag) && hasPreformattedLine(context, inner, contentLimit);
+  if (PARAGRAPH_CONTAINERS.has(tag) && !close && !blockContent && !preformattedContent) {
+    return {
+      node: {
+        type: "htmlElement",
+        id: "",
+        tag,
+        attributes: syntaxAttributes(open),
+        selfClosing: isSelfClosingHtml(open),
+        block: true,
+        children: normalizeInlinePieces(
+          context,
+          trimInlinePieces(piecesWithin(inner, source, contentLimit)),
+        ),
+        ...nodeLocation(context, { syntax: open }),
+      },
+      endOffset,
+      closed,
+    };
+  }
+
   // 调用方只会在 `isBlockHtmlStart` 成立后进入本函数，因此这里是块级、禁止或 void 标签。
   let children: WikitextNode[];
   if (RAW_TEXT_BLOCK_TAGS.has(tag)) {
@@ -123,18 +149,20 @@ export function normalizeHtmlBlock(
         ...nodeLocation(context, { origin: { syntaxId: open.id, range: [start, contentLimit] } }),
       },
     ];
-  } else if (tag === "blockquote") {
-    // MediaWiki 会给 blockquote 的文本内容包上段落，并且不允许行首空格预格式化。
+  } else if (PARAGRAPH_CONTAINERS.has(tag)) {
+    // 标签所在行属于散落文字；blockquote 会为它们补段落，其他容器直接输出。
     children = buildBlocks(inner, contentLimit, depth + 1, {
-      disablePreformatted: true,
-      blockGapParagraphs: true,
+      ...(tag === "blockquote" ? { disablePreformatted: true } : {}),
+      blockGapParagraphs: tag === "blockquote",
+      htmlBoundary: {
+        open: open.range[0],
+        ...(close ? { close: close.range[0] } : {}),
+      },
     });
   } else if (kind === "block") {
-    // div/center 即使只有行内内容，也需检测预格式化行；其余容器由块级结构触发块级归一化。
-    // 容器与单元格一样不在块级结构两侧包段落：HTML 整理阶段只给 body/blockquote 补 `<p>`。
-    const preformatted = allowsIndentPre(tag) && hasPreformattedLine(context, inner, contentLimit);
+    // p、列表等容器抑制普通分段；内部块级结构仍可能改变后续行的分段状态。
     children =
-      needsBlockNormalization(inner) || preformatted
+      blockContent || preformattedContent
         ? buildBlocks(inner, contentLimit, depth + 1, { blockGapParagraphs: false })
         : normalizeInlinePieces(
             context,
