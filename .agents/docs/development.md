@@ -57,7 +57,7 @@ playground 的约束：
 - oracle 的比较范围与真值边界见[解析器接入](./parser-integration.md#7-oracle-与回归)；失败时先确认是 parser 升级，还是语义或渲染回归。
 - `tests/fixtures/samples/` 保存少量条目形态的静态样本，playground 通过 `import.meta.glob` 复用，不复制第二份正文；样本不随 npm 包发布。
 - 一篇样本聚焦一类语法组合；新增语法点同步 `manifest.json` 并运行 `pnpm test tests/samples`。
-- 真实语料回归不入库、不进 CI，语料由维护者提供。`pnpm corpus:extract --dump <mediawiki-export.xml>` 按体积分层与特征模式抽样，页面写入 `.tmp-corpus/pages.json`，模板另导出为可导入的 `.tmp-corpus/templates.xml`。
+- 真实语料回归不入库、不进 CI，语料由维护者提供。`pnpm corpus:extract --dump <mediawiki-export.xml>` 或 `--db <sqlite>`（需 `pages(title, pageid, ns, revid, text)` 表）按体积分层与特征模式抽样，页面写入 `.tmp-corpus/pages.json`，模板另导出为可导入的 `.tmp-corpus/templates.xml`。
 - `pnpm corpus:verify` 对每个配置运行解析、准备与静态渲染，并用 Node 完整解析器比对 range 与结构，结果写入 `.tmp-corpus/report.json` 与 `summary.md`。range 差异、oracle 失败与渲染失败直接失败，预算拒绝等解析失败只记录分类。
 - `CORPUS_BASELINE` 指向上一份报告时，状态与错误码变化直接失败，渲染输出变化的页面另存到 `.tmp-corpus/changed/`。`CORPUS_CONFIGS`、`CORPUS_LIMIT`（按桶轮转取页）与 `CORPUS_DIR` 控制配置、页面数与目录。
 - 设置 `CORPUS_MEDIAWIKI_API`（站点 `api.php` 地址）后，`pnpm corpus:verify` 额外请求 `action=parse`，并输出 `live-report.json` 与 `live-summary.md`；`CORPUS_LIVE_CONFIG` 与 `CORPUS_LIVE_LIMIT` 控制对照所用配置与页面数。该对照只报告结构差异，不判失败，已知差异见[路线图](./roadmap.md#3-与-mediawiki-的其他已知渲染差异)；模板需先导入目标站点。

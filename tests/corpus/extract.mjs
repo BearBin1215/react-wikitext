@@ -26,7 +26,7 @@ const FEATURES = {
 const FEATURE_LIMIT = 20;
 const FEATURE_MAX_CHARS = 100_000;
 
-/** 保留哈希最小的 limit 个候选，内存占用与 dump 规模无关，且同一 dump 的抽样结果稳定。 */
+/** 保留哈希最小的 limit 个候选，内存占用与输入规模无关，且同一输入的抽样结果稳定。 */
 class BoundedSelection {
   constructor(limit) {
     this.limit = limit;
@@ -61,33 +61,44 @@ function escapeXml(text) {
     .replace(/"/gu, "&quot;");
 }
 
-async function readHead(path, bytes) {
+async function readSiteInfo(path) {
   const stream = createReadStream(path, { encoding: "utf8" });
   let head = "";
   for await (const chunk of stream) {
     head += chunk;
-    if (head.length >= bytes) {
+    if (head.length >= 65_536) {
       break;
     }
   }
   stream.destroy();
-  return head;
+  return {
+    lang: /xml:lang="([^"]+)"/u.exec(head)?.[1] ?? "en",
+    siteName: decodeXML(/<sitename>([\s\S]*?)<\/sitename>/u.exec(head)?.[1] ?? "Corpus"),
+    generator: decodeXML(/<generator>([\s\S]*?)<\/generator>/u.exec(head)?.[1] ?? "MediaWiki"),
+  };
 }
 
-const dump = process.argv[process.argv.indexOf("--dump") + 1];
-if (!dump || process.argv.indexOf("--dump") === -1) {
+function option(name) {
+  const index = process.argv.indexOf(name);
+  return index === -1 ? undefined : process.argv[index + 1];
+}
+
+const dump = option("--dump");
+const database = option("--db");
+if ((dump === undefined) === (database === undefined)) {
   throw new Error(
-    "Usage: node tests/corpus/extract.mjs --dump <mediawiki-export.xml>\n" +
+    "Usage: node tests/corpus/extract.mjs (--dump <mediawiki-export.xml> | --db <sqlite>)\n" +
+      "The database needs a pages(title, pageid, ns, revid, text) table.\n" +
       "Set CORPUS_DIR to change the output directory (default .tmp-corpus).",
   );
 }
 const outDir = process.env.CORPUS_DIR ?? ".tmp-corpus";
 mkdirSync(outDir, { recursive: true });
 
-const head = await readHead(dump, 65_536);
-const lang = /xml:lang="([^"]+)"/u.exec(head)?.[1] ?? "en";
-const siteName = decodeXML(/<sitename>([\s\S]*?)<\/sitename>/u.exec(head)?.[1] ?? "Corpus");
-const generator = decodeXML(/<generator>([\s\S]*?)<\/generator>/u.exec(head)?.[1] ?? "MediaWiki");
+// 模板导出只用于导入本地 MediaWiki，站点信息缺失时用通用值。
+const site = dump
+  ? await readSiteInfo(dump)
+  : { lang: "en", siteName: "Corpus", generator: "MediaWiki" };
 
 const bucketSelections = new Map(
   BUCKETS.map((bucket) => [bucket.name, new BoundedSelection(bucket.limit)]),
@@ -97,29 +108,20 @@ const featureSelections = new Map(
 );
 const templatesXml = createWriteStream(join(outDir, "templates.xml"));
 templatesXml.write(
-  `<mediawiki xmlns="http://www.mediawiki.org/xml/export-0.11/" version="0.11" xml:lang="${escapeXml(lang)}">\n` +
-    `<siteinfo><sitename>${escapeXml(siteName)}</sitename><dbname>corpus_validation</dbname>` +
-    `<base>http://localhost/</base><generator>${escapeXml(generator)}</generator><case>first-letter</case>` +
+  `<mediawiki xmlns="http://www.mediawiki.org/xml/export-0.11/" version="0.11" xml:lang="${escapeXml(site.lang)}">\n` +
+    `<siteinfo><sitename>${escapeXml(site.siteName)}</sitename><dbname>corpus_validation</dbname>` +
+    `<base>http://localhost/</base><generator>${escapeXml(site.generator)}</generator><case>first-letter</case>` +
     `<namespaces><namespace key="0" case="first-letter"/><namespace key="10" case="first-letter">Template</namespace></namespaces>` +
     `</siteinfo>\n`,
 );
 const importedAt = new Date().toISOString();
 let templateCount = 0;
 
-function handleBlock(block) {
-  const title = /<title>([\s\S]*?)<\/title>/u.exec(block)?.[1];
-  if (title === undefined) {
-    return;
-  }
-  const decodedTitle = decodeXML(title);
-  const ns = Number(/<ns>(-?\d+)<\/ns>/u.exec(block)?.[1] ?? Number.NaN);
-  // 空页面导出为自闭合 `<text />`，正则需要同时覆盖两种形态。
-  const text = decodeXML(/<text\b[^>]*?(?:\/>|>([\s\S]*?)<\/text>)/u.exec(block)?.[1] ?? "");
-
+function handlePage(title, ns, text) {
   if (ns === 10) {
     templateCount += 1;
     templatesXml.write(
-      `<page><title>${escapeXml(decodedTitle)}</title><ns>10</ns><id>${templateCount}</id>` +
+      `<page><title>${escapeXml(title)}</title><ns>10</ns><id>${templateCount}</id>` +
         `<revision><id>${templateCount}</id><timestamp>${importedAt}</timestamp>` +
         `<contributor><username>Corpus validation</username></contributor>` +
         `<comment>Corpus validation import</comment><model>wikitext</model><format>text/x-wiki</format>` +
@@ -132,8 +134,8 @@ function handleBlock(block) {
   }
 
   const chars = text.length;
-  const hash = createHash("sha256").update(decodedTitle).digest("hex");
-  const page = { title: decodedTitle, chars, hash, text, bucket: undefined, reasons: [] };
+  const hash = createHash("sha256").update(title).digest("hex");
+  const page = { title, chars, hash, text, bucket: undefined, reasons: [] };
   const bucket = BUCKETS.find((candidate) => chars >= candidate.min && chars < candidate.max);
   if (bucket) {
     page.bucket = bucket.name;
@@ -149,13 +151,32 @@ function handleBlock(block) {
   }
 }
 
-let buffer = "";
-for await (const chunk of createReadStream(dump, { encoding: "utf8" })) {
-  buffer += chunk;
-  for (let end = buffer.indexOf("</page>"); end !== -1; end = buffer.indexOf("</page>")) {
-    const block = buffer.slice(0, end);
-    buffer = buffer.slice(end + "</page>".length);
-    handleBlock(block);
+if (dump) {
+  let buffer = "";
+  for await (const chunk of createReadStream(dump, { encoding: "utf8" })) {
+    buffer += chunk;
+    for (let end = buffer.indexOf("</page>"); end !== -1; end = buffer.indexOf("</page>")) {
+      const block = buffer.slice(0, end);
+      buffer = buffer.slice(end + "</page>".length);
+      const title = /<title>([\s\S]*?)<\/title>/u.exec(block)?.[1];
+      if (title === undefined) {
+        continue;
+      }
+      const ns = Number(/<ns>(-?\d+)<\/ns>/u.exec(block)?.[1] ?? Number.NaN);
+      // 空页面导出为自闭合 `<text />`，正则需要同时覆盖两种形态。
+      const text = decodeXML(/<text\b[^>]*?(?:\/>|>([\s\S]*?)<\/text>)/u.exec(block)?.[1] ?? "");
+      handlePage(decodeXML(title), ns, text);
+    }
+  }
+} else {
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(database, { readOnly: true });
+  try {
+    for (const row of db.prepare("SELECT ns, title, text FROM pages").iterate()) {
+      handlePage(row.title, row.ns, row.text);
+    }
+  } finally {
+    db.close();
   }
 }
 
@@ -169,7 +190,7 @@ for (const selection of [...bucketSelections.values(), ...featureSelections.valu
     if (existing) {
       existing.reasons = [...new Set([...existing.reasons, ...page.reasons])];
     } else {
-      selected.set(page.title, { ...page, bucket: page.bucket ?? "feature" });
+      selected.set(page.title, page);
     }
   }
 }
