@@ -5,14 +5,14 @@ description: 默认安全边界、最终清洗顺序，以及宿主需要自行�
 
 # 安全模型
 
-wikitext 通常来自不可信用户。库的目标是：即使源码包含恶意 HTML、URL 或模板，也只输出经过清洗的 React 元素，不执行脚本，不加载未授权的媒体。
+wikitext 通常来自不可信用户。源码生成的内容会先经过 HAST 清洗，再转换为 React 元素，因此恶意 HTML、URL 或模板不会执行脚本，也不会加载未授权媒体。宿主提供的 React 组件属于可信代码，不在这条 HAST 清洗边界内。
 
 ## 库保证什么
 
 ### 不注入 HTML
 
 - 库不使用 `dangerouslySetInnerHTML`，不把 wikitext 或解析器输出的 HTML 字符串直接交给 React。
-- 输出由已清洗的 HAST 转换为 React 元素。
+- 源码生成的内容由已清洗的 HAST 转换为 React 元素。
 - 源码中的危险标签（`script`、`style`、`iframe`、表单控件、`svg`、HTML 版 `math` 等）默认作为纯文本转义；如果被配置纳入 HTML 解析，或被插件插入 HAST，则整对丢弃并显示可读提示，不执行其中的内容。
 
 下面的示例包含危险地址、脚本标签与事件属性，输出里没有脚本执行：
@@ -81,7 +81,11 @@ wikitextPlugins
 
 ### 可信代码
 
-`components`、`semanticComponents`、`handlers`、`wikitextPlugins`、`rehypePlugins`、`resolveLink`、`resolveImage` 都是宿主代码，属于可信边界。这些代码可以输出白名单之外的 DOM，或把输入插入危险属性；这些内容不再经过库清洗。请像对待普通 React 组件一样审查它们。
+`components` 与 `semanticComponents` 是宿主 React 代码，其输出不会经过 HAST 清洗。请像审查其他可信 React 组件一样审查它们，不要把不可信值插入危险属性。
+
+`handlers` 生成 HAST，`wikitextPlugins` 与 `rehypePlugins` 修改语义树或 HAST；这些输出仍会进入库的最终清洗与整理阶段。这能限制不可信内容带来的风险，但这些扩展仍是可执行的宿主代码，应当经过审查。
+
+resolver 返回的是数据，而不是 React 输出。库会校验链接和图片 URL，并在最终整理阶段检查图片授权。宿主仍需确认目标地址正确，并避免泄露私有资源。
 
 ### 路由与媒体地址
 
@@ -125,7 +129,8 @@ wikitextPlugins
 
 - [ ] 引入 `react-wikitext/styles.css`，并给容器设置正确的 `lang` / `dir`。
 - [ ] 只为确实需要的页面接入 `resolveLink` / `resolveImage`。
-- [ ] 审查所有组件覆盖与插件，把它们视为可信代码。
+- [ ] 将 React 组件覆盖、handler 和插件视为可信宿主代码并进行审查。
+- [ ] 检查 resolver 返回的目标是否正确，是否可能暴露私有资源。
 - [ ] 只恢复可信来源的序列化快照。
 - [ ] 按站点需求设置 CSP 与图片域名白名单。
 - [ ] 对不可信输入保持默认策略，不要为了样式放宽清洗。

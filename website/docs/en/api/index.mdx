@@ -18,7 +18,7 @@ Capabilities are split by subpath so hosts can load only what they need. The roo
 | [`react-wikitext/preview`](./preview.mdx)   | `useWikitextPreview`, executor protocol, worker transport                                                                              | No                           | Yes         |
 | [`react-wikitext/worker`](./worker.mdx)     | `createWikitextWorkerHandler`, `attachWikitextWorker`, message protocol                                                                | No (parser injected)         | No          |
 | [`react-wikitext/hast`](./prepare.mdx)      | `prepareWikitext`, `prepareWikitextAsync`, resolvers, policy, labels, heading strategies, URL utilities, render snapshot serialization | No                           | No          |
-| [`react-wikitext/unified`](./unified.mdx)   | `createWikitextProcessor`, a unified integration with a library-owned final sanitize stage                                             | No (parser must be injected) | No          |
+| [`react-wikitext/unified`](./unified.mdx)   | `createWikitextProcessor`, a fixed-order unified integration (not the full Processor lifecycle)                                        | No (parser must be injected) | No          |
 | [`react-wikitext/view`](./view.mdx)         | `WikitextView`, `WikitextFragment`, context hooks, component types                                                                     | No                           | Yes         |
 | [`react-wikitext/configs`](./configs.mdx)   | `MEDIAWIKI_CONFIG`, `createMediaWikiConfig`, `ParserConfig`                                                                            | No                           | No          |
 | [`react-wikitext/devtools`](./devtools.mdx) | `AstTree`, `NodeInspector`, node range/source queries, selection restore helpers, and debug label types                                | No                           | Yes         |
@@ -39,15 +39,15 @@ Query transformed nodes with the render snapshot. Do not use ids from the render
 
 ## How to choose
 
-| Need                                        | Use                                   |
-| ------------------------------------------- | ------------------------------------- |
-| Render source directly on the client        | Root `Wikitext`                       |
-| Prepare on the server, render on the client | `/parse` + `/hast` + `/view`          |
-| Parse only or inspect the AST               | `/parse` + `/ast`                     |
-| Debug parse results                         | `/parse` + `/devtools`                |
-| Expand templates, then render               | `/expand` + `/hast` + `/view`         |
-| Integrate with a unified processor          | `/unified` (inject parser explicitly) |
-| Swap site configuration only                | `/configs` + `/parse`                 |
+| Need                                             | Use                                                            |
+| ------------------------------------------------ | -------------------------------------------------------------- |
+| Render source directly on the client             | Root `Wikitext`                                                |
+| Prepare on the server, render on the client      | `/parse` + `/hast` + `/view`                                   |
+| Parse only or inspect the AST                    | `/parse` + `/ast`                                              |
+| Debug parse results                              | `/parse` + `/devtools`                                         |
+| Expand templates, then render                    | `/expand` + `/hast` + `/view`                                  |
+| Integrate wikitext into a unified-style pipeline | `/unified` (fixed-order integration; inject parser explicitly) |
+| Swap site configuration only                     | `/configs` + `/parse`                                          |
 
 ## Types and errors
 

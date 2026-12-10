@@ -18,7 +18,7 @@ description: 子路径提供的功能、加载边界与解析/渲染快照的区
 | [`react-wikitext/preview`](./preview.mdx)   | `useWikitextPreview`、executor 协议、worker transport                                               | 否                 | 是         |
 | [`react-wikitext/worker`](./worker.mdx)     | `createWikitextWorkerHandler`、`attachWikitextWorker`、消息协议                                     | 否（宿主注入）     | 否         |
 | [`react-wikitext/hast`](./prepare.mdx)      | `prepareWikitext`、`prepareWikitextAsync`、解析回调、策略、文案、标题策略、URL 工具、渲染快照序列化 | 否                 | 否         |
-| [`react-wikitext/unified`](./unified.mdx)   | `createWikitextProcessor`、固定最终清洗顺序的 unified 集成                                          | 否（需注入解析器） | 否         |
+| [`react-wikitext/unified`](./unified.mdx)   | `createWikitextProcessor`、固定顺序的 unified 集成（不提供完整 Processor 生命周期）                 | 否（需注入解析器） | 否         |
 | [`react-wikitext/view`](./view.mdx)         | `WikitextView`、`WikitextFragment`、Context Hook、组件类型                                          | 否                 | 是         |
 | [`react-wikitext/configs`](./configs.mdx)   | `MEDIAWIKI_CONFIG`、`createMediaWikiConfig`、`ParserConfig`                                         | 否                 | 否         |
 | [`react-wikitext/devtools`](./devtools.mdx) | `AstTree`、`NodeInspector`、节点区间/源码查询、选择恢复辅助函数与调试文案类型                       | 否                 | 是         |
@@ -39,15 +39,15 @@ description: 子路径提供的功能、加载边界与解析/渲染快照的区
 
 ## 如何选择
 
-| 需求                     | 使用                          |
-| ------------------------ | ----------------------------- |
-| 客户端直接渲染源码       | 根入口 `Wikitext`             |
-| 服务端准备、客户端只渲染 | `/parse` + `/hast` + `/view`  |
-| 只做解析或 AST 分析      | `/parse` + `/ast`             |
-| 调试解析结果             | `/parse` + `/devtools`        |
-| 展开模板后再渲染         | `/expand` + `/hast` + `/view` |
-| 接入 unified 处理器      | `/unified`（显式注入解析器）  |
-| 只替换站点配置           | `/configs` + `/parse`         |
+| 需求                              | 使用                                     |
+| --------------------------------- | ---------------------------------------- |
+| 客户端直接渲染源码                | 根入口 `Wikitext`                        |
+| 服务端准备、客户端只渲染          | `/parse` + `/hast` + `/view`             |
+| 只做解析或 AST 分析               | `/parse` + `/ast`                        |
+| 调试解析结果                      | `/parse` + `/devtools`                   |
+| 展开模板后再渲染                  | `/expand` + `/hast` + `/view`            |
+| 将 wikitext 接入 unified 风格管线 | `/unified`（固定顺序，需显式注入解析器） |
+| 只替换站点配置                    | `/configs` + `/parse`                    |
 
 ## 类型与错误
 

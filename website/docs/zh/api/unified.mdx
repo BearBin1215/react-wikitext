@@ -9,13 +9,13 @@ description: 用 createWikitextProcessor 把 wikitext 处理接入 unified 生�
 import { createWikitextProcessor, getWikitextSnapshot } from "react-wikitext/unified";
 ```
 
-`/unified` 不加载默认解析器，也不加载 React。它提供一个固定顺序的处理器，适合需要复用插件组合、逐步注册转换，或把 wikitext 处理嵌入已有 unified 风格的构建流程。
+`/unified` 不加载默认解析器，也不加载 React。它提供一个固定顺序的集成入口，适合需要复用插件组合、逐步注册转换，或把 wikitext 处理嵌入已有 unified 风格的构建流程。公共 API 有意小于通用 unified `Processor`。
 
 ## 为什么是处理器
 
 解析、语义树转换与 HAST 清洗必须按固定顺序执行。手写 `unified().use(...)` 时，运行时无法阻止插件被排在最终清洗之后：后续插件返回新树会让快照与实际输出分叉，原地修改则会把未清洗内容带进已标记完成的渲染快照。
 
-`createWikitextProcessor` 在内部追加最终阶段，宿主注册的插件永远在清洗之前运行，因此不需要、也无法把插件排在最终整理之后。`/unified` 不导出单独的 parse / rehype / finalize 插件。
+`createWikitextProcessor` 在内部追加最终阶段，宿主注册的插件永远在清洗之前运行，因此不需要、也无法把插件排在最终整理之后。`/unified` 不导出单独的 parse / rehype / finalize 插件。它公开 `useWikitext`、`useHast`、`run`、`runSync`，以及从 `VFile` 读取快照的 `getWikitextSnapshot` 和 `getWikitextRenderSnapshot`；不提供完整 unified 生命周期中的 `parse`、`stringify`、`process`、`processSync`、`freeze` 或处理器派生能力。
 
 ## 基本用法
 
@@ -43,7 +43,7 @@ const prepared = processor.runSync(source);
 const asyncPrepared = await processor.run(source);
 ```
 
-返回值与 `prepareWikitext` 相同，是已完成清洗与最终整理的 `WikitextRenderSnapshot`。每次 `run` / `runSync` 都创建新的 VFile，运行之间不共享状态。
+返回值与 `prepareWikitext` 相同，是已完成清洗与最终整理的 `WikitextRenderSnapshot`，不是处理后的 `VFile`。每次 `run` / `runSync` 都创建新的 VFile，运行之间不共享状态。
 
 ## 选项
 
@@ -63,7 +63,7 @@ interface WikitextProcessorOptions extends Omit<
 
 - 必须显式提供解析器；`/unified` 不会隐式加载 `wikiparser-node`。
 - 选项在创建时校验；非法值立即抛 `WikitextPrepareError("PREPARE_FAILED")`。
-- 插件列表是 unified 插件数组，元素可以是插件函数或 `[plugin, options]` 元组；空数组合法。
+- 插件列表使用 unified 插件形态，元素可以是插件函数或 `[plugin, options]` 元组；空数组合法。核心快照与阶段树具有明确类型，但为兼容现有 unified 插件形态，插件选项和 file 参数保持宽松类型。
 
 ## 分阶段追加插件
 

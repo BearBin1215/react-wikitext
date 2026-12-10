@@ -32,6 +32,14 @@ source
 
 `compilation.snapshot` 已经是解析快照，不需要再解析一次；直接交给 `prepareWikitext`。使用 `/expand` 时不再单独调用 `/parse`，编译器内部的解析结果就是最终快照。
 
+## 能力分层
+
+- **核心渲染层：**将源码解析为语义 AST，准备经过清洗的 HAST，再渲染为 React。根入口 `Wikitext` 负责默认流程。
+- **可选内容编译层：**`/expand` 使用宿主 provider 提供的源码，只处理受支持的纯 wikitext 模板与函数子集，不执行 Lua，也不读取站点状态。
+- **可选开发运行层：**应用需要时，可以使用 `/worker`、`/preview` 与 `/devtools` 提供的执行、调度和检查能力。
+
+这些阶段共用快照类型；应用可以只使用核心渲染流程，不启用模板编译和运行工具。库不会自行获取模板源码。
+
 ## 快照类型
 
 ### 解析快照 `WikitextParsedSnapshot`

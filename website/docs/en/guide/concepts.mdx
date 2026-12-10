@@ -30,6 +30,14 @@ source
 
 `compilation.snapshot` is already a parsed snapshot. Do not parse it again; pass it to `prepareWikitext`. `/parse` is not called separately when `/expand` is used: the compiler's final parse is the snapshot.
 
+## Capability layers
+
+- **Core rendering:** parse source into a semantic AST, prepare sanitized HAST, then render React. The root `Wikitext` entry handles this default path.
+- **Optional content compilation:** `/expand` uses a host provider and processes only a supported subset of pure wikitext templates and functions. It does not execute Lua or read site state.
+- **Optional runtime tools:** `/worker`, `/preview`, and `/devtools` provide execution, scheduling, and inspection helpers when an application needs them.
+
+The stages share snapshot types, but an application can use the core render path without enabling template compilation or the runtime tools. The library does not fetch template source on its own.
+
 ## Two snapshots
 
 ### Parse snapshot `WikitextParsedSnapshot`

@@ -5,7 +5,7 @@ description: What react-wikitext is for, what it deliberately does not do, and w
 
 # Overview
 
-`react-wikitext` renders MediaWiki-style wikitext as React elements. Source text is parsed into a typed semantic AST, converted to HAST, and handed to React. It does not talk to the MediaWiki API, execute Lua, or own your routes.
+`react-wikitext` is a React-first library for rendering and preparing MediaWiki-style wikitext. Core data structures such as parse snapshots, semantic ASTs, and render snapshots have explicit types. The library does not talk to the MediaWiki API, execute Lua, or own your routes.
 
 ## What it solves
 
@@ -15,13 +15,11 @@ A common shortcut is to inject pre-rendered HTML with `dangerouslySetInnerHTML`,
 
 ## Capabilities
 
-| Capability                  | Description                                                                                                  |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Parse and render            | `wikiparser-node@2.2.2` produces a syntax tree; the library normalizes it into a typed AST and renders React |
-| Snapshots and server        | Parse and render snapshots are plain data; prepare on the server and ship only `/view`                       |
-| Template expansion          | Optional `/expand` with a host template table or fetch callback for supported templates and pure functions   |
-| Customization and debugging | Component overrides, `handlers`, rehype plugins, CSS variables, labels, and diagnostics                      |
-| unified                     | `/unified` exposes a fixed-order processor; the final sanitize stage is appended by the library              |
+| Layer                    | Capabilities                                                                                                       |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| Core rendering           | Parse source into a semantic AST, prepare sanitized HAST, and render React; the root entry covers the default path |
+| Optional content compile | `/expand` uses host-provided template source for a supported subset of pure wikitext expansion                     |
+| Optional runtime tools   | `/worker`, `/preview`, and `/devtools` support isolated execution, live scheduling, and inspection                 |
 
 ### Default output
 
@@ -46,7 +44,7 @@ See [Rendering behavior](./rendering.mdx) and [Syntax support](./syntax-support.
 
 ## Deliberate limits
 
-The default pipeline does not evaluate templates or parser functions, and it never runs Lua; `/expand` covers a supported subset only. The library makes no network requests, does not load images by default, and leaves internal links non-navigable.
+The default pipeline does not evaluate templates or parser functions. `/expand` is an optional stage that handles only a supported pure wikitext subset using source supplied by the host; it does not run Lua, read site state, or make network requests itself. The library makes no network requests, does not load images by default, and leaves internal links non-navigable.
 
 It is not a MediaWiki implementation and includes no editor or virtual list. The site API, editing, full extension semantics, and pagination belong to the host. See [Rendering behavior](./rendering.mdx) for details.
 

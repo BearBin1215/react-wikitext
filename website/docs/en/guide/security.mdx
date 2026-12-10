@@ -5,14 +5,14 @@ description: Default security boundaries, sanitization order, and host responsib
 
 # Security Model
 
-Wikitext usually comes from untrusted users. The library aims to output only sanitized React elements — even when the source contains hostile HTML, URLs, or templates — without executing scripts or loading unauthorized media.
+Wikitext usually comes from untrusted users. Source-derived content passes through the library's HAST sanitization before it becomes React elements, so hostile HTML, URLs, or templates do not execute scripts or load unauthorized media. Host-provided React components remain trusted code and are outside that HAST boundary.
 
 ## What the library guarantees
 
 ### No HTML injection
 
 - The library never uses `dangerouslySetInnerHTML` and never hands a wikitext or parser HTML string to React.
-- Output is produced from the sanitized HAST as React elements.
+- Source-derived output is produced from sanitized HAST as React elements.
 - Dangerous source tags (`script`, `style`, `iframe`, form controls, `svg`, HTML `math`, and similar) are escaped as plain text by default; if configured as HTML or inserted into HAST by a plugin, they are dropped as whole pairs with a readable hint and never executed.
 
 The example below contains a dangerous address, a script tag, and an event attribute. No script runs in the output:
@@ -81,7 +81,11 @@ wikitextPlugins
 
 ### Trusted code
 
-`components`, `semanticComponents`, `handlers`, `wikitextPlugins`, `rehypePlugins`, `resolveLink`, and `resolveImage` are host code and therefore trusted. They can emit DOM outside the whitelist or interpolate input into dangerous attributes; that output is not sanitized again. Review them like any other React component.
+`components` and `semanticComponents` are host React code. Their rendered output does not pass through HAST sanitization, so review them like any other trusted React component and do not interpolate untrusted values into dangerous attributes.
+
+`handlers` produce HAST, while `wikitextPlugins` and `rehypePlugins` modify the semantic tree or HAST. Their output continues through the library's final sanitization and finalization stages. This reduces the risk from untrusted content, but these extensions are still executable host code and should be reviewed.
+
+Resolver results are data, not React output. Link and image URLs are validated by the library, and image authorization is checked during finalization. The host remains responsible for choosing the correct destination and avoiding disclosure of private resources.
 
 ### Routing and media addresses
 
@@ -125,7 +129,8 @@ Confirm your threat model before changing these; the defaults target untrusted w
 
 - [ ] Import `react-wikitext/styles.css` and set the correct `lang` / `dir` on the container.
 - [ ] Wire `resolveLink` / `resolveImage` only where needed.
-- [ ] Review all component overrides and plugins as trusted code.
+- [ ] Review React component overrides, handlers, and plugins as trusted host code.
+- [ ] Check resolver destinations for correct routing and private-resource exposure.
 - [ ] Restore serialized snapshots only from trusted sources.
 - [ ] Configure CSP and image hosts for your site.
 - [ ] Keep the default `policy` for untrusted input; do not loosen sanitization for styling.

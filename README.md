@@ -10,8 +10,8 @@ parser → source syntax tree (optional) → typed wiki AST → HAST → React
 
 ## Features
 
-- **Typed all the way**: parse snapshots, semantic normalization, HAST, and React views live on separate entry points. Every stage can be used, replaced, or serialized on its own.
-- **Safe by default**: output is React elements only, never `dangerouslySetInnerHTML`. Final sanitization always runs after plugins.
+- **Typed core data**: parse snapshots, semantic ASTs, HAST, and render snapshots have explicit types and separate entry points. They can be inspected, serialized, and composed independently.
+- **Safe by default**: source-derived output uses React elements, never `dangerouslySetInnerHTML`; final sanitization runs after all plugins.
 - **No external services**: no dependency on Wikimedia, font CDNs, or any external API at runtime.
 - **Pluggable parser**: uses `wikiparser-node` by default; inject your own implementation with `createWikitextParser` from `react-wikitext/ast`.
 - **Optional template expansion**: expand supported templates and pure wikitext functions with `createWikitextCompiler` and a host-provided template provider before parsing.
@@ -68,7 +68,9 @@ The render snapshot is serializable, so preparation can run on the server or in 
 
 ## Template expansion
 
-`createWikitextCompiler` (`react-wikitext/expand`) expands supported templates, template arguments, and common parser functions before parsing. Template source comes from a provider: `createTemplateTableProvider` for an offline table, or a custom `provider.open()` for remote batches. Without it, templates and parser functions render as placeholders. See [Template expansion](https://react-wikitext.pages.dev/guide/templates).
+`createWikitextCompiler` (`react-wikitext/expand`) is an optional compilation stage before parsing. It expands a supported subset of templates and pure wikitext functions using source supplied by a host provider. It does not execute Lua, read site state, or make network requests itself. Without it, templates and parser functions render as placeholders. See [Template expansion](https://react-wikitext.pages.dev/guide/templates).
+
+The root `Wikitext` entry handles the default render path. `/expand` adds optional content compilation; `/worker`, `/preview`, and `/devtools` provide optional execution, scheduling, and inspection tools. Load these subpaths only when your application needs them.
 
 ## Entry points
 
@@ -78,12 +80,12 @@ The render snapshot is serializable, so preparation can run on the server or in 
 | `react-wikitext/view` | Render a prepared snapshot without loading a parser                     |
 | Other subpaths        | `/parse`, `/ast`, `/hast`, `/expand`, `/preview`, `/worker`, `/unified`, `/configs`, `/devtools`, and styles: see [Entry points](https://react-wikitext.pages.dev/api/) |
 
-The root entry is the main entry. Hosts that prepare documents on the server, parse in a worker, or only render should use `react-wikitext/view`, which does not load the default parser. See [Entry points](https://react-wikitext.pages.dev/api/) for the public types and exports of each subpath.
+The root entry is the main entry. Hosts that prepare documents on the server, parse in a worker, or only render should use `react-wikitext/view`, which does not load the default parser. `/unified` provides a fixed-order plugin integration, not the full unified `Processor` lifecycle. See [Entry points](https://react-wikitext.pages.dev/api/) for the public types and exports of each subpath.
 
 ## Security
 
 - HTML and scripts inside wikitext are never executed; external content is treated as untrusted source.
-- Host-provided plugins and resolvers cannot bypass the final sanitization stage.
+- Semantic and HAST plugins, handlers, and resolver output pass through the library's final validation and sanitization stages. Custom React components are host code and must be reviewed as trusted code.
 - The library makes no network requests; images load only from addresses returned by a host resolver and validated by the library.
 
 See the [security model](https://react-wikitext.pages.dev/guide/security) for the full rules.

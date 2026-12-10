@@ -9,13 +9,13 @@ description: Integrate wikitext processing into unified via createWikitextProces
 import { createWikitextProcessor, getWikitextSnapshot } from "react-wikitext/unified";
 ```
 
-`/unified` loads neither the default parser nor React. It provides a processor with a fixed stage order for reusing plugin combinations, registering transforms incrementally, or embedding wikitext processing in an existing unified-style build.
+`/unified` loads neither the default parser nor React. It provides a fixed-order integration entry for reusing plugin combinations, registering transforms incrementally, or embedding wikitext processing in an existing unified-style build. The public API is intentionally smaller than a general unified `Processor`.
 
 ## Why a processor
 
 Parsing, semantic conversion, and HAST sanitization must run in a fixed order. With a hand-written `unified().use(...)` chain, nothing at runtime prevents a plugin from running after the final sanitize: a later plugin returning a new tree makes the snapshot diverge from the actual output, and in-place mutation can carry unsanitized content into a snapshot marked as finalized.
 
-`createWikitextProcessor` appends the final stage internally, so host plugins always run before sanitization. There is no way — and no need — to place a plugin after finalization. `/unified` does not export separate parse / rehype / finalize plugins.
+`createWikitextProcessor` appends the final stage internally, so host plugins always run before sanitization. There is no way — and no need — to place a plugin after finalization. `/unified` does not export separate parse / rehype / finalize plugins. It exposes `useWikitext`, `useHast`, `run`, and `runSync`, with `getWikitextSnapshot` and `getWikitextRenderSnapshot` helpers for reading snapshots from a `VFile`; it does not implement the full unified lifecycle such as `parse`, `stringify`, `process`, `processSync`, `freeze`, or processor derivation.
 
 ## Basic usage
 
@@ -43,7 +43,7 @@ const prepared = processor.runSync(source);
 const asyncPrepared = await processor.run(source);
 ```
 
-The return value is the same `WikitextRenderSnapshot` produced by `prepareWikitext`, sanitized and finalized. Each `run` / `runSync` creates a fresh VFile; runs share no state.
+The return value is the same `WikitextRenderSnapshot` produced by `prepareWikitext`, sanitized and finalized. It is not a processed `VFile`. Each `run` / `runSync` creates a fresh VFile; runs share no state.
 
 ## Options
 
@@ -63,7 +63,7 @@ Apart from `parser` and `parseOptions`, every field matches the [`prepareWikitex
 
 - The parser must be supplied explicitly; `/unified` never loads `wikiparser-node` implicitly.
 - Options are validated at creation time; invalid values throw `WikitextPrepareError("PREPARE_FAILED")` immediately.
-- Plugin lists are unified plugin arrays; elements can be plugin functions or `[plugin, options]` tuples, and empty arrays are valid.
+- Plugin lists use the unified plugin shape; elements can be plugin functions or `[plugin, options]` tuples, and empty arrays are valid. Core snapshots and stage trees are typed, while plugin options and the file parameter remain broad to preserve compatibility with existing unified plugin forms.
 
 ## Adding plugins per stage
 

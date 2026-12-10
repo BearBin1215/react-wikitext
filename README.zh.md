@@ -10,8 +10,10 @@ parser → 源码语法树（可选）→ 强类型 wiki 语义 AST → HAST →
 
 ## 特性
 
-- **全流程强类型**：解析快照、语义归一化、HAST 与 React 视图分属独立入口，各阶段都可以单独使用、替换或序列化。
-- **默认安全**：只输出 React 元素，不使用 `dangerouslySetInnerHTML`，最终清洗始终在插件之后执行。
+- **核心数据结构有类型约束**：解析快照、语义 AST、HAST 与渲染快照具有明确类型，并通过独立入口提供。它们可以单独检查、序列化和组合使用。
+
+- **默认安全**：源码渲染使用 React 元素，不使用 `dangerouslySetInnerHTML`；最终清洗在所有插件之后执行。
+
 - **不依赖外部服务**：运行时不依赖 Wikimedia、字体 CDN 或任何外部 API。
 - **可注入解析器**：默认使用 `wikiparser-node`，也可以通过 `react-wikitext/ast` 的 `createWikitextParser` 注入自己的解析器实现。
 - **可选模板展开**：解析前用宿主提供的模板表或获取回调展开受支持的模板与纯 wikitext 函数。
@@ -68,7 +70,9 @@ export function Article() {
 
 ## 模板展开
 
-`createWikitextCompiler`（`react-wikitext/expand`）在解析前展开受支持的模板、模板参数与常用解析器函数。模板源码由 provider 提供：离线场景用 `createTemplateTableProvider`，远程场景实现自己的 `provider.open()` 批量获取。不调用它时，模板与解析器函数按占位渲染。见文档[模板展开](https://react-wikitext.pages.dev/zh/guide/templates)。
+`createWikitextCompiler`（`react-wikitext/expand`）是解析前可选的编译阶段，使用宿主 provider 提供的源码展开受支持的模板与纯 wikitext 函数。它不执行 Lua、不读取站点状态，也不会自行发起网络请求。不调用它时，模板与解析器函数按占位渲染。见文档[模板展开](https://react-wikitext.pages.dev/zh/guide/templates)。
+
+根入口 `Wikitext` 处理默认渲染流程；`/expand` 提供可选内容编译；`/worker`、`/preview` 与 `/devtools` 提供可选的执行、调度和检查工具。应用只需加载实际用到的子路径。
 
 ## 入口
 
@@ -78,12 +82,12 @@ export function Article() {
 | `react-wikitext/view` | 只渲染已准备好的快照（不加载解析器）                                                                                                                                |
 | 其余子路径            | `/parse`、`/ast`、`/hast`、`/expand`、`/preview`、`/worker`、`/unified`、`/configs`、`/devtools` 与样式文件，见[入口总览](https://react-wikitext.pages.dev/zh/api/) |
 
-根入口是主入口。服务端预准备、Worker 解析或只做渲染的宿主应当使用 `react-wikitext/view`，这个入口不会加载默认解析器。各子路径的公共类型与导出见文档[入口](https://react-wikitext.pages.dev/zh/api/)。
+根入口是主入口。服务端预准备、Worker 解析或只做渲染的宿主应当使用 `react-wikitext/view`，这个入口不会加载默认解析器。`/unified` 提供固定顺序的插件集成，不提供完整 unified `Processor` 生命周期。各子路径的公共类型与导出见文档[入口](https://react-wikitext.pages.dev/zh/api/)。
 
 ## 安全
 
 - 不执行 wikitext 中的 HTML 与脚本，外部内容一律按不可信源码处理。
-- 宿主提供的插件与 resolver 不能绕过最终的清洗阶段。
+- 语义插件、HAST 插件、handler 与 resolver 返回的数据会进入库的最终校验和清洗阶段。自定义 React 组件属于宿主代码，需要按可信代码审查。
 - 库自身不发起网络请求；图片只有在宿主 resolver 返回并通过校验的地址才会加载。
 
 完整规则见文档[安全模型](https://react-wikitext.pages.dev/zh/guide/security)。
