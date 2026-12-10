@@ -78,7 +78,7 @@ description: 常见 wikitext 构造在默认管线中的输出与状态速查。
 | `<ref>`                                                   | 渲染 | `<sup class="reference wikitext-ref">` + 分组引用区 | 同批命名引用复用，`group` 分组；正文冲突产生诊断                                                                  |
 | `<references>`                                            | 渲染 | 分组引用区                                          | 指定列表位置，可在标签内定义命名脚注。见[参考文献](./rendering.mdx#参考文献)                                      |
 | `<syntaxhighlight>`                                       | 渲染 | `<pre><code class="language-*">` 原文               | 输出语言 class，不接语法高亮                                                                                      |
-| `<poem>`                                                  | 渲染 | `<div class="wikitext-poem">` + `<p>` 分节          | 始终作为块级内容；空行分节，段内换行输出 `<br>`                                                                   |
+| `<poem>`                                                  | 渲染 | `<div class="poem">` + `<p>` 分组                   | 始终作为块级内容；每个换行输出 `<br>`，内容按 wikitext 解析；行首冒号缩进为 `span.mw-poem-indented`               |
 | `templatestyles`、`chem`、`score`、`timeline`、`mapframe` | 降级 | 块级源码卡片                                        | 不加载样式表、公式、乐谱、时间线或地图                                                                            |
 | 其他受支持的扩展                                          | 渲染 | 按标签处理                                          | `semanticComponents.extension` 可覆盖                                                                             |
 | 其他未专门支持的扩展                                      | 降级 | 源码卡片                                            | 独立成行时按块级展示                                                                                              |

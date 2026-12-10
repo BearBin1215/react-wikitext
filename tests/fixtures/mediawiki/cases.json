@@ -31,6 +31,18 @@
     "references-responsive-disabled": "a<ref>note</ref><references responsive=\"0\"/>",
     "references-direction": "a<ref dir=\"RTL\">note</ref><references/>",
     "references-follow": "a<ref name=\"a\">first</ref><ref follow=\"a\">second</ref><references/>",
-    "references-block-content": "a<ref>\n* first\n* second\n</ref><references/>"
+    "references-block-content": "a<ref>\n* first\n* second\n</ref><references/>",
+    "poem-lines": "<poem>a\nb</poem>",
+    "poem-blank-line": "<poem>a\n\nb</poem>",
+    "poem-leading-newline": "<poem>\na\nb\n</poem>",
+    "poem-inline": "<poem>[[A]] ''x'' '''y'''</poem>",
+    "poem-leading-space": "<poem>a\n  b</poem>",
+    "poem-colon-indent": "<poem>a\n:b\n::c</poem>",
+    "poem-hr": "<poem>a\n----\nb</poem>",
+    "poem-compact": "<poem compact>a\nb</poem>",
+    "poem-class": "<poem class=\"x\">a</poem>",
+    "cell-ideographic-space": "{|\n| a ||　b\n|}",
+    "list-ideographic-space": "*　x",
+    "heading-ideographic-space": "== 　x =="
   }
 }

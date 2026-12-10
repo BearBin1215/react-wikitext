@@ -1,17 +1,48 @@
 import type { Element, ElementContent, Text } from "hast";
 import type { WikitextExtension, WikitextFile } from "../ast/model";
+import { BLOCK_HTML_TAGS } from "../shared/html-tags";
 import { sanitizeImageUrl } from "./sanitize";
 import {
+  classNames,
   element,
   mark,
   reportDegrade,
   sourceOf,
+  sourceProperties,
   textNode,
   unknownElement,
   type BuildContext,
 } from "./primitives";
 
 const GALLERY_COMMENT = /<!--[\s\S]*?-->/gu;
+
+/**
+ * 诗内的块级标签：块级 HTML 词表加上库生成的块级输出（`hr` 与降级卡片）。
+ * 其余内容由 MediaWiki 的块级整理包进 `<p>`。
+ */
+const POEM_BLOCK_TAGS: ReadonlySet<string> = new Set([...BLOCK_HTML_TAGS, "hr", "section"]);
+
+/** 把连续的行内内容包进 `<p>`，块级元素单独保留。 */
+function poemParagraphs(children: readonly ElementContent[]): ElementContent[] {
+  const result: ElementContent[] = [];
+  let run: ElementContent[] = [];
+  const flush = (): void => {
+    if (run.length > 0) {
+      result.push(element("p", {}, run));
+      run = [];
+    }
+  };
+  for (const child of children) {
+    if (child.type === "element" && POEM_BLOCK_TAGS.has(child.tagName)) {
+      flush();
+      result.push(child);
+      continue;
+    }
+    run.push(child);
+  }
+  flush();
+  return result;
+}
 
 /**
  * 扩展标签的默认渲染。
@@ -54,23 +85,21 @@ export function extensionElement(
       );
     }
     case "poem": {
-      const stanzas = raw
-        .split(/\n[ \t]*\n/u)
-        .map((stanza) => stanza.trim())
-        .filter(Boolean);
+      // MediaWiki 的 Poem 扩展输出 `div.poem`；内容已按行重建，这里只负责分组与属性。
+      const properties = sourceProperties(context, node, "div");
+      const userClasses = Array.isArray(properties.className)
+        ? (properties.className as string[])
+        : [];
+      const compact = node.attributes.some((attribute) => attribute.name === "compact");
+      const children = context.convertChildren(node.children);
       return element(
         "div",
-        { className: ["wikitext-poem"], dataNodeId: node.id },
-        stanzas.map((stanza) => {
-          const children: ElementContent[] = [];
-          for (const [index, line] of stanza.split("\n").entries()) {
-            if (index > 0) {
-              children.push(element("br", {}, []));
-            }
-            children.push(textNode(line));
-          }
-          return element("p", { className: ["wikitext-poem__stanza"] }, children);
-        }),
+        {
+          ...properties,
+          className: classNames("poem", ...userClasses),
+          dataNodeId: node.id,
+        },
+        compact ? children : poemParagraphs(children),
         node,
       );
     }

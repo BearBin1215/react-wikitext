@@ -28,11 +28,13 @@ import {
 } from "./primitives";
 import { extensionElement } from "./extensions";
 import { referenceElement, referenceList, remainingReferences } from "./cite";
+import { slugify } from "./anchors";
 import { REFERENCE_GROUP_PROPERTY } from "./references";
 import { applyTableLayout } from "./tableLayout";
 import { TOC_DATA_PROPERTY, TOC_PLACEHOLDER_CLASS } from "./toc";
 import { clampDimension, sanitizeHref, sanitizeImageUrl } from "./sanitize";
 import { isExternalHref } from "../shared/url";
+import { isBlankAscii } from "../shared/whitespace";
 import { referenceSpacing, type ReferenceSpacing } from "../shared/referenceSpacing";
 import { RENDER_MAX_HAST_NODES } from "../ast/limits";
 import type {
@@ -230,7 +232,7 @@ function paragraphElement(
     content = content.filter((child) => {
       if (
         leading &&
-        (child.type === "lineBreak" || (child.type === "text" && child.value.trim() === ""))
+        (child.type === "lineBreak" || (child.type === "text" && isBlankAscii(child.value)))
       ) {
         return false;
       }
@@ -245,7 +247,7 @@ function paragraphElement(
   const paragraphs: ElementContent[] = [];
   let inline: ElementContent[] = [];
   const flush = (): void => {
-    if (inline.some((child) => child.type !== "text" || child.value.trim() !== "")) {
+    if (inline.some((child) => child.type !== "text" || !isBlankAscii(child.value))) {
       paragraphs.push(element("p", { className: ["wikitext-paragraph"] }, inline, node));
     }
     inline = [];
@@ -357,13 +359,13 @@ function isBlankParagraph(node: WikitextNode): boolean {
         child.type === "lineBreak" ||
         child.type === "comment" ||
         (child.type === "behaviorSwitch" && child.name.toLowerCase() !== "toc") ||
-        (child.type === "text" && child.value.trim() === ""),
+        (child.type === "text" && isBlankAscii(child.value)),
     )
   );
 }
 
 function isEmptyLabel(children: readonly ElementContent[]): boolean {
-  return children.every((child) => child.type === "text" && child.value.trim() === "");
+  return children.every((child) => child.type === "text" && isBlankAscii(child.value));
 }
 
 /** 语义子树的可见纯文本；用于图片 alt 等只需要文本的场景。 */
@@ -453,10 +455,47 @@ function resolveInternalHref(
   return resolvedHref(context, resolved, null);
 }
 
+/**
+ * MediaWiki 自链接：目标页与当前页面名等价时不生成导航地址。
+ * 带片段时改为页内片段链接；`Special:` 命名空间始终按普通链接处理。
+ */
+function selfLinkOf(
+  context: BuildContext,
+  node: Extract<WikitextNode, { type: "link" }>,
+): { readonly fragment?: string } | undefined {
+  const pageName = context.document.meta.pageName;
+  if (pageName === undefined || node.kind !== "internal") {
+    return undefined;
+  }
+  const page = node.page ?? node.target;
+  if (page === "" || /^:?special:/iu.test(page.trim())) {
+    return undefined;
+  }
+  if (titleText(page) !== titleText(pageName)) {
+    return undefined;
+  }
+  return node.fragment === undefined ? {} : { fragment: node.fragment };
+}
+
 function linkElement(
   context: BuildContext,
   node: Extract<WikitextNode, { type: "link" }>,
 ): Element {
+  const self = selfLinkOf(context, node);
+  if (self) {
+    // 自链接不经过 resolver：MediaWiki 同样不生成地址，片段按本库锚点规则编码。
+    const children = convertChildren(context, node.children);
+    const properties: Properties =
+      self.fragment === undefined
+        ? { className: classNames("mw-selflink", "selflink"), dataNodeId: node.id }
+        : {
+            className: ["mw-selflink-fragment"],
+            href: `#${slugify(self.fragment)}`,
+            dataNodeId: node.id,
+          };
+    return element("a", properties, children, node);
+  }
+
   const request = {
     kind: node.kind,
     target: node.target,

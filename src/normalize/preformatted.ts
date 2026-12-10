@@ -1,6 +1,8 @@
 import type { WikitextSyntaxNode } from "../ast/model";
+import { isBlankAscii } from "../shared/whitespace";
 import type { NormalizeContext } from "./context";
 import { BLOCK_TAG_SOURCE } from "./html";
+import { categoryRemovedRanges, firstRangeEndingAfter, type RemovedRange } from "./removed";
 
 /**
  * MediaWiki `BlockLevelPass` 中会压制缩进预格式化的 HTML 标签：
@@ -17,11 +19,24 @@ interface InvisibleRange {
   readonly start: number;
   readonly end: number;
   readonly comment: boolean;
+  /** 允许跨行裁剪；分类剥离区间需要，注释与 include 标签保持原有行为。 */
+  readonly clip?: boolean;
 }
 
-/** 收集当前容器中的注释、includeonly 内容与 noinclude/onlyinclude 标签区间。 */
-export function invisibleRanges(nodes: readonly WikitextSyntaxNode[]): InvisibleRange[] {
-  const ranges: InvisibleRange[] = [];
+/**
+ * 收集当前容器中不产生输出的源码区间：注释、includeonly 内容、noinclude/onlyinclude 标签，
+ * 以及调用方给出的分类剥离区间。分类区间允许跨行裁剪，其余区间保持原有行为。
+ */
+export function invisibleRanges(
+  nodes: readonly WikitextSyntaxNode[],
+  removed: readonly RemovedRange[] = [],
+): InvisibleRange[] {
+  const ranges: InvisibleRange[] = removed.map(({ start, end }) => ({
+    start,
+    end,
+    comment: false,
+    clip: true,
+  }));
   for (const node of nodes) {
     if (node.type === "comment" || node.type === "include" || node.type === "noinclude") {
       ranges.push({
@@ -30,6 +45,10 @@ export function invisibleRanges(nodes: readonly WikitextSyntaxNode[]): Invisible
         comment: node.type === "comment",
       });
     }
+  }
+  // 节点区间已按起点排序，只有并入分类区间时才需要重新排序。
+  if (removed.length > 0) {
+    ranges.sort((left, right) => left.start - right.start);
   }
   return ranges;
 }
@@ -41,7 +60,7 @@ export interface MaskedLineSegment {
 }
 
 /** 删除行内不可见节点后的行；`segments` 保留原文偏移，`text` 是各段拼接后的文本。 */
-interface MaskedLine {
+export interface MaskedLine {
   readonly text: string;
   readonly hasComment: boolean;
   readonly segments: readonly MaskedLineSegment[];
@@ -64,32 +83,25 @@ export function maskInvisibleLine(
       segments: [{ text: source.slice(lineStart, lineEnd), start: lineStart }],
     };
   }
-  let low = 0;
-  let high = ranges.length;
-  while (low < high) {
-    const middle = (low + high) >>> 1;
-    if (ranges[middle]!.end <= lineStart) {
-      low = middle + 1;
-    } else {
-      high = middle;
-    }
-  }
   const segments: MaskedLineSegment[] = [];
   let cursor = lineStart;
   let hasComment = false;
-  for (let index = low; index < ranges.length; index++) {
+  for (let index = firstRangeEndingAfter(ranges, lineStart); index < ranges.length; index++) {
     const range = ranges[index]!;
     if (range.start >= lineEnd) {
       break;
     }
-    if (range.start < lineStart || range.end > lineEnd) {
+    const clipped = range.start < lineStart || range.end > lineEnd;
+    if (clipped && range.clip !== true) {
       return null;
     }
+    const start = Math.max(range.start, lineStart);
+    const end = Math.min(range.end, lineEnd);
     hasComment ||= range.comment;
-    if (range.start > cursor) {
-      segments.push({ text: source.slice(cursor, range.start), start: cursor });
+    if (start > cursor) {
+      segments.push({ text: source.slice(cursor, start), start: cursor });
     }
-    cursor = range.end;
+    cursor = Math.max(cursor, end);
   }
   if (cursor < lineEnd) {
     segments.push({ text: source.slice(cursor, lineEnd), start: cursor });
@@ -127,7 +139,7 @@ export function analyzePreformattedLine(
   if (masked === null) {
     return { pre: false, commentOnly: false };
   }
-  const commentOnly = masked.hasComment && masked.text.trim() === "";
+  const commentOnly = masked.hasComment && isBlankAscii(masked.text);
   if (commentOnly) {
     return { pre: preOpen, commentOnly: true };
   }
@@ -138,7 +150,7 @@ export function analyzePreformattedLine(
   ) {
     return { pre: false, commentOnly: false };
   }
-  return { pre: preOpen || masked.text.trim() !== "", commentOnly: false };
+  return { pre: preOpen || !isBlankAscii(masked.text), commentOnly: false };
 }
 
 /** HTML 容器中允许使用缩进预格式化的标签。 */
@@ -158,7 +170,7 @@ export function hasPreformattedLine(
     return false;
   }
   const end = Math.min(last.range[1], limit);
-  const invisible = invisibleRanges(nodes);
+  const invisible = invisibleRanges(nodes, categoryRemovedRanges(context.source, nodes));
   const { positions } = context;
   const firstLine = positions.lineAt(first.range[0]);
   for (let line = firstLine; line < positions.lineCount; line++) {

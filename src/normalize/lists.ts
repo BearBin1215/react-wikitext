@@ -18,9 +18,22 @@ import {
   trimInlinePieces,
   type InlinePiece,
 } from "./inline";
-import { invisibleRanges, maskInvisibleLine, type MaskedLineSegment } from "./preformatted";
+import {
+  invisibleRanges,
+  maskInvisibleLine,
+  type MaskedLine,
+  type MaskedLineSegment,
+} from "./preformatted";
+import { categoryRemovedRanges, isRemovedOffset, visibleSpans, type RemovedRange } from "./removed";
+import { isBlankAscii } from "../shared/whitespace";
 
 const LIST_PREFIX = /^([*#;:]+)[ \t]*/u;
+
+/** 一个有效列表行；分类链接剥离换行时可能跨越多个物理行。 */
+interface EffectiveLine extends MaskedLine {
+  readonly start: number;
+  readonly end: number;
+}
 
 interface ListLine {
   readonly end: number;
@@ -152,6 +165,7 @@ function lineSegments(
   depth: number,
   buildBlocks: NormalizeBlockBuilder,
   banned: string[],
+  removed: readonly RemovedRange[],
 ): ContentSegment[] {
   const segments: ContentSegment[] = [];
   let pieces: InlinePiece[] = [];
@@ -160,6 +174,16 @@ function lineSegments(
     if (pieces.length > 0) {
       segments.push({ pieces });
       pieces = [];
+    }
+  };
+  const pushText = (node: WikitextSyntaxNode, from: number, to: number): void => {
+    for (const [start, end] of visibleSpans(from, to, removed)) {
+      pieces.push({
+        kind: "syntax",
+        syntax: node,
+        text: context.source.slice(start, end),
+        start,
+      });
     }
   };
 
@@ -172,6 +196,13 @@ function lineSegments(
       continue;
     }
     if (node.type === "list" || node.type === "dd") {
+      // 标记 token 自带尾随空白；前缀正则只消费 ASCII 空白，
+      // 其余（如 U+3000）仍属于列表项内容，不能随标记一起丢弃。
+      const from = Math.max(range.start, node.range[0], consumed);
+      const to = Math.min(range.end, node.range[1]);
+      if (to > from) {
+        pushText(node, from, to);
+      }
       continue;
     }
     if (node.type === "html") {
@@ -193,12 +224,7 @@ function lineSegments(
       const from = Math.max(range.start, node.range[0], consumed);
       const to = Math.min(range.end, node.range[1]);
       if (to > from) {
-        pieces.push({
-          kind: "syntax",
-          syntax: node,
-          text: context.source.slice(from, to),
-          start: from,
-        });
+        pushText(node, from, to);
       }
       continue;
     }
@@ -218,6 +244,7 @@ function itemContent(
   syntax: WikitextSyntaxNode,
   depth: number,
   buildBlocks: NormalizeBlockBuilder,
+  removed: readonly RemovedRange[],
 ): WikitextNode[] {
   const children: WikitextNode[] = [...(item.leadingComments ?? [])];
   const banned: string[] = [];
@@ -243,6 +270,7 @@ function itemContent(
       depth,
       buildBlocks,
       banned,
+      removed,
     )) {
       if ("block" in segment) {
         flushInline(false);
@@ -256,7 +284,7 @@ function itemContent(
   flushInline(true);
 
   for (const child of item.children) {
-    children.push(buildBlock(context, child, nodes, syntax, depth + 1, buildBlocks));
+    children.push(buildBlock(context, child, nodes, syntax, depth + 1, buildBlocks, removed));
   }
   children.push(...(item.trailingComments ?? []));
   return children;
@@ -291,6 +319,7 @@ function buildBlock(
   syntax: WikitextSyntaxNode,
   depth: number,
   buildBlocks: NormalizeBlockBuilder,
+  removed: readonly RemovedRange[],
 ): WikitextNode {
   assertDepth(context, depth);
   const children: WikitextNode[] = block.items.map((item) => {
@@ -306,7 +335,7 @@ function buildBlock(
     return {
       type,
       id: "",
-      children: itemContent(context, item, nodes, syntax, depth, buildBlocks),
+      children: itemContent(context, item, nodes, syntax, depth, buildBlocks, removed),
       ...nodeLocation(context, { origin: { range } }),
     };
   });
@@ -340,11 +369,44 @@ export function normalizeList(
 ): ListResult {
   const { positions, source } = context;
   const startIndex = positions.lineAt(node.range[0]);
-  const invisible = invisibleRanges(nodes);
+  const removed = categoryRemovedRanges(source, nodes);
+  const invisible = invisibleRanges(nodes, removed);
   const collected: ListLine[] = [];
   let pendingComments: WikitextSyntaxNode[] = [];
   let stop = startIndex;
 
+  /** 消费一个有效行；`break` 表示列表在此结束。 */
+  const collect = (line: EffectiveLine): "list" | "comment" | "break" => {
+    if (line.hasComment && isBlankAscii(line.text)) {
+      // 注释独占行被预处理器连同换行删除，不打断列表；注释节点保留在语义树中。
+      pendingComments.push(...commentsInLine(nodes, line.start, line.end));
+      return "comment";
+    }
+    const prefix = LIST_PREFIX.exec(line.text);
+    if (!prefix) {
+      // 非列表行结束列表：MediaWiki 在该行另起段落或块级结构，后续列表标记开启新列表。
+      return "break";
+    }
+    const contentStart = sourceOffsetOf(line.segments, prefix[0].length, line.end);
+    if (collected.length > 0) {
+      collected[collected.length - 1]!.trailingComments.push(...pendingComments);
+    }
+    pendingComments = [];
+    collected.push({
+      end: line.end,
+      contentStart,
+      chars: prefix[1]!,
+      leadingComments: commentsInLine(nodes, line.start, line.end).filter(
+        // 列表起始行之前的注释已由块级主循环输出，这里只取列表内部行首的注释；
+        // 标记之后、内容起点之前的注释归入本项，内容起点之后的由行内归一化处理。
+        (comment) => comment.range[0] >= node.range[0] && comment.range[1] <= contentStart,
+      ),
+      trailingComments: [],
+    });
+    return "list";
+  };
+
+  let pending: EffectiveLine | undefined;
   for (let index = startIndex; index < positions.lineCount; index++) {
     const [lineStart, lineEnd] = positions.lineRange(index);
     if (lineStart >= limit) {
@@ -358,33 +420,38 @@ export function normalizeList(
       hasComment: false,
       segments: [{ text: raw, start: lineStart }],
     };
-    if (masked.hasComment && masked.text.trim() === "") {
-      // 注释独占行被预处理器连同换行删除，不打断列表；注释节点保留在语义树中。
-      pendingComments.push(...commentsInLine(nodes, lineStart, end));
+    pending = pending
+      ? {
+          start: pending.start,
+          end,
+          text: pending.text + masked.text,
+          hasComment: pending.hasComment || masked.hasComment,
+          segments: [...pending.segments, ...masked.segments],
+        }
+      : {
+          start: lineStart,
+          end,
+          text: masked.text,
+          hasComment: masked.hasComment,
+          segments: [...masked.segments],
+        };
+    // 分类链接剥离了行尾换行时，本行与下一物理行属于同一个有效行。
+    if (end < source.length && source[end] === "\n" && isRemovedOffset(removed, end)) {
       continue;
     }
-    const prefix = LIST_PREFIX.exec(masked.text);
-    if (!prefix) {
-      // 非列表行结束列表：MediaWiki 在该行另起段落或块级结构，后续列表标记开启新列表。
+    const line = pending;
+    pending = undefined;
+    const result = collect(line);
+    if (result === "break") {
+      stop = positions.lineAt(line.start);
       break;
     }
-    const contentStart = sourceOffsetOf(masked.segments, prefix[0].length, end);
-    if (collected.length > 0) {
-      collected[collected.length - 1]!.trailingComments.push(...pendingComments);
+    if (result === "list") {
+      stop = index + 1;
     }
-    pendingComments = [];
-    collected.push({
-      end,
-      contentStart,
-      chars: prefix[1]!,
-      leadingComments: commentsInLine(nodes, lineStart, end).filter(
-        // 列表起始行之前的注释已由块级主循环输出，这里只取列表内部行首的注释；
-        // 标记之后、内容起点之前的注释归入本项，内容起点之后的由行内归一化处理。
-        (comment) => comment.range[0] >= node.range[0] && comment.range[1] <= contentStart,
-      ),
-      trailingComments: [],
-    });
-    stop = index + 1;
+  }
+  if (pending && collect(pending) === "list") {
+    stop = positions.lineCount;
   }
 
   const endOffset = Math.min(
@@ -472,7 +539,9 @@ export function normalizeList(
   }
 
   return {
-    nodes: roots.map((block) => buildBlock(context, block, nodes, node, blockDepth, buildBlocks)),
+    nodes: roots.map((block) =>
+      buildBlock(context, block, nodes, node, blockDepth, buildBlocks, removed),
+    ),
     endOffset,
   };
 }

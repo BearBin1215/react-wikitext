@@ -22,6 +22,8 @@ External links allow only `http:`, `https:`, and `mailto:`; addresses that canno
 
 Internal links without an explicit label display the target text; links with a leading colon (such as `[[:Category:Foo]]`) drop that colon.
 
+Internal links whose target equals the `pageName` used at parse time render as MediaWiki self links: `a.mw-selflink.selflink` carries no address, and a fragment turns it into an in-page `a.mw-selflink-fragment` link. These links do not call `resolveLink`, except in the `Special:` namespace.
+
 ### resolveLink
 
 ```tsx

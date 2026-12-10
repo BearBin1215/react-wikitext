@@ -36,7 +36,7 @@
 - 空行按 MediaWiki `BlockLevelPass` 规则计数：1 个空行普通分段；2 个空行把生成的 `lineBreak` 附着在下一段开头；3 个空行生成独立的 `lineBreak` 段落；之后每多 2 个空行增加一个 `lineBreak`，附着与独立交替（4 个为独立 + 附着，依此类推）。
 - 行首空行与行末空行同样计数。文档根在末尾换行后补一个虚拟空行：末尾 1 个换行不分段，2–3 个换行生成 1 个 `<br>` 段落，4–5 个生成 2 个，依此类推；子容器不补计该虚拟空行。
 - 注释独占行（允许前后空格或制表符，可连续多个注释）位于前一换行之后、行尾有换行时整行连同换行被吞并，不参与分段；文档第一行不吞并。该行的注释删除后，残留的空白与换行一并移除，不会折叠成多余空格；注释节点仍保留在语义树中。
-- 类别行按内容行参与分段；行为开关行按空行处理；两者本身都不进入正文。标题吸收的尾部换行（`heading-trail`）不产生 `lineBreak`。
+- 类别行不进入正文，也不参与行级分段：MediaWiki 在处理内部链接时删除分类链接左侧的 `\n\s*`（`Parser::handleInternalLinks2`），本库同样把这段字符连同分类链接本身从文本片段、缩进预格式化判定与列表行扫描中剔除。行为开关行按空行处理。标题吸收的尾部换行（`heading-trail`）不产生 `lineBreak`。
 - 连续的行内 token 与 text 行聚合为 `paragraph`；标题、列表、表格、水平线、重定向、块级 HTML、独占一行的块级结构会结束当前段落并清空待定的段落标签，其后的空行重新计数。
 - 块级 HTML（开标签与未配对的闭合标签）、块级扩展标签与块级文件出现在一行中间时，段落从该行行首断开：此前各行组成一段，本行标签前后的文字与前面的段落分离，是否包成段落见下一条；标签前只剩空的行内元素（如未闭合的行内标签）时不生成段落。禁止标签对仍按标签位置结束段落；`<references/>` 由 HAST 阶段根据是否有列表输出决定段落边界。
 - 散落文字（块级结构前后与块级结构之间的裸文本）是否包成段落由容器决定：文档根与 `blockquote` 内容包成 `paragraph`（对应 MediaWiki 的 HTML 整理阶段只为 body/blockquote 下的裸文本补 `<p>`）；表格单元格与 `blockquote` 以外的块级 HTML 容器内直接输出行内节点。散落文字会与后续仍含块级结构的行（中间至多隔一个空行）中标签前后的文字合并；遇到普通行、标题、列表、表格、预格式化或连续两个空行时，这段文字在所在行结束，后续内容另起段落。
@@ -129,7 +129,9 @@
 - 其他未知 token：生成 `unknown`，保留 `parserType` 与源码值；不递归复制标记源码。
 - 语言转换标记 `-{…}-` 仍作为未知 token 生成 `unknown` 源码卡片。
 
-HTML 标记、属性 token、表格语法 token、列表标记等语法标记不会作为正文节点输出。
+HTML 标记、属性 token、表格语法 token、列表标记等语法标记不会作为正文节点输出。列表标记 token 自带的尾随空白只有前缀正则消费的 ASCII 部分不进入正文，其余（如 U+3000）仍属于列表项内容。
+
+段落、单元格、列表项与标题的边缘空白只裁剪 ASCII 空白，与 MediaWiki 的 `trim()` 一致；U+3000、U+00A0 等 Unicode 空白属于正文。裁剪边缘空白时跳过分类节点，分类节点本身保留在语义树中。
 
 ## 5. 语义节点到 HAST
 
@@ -143,7 +145,7 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 | `thematicBreak` | `<hr class="wikitext-hr" data-node-id="…">` | |
 | `lineBreak` | `<br>` | 由空行规则生成的换行；节点不带来源 |
 | `preformatted` | `<pre class="wikitext-pre">` | 行首空格生成的预格式化；保留换行与缩进，子节点为行内节点 |
-| `link` | `<a>` 或 `<span class="wikitext-link">` | 取决于 resolver 与 URL 校验；外链同时带 `wikitext-ext-link external text/free/autonumber` |
+| `link` | `<a>` 或 `<span class="wikitext-link">` | 取决于 resolver 与 URL 校验；外链同时带 `wikitext-ext-link external text/free/autonumber`；目标等于当前页名的内部链接输出 `a.mw-selflink.selflink` 或 `a.mw-selflink-fragment` |
 | `file` | `<figure>` / `<span class="wikitext-file">` | 由格式/对齐决定包装；带 `typeof`、`mw-default-size`、`mw-halign-*`；内层为说明页链接（`mw-file-description`）、`link=` 链接或无链接 `span`，授权图片附加 `mw-file-element` |
 | `list` / `listItem` | `<ul>`/`<ol>` + `<li>` | 列表带 `wikitext-list--ul`/`wikitext-list--ol`，条目带 `wikitext-list__item` |
 | `definitionList` / `definitionTerm` / `definitionDescription` | `<dl>` + `<dt>`/`<dd>` | class `wikitext-list--dl`；术语与说明带 `wikitext-list__item` |
@@ -151,7 +153,7 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 | `template` / `parserFunction` | `<details>` 或 `<span>` 占位 | 块级参数列表；行内 badge |
 | `argument` | `<span class="wikitext-argument">` | 显示 `{{{name}}}` 与默认值 |
 | `reference` | `<sup class="reference wikitext-ref">` + `cite-bracket` 编号链接 | Cite 1.43 id 规则；链接到文末 `cite_note-…`；`title` 为原始内容 |
-| `extension` | 按名称映射 | `nowiki`/`pre`/`math`/`syntaxhighlight`/`gallery`/`references` |
+| `extension` | 按名称映射 | `nowiki`/`pre`/`math`/`syntaxhighlight`/`gallery`/`references`/`poem` |
 | `unknown` | `<section>`/`<span>` 源码卡片 | 嵌套表格使用 `wikitext-table--degraded` |
 | `htmlElement` | 对应标签或禁止占位 | 块级加 `wikitext-html-block wikitext-html-{tag}`；h1–h6 另加 `wikitext-heading` 并参与锚点 |
 | `redirect` | `<div class="redirectMsg wikitext-redirect">` | 横幅；内部为 `p.wikitext-redirect__label` + `ul.redirectText`；目标可经 `resolveLink` 生成 `<a>` |
@@ -177,6 +179,8 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 ```
 
 `resolveLink` 返回 `href` 时才生成 `<a class="wikitext-link wikitext-link--resolved" href="…" title="Page" data-node-id="…">`。`href` 经 `sanitizeHref` 处理，`allowRelativeLinks` 默认开启。resolver 返回 `label` 时替换纯文本标签；只返回 `label` 时不生成链接。`title` 使用规范化标题文本（页面部分，不含 `#fragment`）：下划线与连续空白折叠为单个空格、去掉前导冒号、首字母大写；片段只进入 href。resolver 返回 `exists: false` 时追加 `new` class，并在 `title` 末尾追加 `labels.pageDoesNotExist`。`semanticComponents.link` 可替换整个链接结构（有 href 或降级文本都适用）。
+
+**自链接**：目标页（不含片段）的规范化标题文本与解析时的 `pageName` 等价时按 MediaWiki 自链接渲染，不调用 `resolveLink`：`a.mw-selflink.selflink` 不带 `href` 与 `title`，带片段时输出 `a.mw-selflink-fragment` 并把片段按标题锚点规则编码进 `#fragment`；`Special:` 命名空间不参与自链接判定。命名空间别名规范化仍依赖站点配置，见[路线图](../roadmap.md#3-与-mediawiki-的其他已知渲染差异)。
 
 ### 6.2 外部链接与裸外链
 
@@ -320,7 +324,13 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 各扩展标签的输出实现在 `extensions.ts`，需要保持的约定：
 
 - `nowiki` 只输出纯文本；`pre` 与 `syntaxhighlight` 使用 `pre` 元素，不做语法高亮。`pre` 的内部原文按纯文本保留，不处理其中的 `<nowiki>` 等标签。
-- `poem` 始终按块级内容处理，按空行分段，段内换行输出 `br`；`gallery` 逐行经 `resolveImage` 出图，未授权时显示文件名与说明，DOM 为本库的 `figure` 结构。`gallery` 与 MediaWiki 一致：跳过空行、`#` 开头的注释行与文件名段含注释的行，并删除说明文字中的注释。
+- `poem` 输出 `div.poem`（用户 `class` 追加在 `poem` 之后，属性按 `div` 清洗），与 MediaWiki Poem 扩展一致：
+  - 内容先去掉开头与结尾的一个换行，其余每个换行输出 `<br>` 加换行符；`----` 行之后的换行不输出 `<br>`。
+  - 行首空格换成不换行空格；行首冒号且其后仍有非冒号内容时，把该行剩余内容包进 `span.mw-poem-indented`（`display: inline-block; margin-inline-start: {n}em`）。
+  - 内部原文按 wikitext 解析，链接、引号、引用与行内 HTML 正常渲染；换行在解析前已换成 `<br>`，引号状态因此跨越诗行，`<br>` 留在未闭合的引号内。
+  - 连续行内内容包进 `<p>`，块级元素单独成组；`compact` 属性时不包 `<p>`。
+  - 诗内的标题、表格与列表标记按原文输出，不进入块级归一化，见[路线图](../roadmap.md#3-与-mediawiki-的其他已知渲染差异)。
+- `gallery` 逐行经 `resolveImage` 出图，未授权时显示文件名与说明，DOM 为本库的 `figure` 结构。`gallery` 与 MediaWiki 一致：跳过空行、`#` 开头的注释行与文件名段含注释的行，并删除说明文字中的注释。
 - `references` 见[引用](#74-引用)。`math` 将公式源码放进 `<code class="wikitext-math">`。
 - 未专门支持的标签保留名称、属性与内部原文。渲染时显示源码卡片并报告 `EXTENSION_UNSUPPORTED`。
 - `block` 对块级扩展标签始终为 `true`，其他标签只在独立成行时标记为块级。
@@ -355,7 +365,7 @@ HTML 标记、属性 token、表格语法 token、列表标记等语法标记不
 允许的属性按标签定义在 `sanitize.ts`：通用属性为 `class`、`title`、`dir`、`lang`，表格、图片与 `ol`/`li`/`font` 另有专用集合，表格相关标签允许安全的 `data-*`。以下规则不可省略：
 
 - `id` 不在白名单，直接丢弃，避免 DOM clobbering。
-- `style` 只保留排版与外观的安全子集；`url(`、`expression(`、`var(`、`@import`、`!important`、反斜杠与尖括号等声明整条丢弃，并产生 `STYLE_DECLARATION_DROPPED`。
+- `style` 只保留排版与外观的安全子集（含 `display` 与 `margin-inline-*`，poem 缩进 span 依赖它们）；`url(`、`expression(`、`var()`、`@import`、`!important`、反斜杠与尖括号等声明整条丢弃，并产生 `STYLE_DECLARATION_DROPPED`。
 - 事件属性、`srcdoc` 与源码 `href`/`src` 不进入 HTML 白名单；链接和图片通过 wiki 语法与 resolver 处理。
 - 属性值先做实体解码再校验，禁止实体编码的 `javascript:` 绕过 URL 检查；`colspan`/`rowspan` clamp 到 1–1000。
 - `ol` 保留 `type`、`start`、`reversed`；`li` 保留 `type`、`value`；`font` 保留 `size`、`color`、`face`。清洗阶段只按属性名过滤，不校验取值，与 MediaWiki Sanitizer 一致。

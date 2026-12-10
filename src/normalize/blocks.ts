@@ -25,41 +25,12 @@ import {
 } from "./html";
 import { normalizeHtmlBlock } from "./html-block";
 import { analyzePreformattedLine, invisibleRanges } from "./preformatted";
+import { categoryRemovedRanges, visibleSpans } from "./removed";
+import { SYNTAX_ONLY_TYPES } from "./syntax-types";
 import { childOfType, parseFileData, splitTarget, syntaxTextDecoded } from "./fields";
 import { fileLayoutIsBlock } from "../ast/file-options";
+import { isBlankAscii } from "../shared/whitespace";
 import { REFERENCE_SPACING, type ReferenceSpacing } from "../shared/referenceSpacing";
-
-const SYNTAX_ONLY_TYPES = new Set([
-  "include",
-  "noinclude",
-  "heading-trail",
-  "table-syntax",
-  "html-attrs",
-  "html-attr",
-  "html-attr-dirty",
-  "table-attrs",
-  "table-attr",
-  "table-attr-dirty",
-  "ext-attrs",
-  "ext-attr",
-  "ext-attr-dirty",
-  "attr-key",
-  "attr-value",
-  "parameter-key",
-  "parameter-value",
-  "magic-word-name",
-  "template-name",
-  "arg-name",
-  "arg-default",
-  "redirect-syntax",
-  "redirect-target",
-  "link-target",
-  "link-text",
-  "ext-link-url",
-  "ext-link-text",
-  "ext-inner",
-  "td-inner",
-]);
 
 function isStandaloneLine(source: string, node: WikitextSyntaxNode): boolean {
   let start = node.range[0];
@@ -219,7 +190,8 @@ const INVISIBLE_TYPES = new Set(["category", "behaviorSwitch", "comment"]);
 
 function hasVisibleContent(nodes: readonly WikitextNode[]): boolean {
   return nodes.some(
-    (node) => !INVISIBLE_TYPES.has(node.type) && (node.type !== "text" || node.value.trim() !== ""),
+    (node) =>
+      !INVISIBLE_TYPES.has(node.type) && (node.type !== "text" || !isBlankAscii(node.value)),
   );
 }
 
@@ -382,7 +354,9 @@ export function normalizeBlocks(
   let referenceGap: ReferenceSpacing | undefined;
   // 文档首行的注释不吞并换行；子容器的首行由开标签、表格分隔符或列表标记占据，第一个换行只结束该行。
   let line: LineState = lineState(!documentRoot, false);
-  const invisible = invisibleRanges(nodes);
+  // 分类链接与其左侧的换行不参与行级分段；这些字符在文本片段与预格式化判定中一并忽略。
+  const removed = categoryRemovedRanges(source, nodes);
+  const invisible = invisibleRanges(nodes, removed);
   // 散落文字可以延续到仍含块级结构的后续行；预先标记这些行，行尾据此判断是否延续。
   const blockLines = new Set(boundaryLines);
   for (const node of nodes) {
@@ -691,13 +665,8 @@ export function normalizeBlocks(
     line = lineState(false, true);
   };
 
-  const markVisible = (category = false): void => {
-    if (category && referenceGap) {
-      // 分类链接移除其左侧连续换行，但不会移除引用列表的占位本身。
-      referenceGap.blankLinesAfter = 0;
-    } else {
-      referenceGap = undefined;
-    }
+  const markVisible = (): void => {
+    referenceGap = undefined;
     if (line.visible) {
       return;
     }
@@ -720,7 +689,7 @@ export function normalizeBlocks(
     buffer.push({ kind: "syntax", syntax: node, text, start });
   };
 
-  const addText = (node: WikitextSyntaxNode, start: number, end: number): void => {
+  const addTextSpan = (node: WikitextSyntaxNode, start: number, end: number): void => {
     const text = source.slice(start, end);
     for (const segment of splitTextLines(text, start)) {
       if (cellFirstLineOpen && positions.lineAt(segment.start) > firstLineIndex) {
@@ -761,6 +730,13 @@ export function normalizeBlocks(
       if (segment.hasNewline) {
         endLine(segment.start + segment.text.length);
       }
+    }
+  };
+
+  /** 按剥离区间切分后逐段处理文本；被剥离的换行不结束当前行。 */
+  const addText = (node: WikitextSyntaxNode, start: number, end: number): void => {
+    for (const [from, to] of visibleSpans(start, end, removed)) {
+      addTextSpan(node, from, to);
     }
   };
 
@@ -862,8 +838,13 @@ export function normalizeBlocks(
       line.comment = true;
     } else if (node.type === "double-underscore") {
       line.hasSwitch = true;
+    } else if (node.type === "category") {
+      // 分类链接不产生输出：既不使本行成为内容行，也不清除引用列表的占位本身。
+      if (referenceGap) {
+        referenceGap.blankLinesAfter = 0;
+      }
     } else {
-      markVisible(node.type === "category");
+      markVisible();
     }
     buffer.push(...piecesFromNodes([node]));
   }

@@ -8,6 +8,7 @@ import type {
 } from "../ast/model";
 import { hasHastClass } from "../shared/hast";
 import { isExternalHref, isRelativeHref } from "../shared/url";
+import { slugify } from "./anchors";
 import { resolveSafeRel } from "./rel";
 import {
   REFERENCE_BACKLINK_CLASS,
@@ -49,30 +50,6 @@ function textContent(node: ElementContent | RootContent): string {
     return node.children.map((child) => textContent(child)).join("");
   }
   return "";
-}
-
-/** 片段敏感字符统一编码为 `.HH`，避免 `#`、`%`、`?`、`/` 破坏片段匹配。 */
-function escapeIdCharacter(character: string): string {
-  const code = character.codePointAt(0) ?? 0;
-  if (code >= 0x80) {
-    return character;
-  }
-  return `.${code.toString(16).toUpperCase()}`;
-}
-
-/**
- * 生成片段安全的标题锚点：空白折叠为 `_`，控制字符移除，
- * `#`、`%`、`?`、`/` 等片段敏感字符编码为 `.HH`。
- */
-function slugify(text: string): string {
-  return (
-    text
-      .trim()
-      .replace(/\s+/gu, "_")
-      // oxlint-disable-next-line no-control-regex
-      .replace(/[\u0000-\u001F\u007F]/gu, "")
-      .replace(/[^\p{L}\p{N}\p{M}_.:-]/gu, escapeIdCharacter)
-  );
 }
 
 function headingLevel(node: Element): number | undefined {

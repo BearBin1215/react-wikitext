@@ -45,6 +45,12 @@ describe("blank lines and line breaks", () => {
     expect(renderedParagraphs("A\n\n  ")).toEqual(["A", "<br/>"]);
   });
 
+  it("keeps ideographic space as paragraph content", () => {
+    // MediaWiki 的 trim() 只裁剪 ASCII 空白，U+3000 属于正文，仍生成段落。
+    expect(renderView("\u3000")).toContain('<p class="wikitext-paragraph">\u3000</p>');
+    expect(renderView("A\n\u3000\nB")).toContain("\u3000");
+  });
+
   it("eats comment-only lines like the preprocessor", () => {
     expect(renderedParagraphs("A\n\n<!--c-->\n\nB")).toEqual(["A", "<br/>B"]);
     expect(renderedParagraphs("A\n <!--c--> \nB")).toEqual(["A B"]);
@@ -53,10 +59,13 @@ describe("blank lines and line breaks", () => {
     expect(renderView("A\n\n<!--c--><!--d-->\n\nB")).not.toContain("<!--");
   });
 
-  it("treats category and behavior-switch lines as content or empty lines", () => {
+  it("strips the newlines before a category link and keeps behavior switches as empty lines", () => {
+    // MediaWiki 在处理内部链接时删除分类链接左侧的 `\n\s*`，分类链接本身不产生输出。
     expect(renderedParagraphs("A\n\n[[Category:X]]\n\n\nB")).toEqual(["A", "<br/>B"]);
+    expect(renderedParagraphs("A\n[[Category:X]]\nB")).toEqual(["A B"]);
+    expect(renderedParagraphs("A\n\n\n[[Category:X]]")).toEqual(["A"]);
     expect(renderedParagraphs("A\n__NOTOC__\n\n\nB")).toEqual(["A", "<br/>", "B"]);
-    expect(renderedParagraphs("[[Category:X]]\n\n\nB")).toEqual(["<br/>B"]);
+    expect(renderedParagraphs("[[Category:X]]\n\n\nB")).toEqual(["<br/>", "B"]);
   });
 
   it("keeps heading trailing newlines out of paragraphs", () => {

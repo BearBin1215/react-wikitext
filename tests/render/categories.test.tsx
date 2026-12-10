@@ -78,4 +78,15 @@ describe("category footer", () => {
     expect(categoryFooter(html)).toContain('id="mw-normal-catlinks"');
     expect(categoryFooter(html)).toContain('data-mw="interface"');
   });
+
+  it("strips the newlines before a category link without breaking surrounding structures", () => {
+    // MediaWiki 删除分类链接左侧的 `\n\s*`：列表不被打断，缩进行也不进入预格式化。
+    const list = renderView("* a\n[[Category:X]]\n* b");
+    expect(list.match(/class="wikitext-list wikitext-list--ul"/gu)).toHaveLength(1);
+    expect(list.match(/class="wikitext-list__item"/gu)).toHaveLength(2);
+
+    const indented = renderView("a\n   [[Category:X]]\nb");
+    expect(indented).not.toContain("wikitext-pre");
+    expect(indented).toContain("a b");
+  });
 });

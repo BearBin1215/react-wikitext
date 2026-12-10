@@ -26,6 +26,8 @@ import {
   syntaxTextDecoded,
 } from "./fields";
 import { needsBlockNormalization } from "./block-policy";
+import { isBlankAscii, trimEndAscii, trimStartAscii } from "../shared/whitespace";
+import { poemChildren } from "./poem";
 import { decodeRawText, decodeText } from "./text";
 
 /**
@@ -54,7 +56,9 @@ interface InlineOptions {
   /** 当前容器内容的源码上界。 */
   readonly limit?: number;
   /**
-   * 引号状态是否在换行处结束，默认 `true`；内部链接标签的文本传 `false`。
+   * 引号状态是否在换行（含 `<br>`）处结束，默认 `true`。
+   * 内部链接标签的文本与 Poem 扩展的内容传 `false`：前者按 MediaWiki 只在标签内解析，
+   * 后者在解析前已把换行换成 `<br>`。
    */
   readonly quoteLinesEnd?: boolean;
 }
@@ -829,13 +833,17 @@ function extensionNode(
   name: string,
 ): WikitextNode {
   const inner = childOfType(syntax, "ext-inner");
-  const children: WikitextReference[] = [];
+  const children: WikitextNode[] = [];
   if (name === "references" && inner) {
     for (const child of inner.children) {
       if (child.type === "ext" && child.props.name === "ref") {
         children.push(referenceNode(context, child, state));
       }
     }
+  }
+  if (name === "poem" && inner) {
+    // Poem 扩展先把换行换成 `<br>` 再解析内部 wikitext，内容需要按行重建。
+    children.push(...poemChildren(context, inner, state.depth, state.limit));
   }
   return {
     type: "extension",
@@ -982,7 +990,8 @@ export function normalizeInlinePieces(
       continue;
     }
     if (piece.kind === "node") {
-      if (piece.node.type === "lineBreak") {
+      // `<br>` 同样是换行，引号状态是否在此结束与文本换行遵循同一选项。
+      if (piece.node.type === "lineBreak" && quoteLinesEnd) {
         endQuoteLine(state);
       }
       appendNode(state, piece.node);
@@ -1021,61 +1030,66 @@ export function normalizeInlinePieces(
 export function hasMeaningfulPieces(pieces: readonly InlinePiece[]): boolean {
   return pieces.some((piece) => {
     const text = pieceText(piece);
-    return text === undefined || text.trim() !== "";
+    return text === undefined || !isBlankAscii(text);
   });
+}
+
+/** 分类片段不产生输出；裁剪边缘空白时跳过它们，但节点本身必须保留。 */
+function isCategoryPiece(piece: InlinePiece): boolean {
+  if (piece.kind === "node") {
+    return piece.node.type === "category";
+  }
+  return piece.kind === "syntax" && !("text" in piece) && piece.syntax.type === "category";
+}
+
+/**
+ * 从一端裁剪片段列表：整段只有空白的文本片段直接删除，分类片段跳过但保留，
+ * 在第一个有内容的片段处按端裁剪一次后停止。
+ * 裁剪带 `start` 的片段时同步前移起点，保证区间仍指向真实源码。
+ */
+function trimSide(pieces: InlinePiece[], fromEnd: boolean): void {
+  let index = fromEnd ? pieces.length - 1 : 0;
+  while (index >= 0 && index < pieces.length) {
+    const piece = pieces[index]!;
+    if (isCategoryPiece(piece)) {
+      index += fromEnd ? -1 : 1;
+      continue;
+    }
+    const text = pieceText(piece);
+    if (text === undefined) {
+      return;
+    }
+    const trimmed = fromEnd ? trimEndAscii(text) : trimStartAscii(text);
+    if (trimmed === "") {
+      pieces.splice(index, 1);
+      if (fromEnd) {
+        index--;
+      }
+      continue;
+    }
+    if (trimmed.length !== text.length && isTextSyntaxPiece(piece)) {
+      pieces[index] = fromEnd
+        ? { ...piece, text: trimmed }
+        : { ...piece, text: trimmed, start: piece.start + text.length - trimmed.length };
+    }
+    return;
+  }
 }
 
 /**
  * 去掉行内片段的边缘空白；保留块级 HTML 两侧空格时只裁剪需要的一端。
- * 裁剪带 `start` 的片段时同步前移起点，保证区间仍指向真实源码。
+ * 只裁剪 ASCII 空白，与 MediaWiki 的 `trim()` 一致；U+3000 等 Unicode 空白属于正文。
  */
 export function trimInlinePieces(
   pieces: readonly InlinePiece[],
   options: { readonly start?: boolean; readonly end?: boolean } = {},
 ): InlinePiece[] {
-  const trimStart = options.start ?? true;
-  const trimEnd = options.end ?? true;
   const result = pieces.slice();
-  if (trimStart) {
-    while (result.length > 0) {
-      const first = result[0]!;
-      const text = pieceText(first);
-      if (text === undefined || text.trim() !== "") {
-        break;
-      }
-      result.shift();
-    }
+  if (options.start ?? true) {
+    trimSide(result, false);
   }
-  if (trimEnd) {
-    while (result.length > 0) {
-      const last = result[result.length - 1]!;
-      const text = pieceText(last);
-      if (text === undefined || text.trim() !== "") {
-        break;
-      }
-      result.pop();
-    }
-  }
-  const first = result[0];
-  if (trimStart && first) {
-    const text = pieceText(first);
-    if (text !== undefined) {
-      const trimmed = text.trimStart();
-      const removed = text.length - trimmed.length;
-      if (removed > 0 && isTextSyntaxPiece(first)) {
-        result[0] = { ...first, text: trimmed, start: first.start + removed };
-      }
-    }
-  }
-  const last = result[result.length - 1];
-  if (trimEnd && last) {
-    const text = pieceText(last);
-    if (text !== undefined) {
-      const trimmed = text.trimEnd();
-      if (trimmed.length !== text.length && isTextSyntaxPiece(last)) {
-        result[result.length - 1] = { ...last, text: trimmed };
-      }
-    }
+  if (options.end ?? true) {
+    trimSide(result, true);
   }
   return result;
 }

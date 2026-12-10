@@ -117,6 +117,33 @@ describe("WikitextView links", () => {
     expect(html).toContain('href="#one-Sec"');
   });
 
+  it("renders links to the current page as MediaWiki self links", () => {
+    // 测试解析默认页面名为 `Demo`；MediaWiki 对自链接不生成导航地址。
+    const html = renderView("[[Demo]] [[demo]] [[:Demo|alias]] [[Other]]");
+    expect(html.match(/class="mw-selflink selflink"/gu)).toHaveLength(3);
+    expect(html).not.toContain('href="/wiki/Demo"');
+    expect(html).toContain(">alias</a>");
+    expect(html).toContain('class="wikitext-link"');
+  });
+
+  it("renders self links with a fragment as in-page fragment links", () => {
+    const html = renderView("[[Demo#Sec]]");
+    expect(html).toContain('class="mw-selflink-fragment"');
+    expect(html).toContain('href="#Sec"');
+  });
+
+  it("keeps Special namespace links out of the self-link path", () => {
+    const html = renderView(
+      "[[Special:Demo]]",
+      {},
+      {
+        resolveLink: (request) => ({ href: `/wiki/${request.target}` }),
+      },
+    );
+    expect(html).toContain('href="/wiki/Special:Demo"');
+    expect(html).not.toContain("mw-selflink");
+  });
+
   it("renders safe external links with MediaWiki rel and no default target", () => {
     const html = renderView("[https://example.com text] https://example.org");
     expect(html).toContain('href="https://example.com/"');

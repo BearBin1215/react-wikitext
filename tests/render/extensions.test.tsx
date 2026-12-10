@@ -57,7 +57,7 @@ describe("extension tags", () => {
     expect(html).toContain("Caption A");
   });
 
-  it("resolves gallery images and renders poem stanzas", () => {
+  it("resolves gallery images and renders poem lines", () => {
     const gallery = renderViewWithConfig(
       "<gallery>File:A.png|Caption A</gallery>",
       ZH_CONFIG,
@@ -68,9 +68,13 @@ describe("extension tags", () => {
     expect(gallery).toContain("<figcaption");
     expect(gallery).toContain("wikitext-gallery__item--media");
 
+    // Poem 扩展与 MediaWiki 一致：每个换行一个 `<br>` 加换行符，空行同样如此，内容仍按 wikitext 解析。
     const poem = render("<poem>first\nsecond\n\nthird</poem>");
-    expect(poem).toContain('class="wikitext-poem"');
-    expect(poem.match(/class="wikitext-poem__stanza"/gu)).toHaveLength(2);
+    expect(poem).toContain('class="poem"');
+    expect(poem).toContain("<p>first<br/>\nsecond<br/>\n<br/>\nthird</p>");
+    // 换行在解析前已换成 `<br>`，引号状态因此跨越诗行。
+    const quoted = render("<poem>''first\nsecond''</poem>");
+    expect(quoted).toContain("<p><i>first<br/>\nsecond</i></p>");
   });
 
   it("ignores comment lines and # lines in galleries", () => {
@@ -96,12 +100,10 @@ describe("extension tags", () => {
     expect(html).toContain('<p class="wikitext-paragraph">前文</p><div class="wikitext-gallery"');
   });
 
-  it("keeps poem stanzas outside paragraphs alongside reference markers", () => {
+  it("keeps poem blocks outside paragraphs alongside reference markers", () => {
     const html = render("before<ref>source</ref><poem>one\ntwo</poem>after\n<references/>");
-    expect(html).toContain('</sup></p><div class="wikitext-poem"');
-    expect(html).toContain(
-      '<p class="wikitext-poem__stanza">one<br/>two</p></div><p class="wikitext-paragraph">after</p>',
-    );
+    expect(html).toContain('</sup></p><div class="poem"');
+    expect(html).toContain('<p>one<br/>\ntwo</p></div><p class="wikitext-paragraph">after</p>');
     expect(html).toContain('href="#cite_note-1"');
     expect(html).toContain('href="#cite_ref-1"');
   });

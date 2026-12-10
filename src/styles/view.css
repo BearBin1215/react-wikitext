@@ -955,12 +955,6 @@ a.wikitext-categories__label:focus-visible {
 }
 
 /* 扩展标签 */
-.wikitext-view {
-  .wikitext-poem__stanza {
-    margin: 0.75em 0;
-  }
-}
-
 .wikitext-ext-pre,
 .wikitext-ext-code {
   overflow: auto;
