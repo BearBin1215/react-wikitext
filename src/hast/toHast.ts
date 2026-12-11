@@ -243,12 +243,30 @@ function paragraphElement(
     });
   }
   const converted = [...(leadingBlank ?? []), ...convertChildren(context, content)];
+  const paragraphs = splitParagraphContent(converted, node, { className: ["wikitext-paragraph"] });
+  if (markerIndex < 0) {
+    return paragraphs;
+  }
+  const placeholder = tocPlaceholder();
+  if (paragraphs.length === 0) {
+    return placeholder;
+  }
+  const before = node.children.slice(0, markerIndex).every(isIgnorableInline);
+  return before ? [placeholder, ...paragraphs] : [...paragraphs, placeholder];
+}
+
+/** wiki 段落与源码 p 共用引用列表分段，避免浏览器重建无效的段落嵌套。 */
+function splitParagraphContent(
+  converted: readonly ElementContent[],
+  node: WikitextNode,
+  properties: Properties,
+): ElementContent[] {
   // 空引用列表直接消失；有输出时才在标记处拆分段落，避免生成 <p><div>。
   const paragraphs: ElementContent[] = [];
   let inline: ElementContent[] = [];
   const flush = (): void => {
     if (inline.some((child) => child.type !== "text" || !isBlankAscii(child.value))) {
-      paragraphs.push(element("p", { className: ["wikitext-paragraph"] }, inline, node));
+      paragraphs.push(element("p", { ...properties }, inline, node));
     }
     inline = [];
   };
@@ -261,15 +279,7 @@ function paragraphElement(
     }
   }
   flush();
-  if (markerIndex < 0) {
-    return paragraphs;
-  }
-  const placeholder = tocPlaceholder();
-  if (paragraphs.length === 0) {
-    return placeholder;
-  }
-  const before = node.children.slice(0, markerIndex).every(isIgnorableInline);
-  return before ? [placeholder, ...paragraphs] : [...paragraphs, placeholder];
+  return paragraphs;
 }
 
 /** 行内容器可以包住引用列表；其外层段落同样需要在这里断开。 */
@@ -1026,7 +1036,10 @@ function tableElement(
   ];
 }
 
-function htmlElement(context: BuildContext, node: WikitextHtmlElement): Element | null {
+function htmlElement(
+  context: BuildContext,
+  node: WikitextHtmlElement,
+): Element | ElementContent[] | null {
   if (node.blocked) {
     reportDegrade(
       context,
@@ -1065,6 +1078,10 @@ function htmlElement(context: BuildContext, node: WikitextHtmlElement): Element 
       dataNodeId: node.id,
     };
     const children = convertChildren(context, node.children);
+    if (node.tag === "p") {
+      const paragraphs = splitParagraphContent(children, node, properties);
+      return paragraphs.length > 0 ? paragraphs : element("p", properties, children, node);
+    }
     if (node.tag === "table") {
       const rows = children.filter(
         (child): child is Element => child.type === "element" && child.tagName === "tr",

@@ -2,7 +2,8 @@ import type { WikitextNode, WikitextSyntaxNode } from "../ast/model";
 import type { NormalizeBlockBuilder, NormalizeContext } from "./context";
 import { nodeLocation } from "./context";
 import { RAW_TEXT_BLOCK_TAGS } from "../shared/html-tags";
-import { classifyHtmlTag, htmlTagName, isClosingHtml, isSelfClosingHtml } from "./html";
+import { classifyHtmlTag, htmlTagName, isSelfClosingHtml } from "./html";
+import { findHtmlBoundary } from "./html-pairing";
 import { needsBlockNormalization } from "./block-policy";
 import { allowsIndentPre, hasPreformattedLine } from "./preformatted";
 import {
@@ -16,11 +17,12 @@ import { decodeRawText } from "./text";
 
 /** 这些容器允许在开闭标签行之间生成段落与缩进预格式化。 */
 const PARAGRAPH_CONTAINERS = new Set(["div", "center", "blockquote", "td", "th"]);
+const OPTIONAL_END_TAGS = new Set(["p", "li", "dt", "dd", "tr", "td", "th"]);
 
 interface HtmlBlockResult {
   readonly node: WikitextNode;
   readonly endOffset: number;
-  /** 是否找到配对闭合；自闭合与 void 标签视为已闭合。 */
+  /** 是否找到显式或隐式闭合边界；自闭合与 void 标签视为已闭合。 */
   readonly closed: boolean;
 }
 
@@ -56,6 +58,7 @@ export function normalizeHtmlBlock(
   depth: number,
   buildBlocks: NormalizeBlockBuilder,
   limit: number,
+  parentClosingBoundary?: number,
 ): HtmlBlockResult {
   const open = nodes[index]!;
   const tag = htmlTagName(open);
@@ -63,37 +66,46 @@ export function normalizeHtmlBlock(
   const source = context.source;
   const inner: WikitextSyntaxNode[] = [];
   let close: WikitextSyntaxNode | undefined;
+  let implicitEnd: number | undefined;
 
   if (!isSelfClosingHtml(open) && kind !== "void") {
-    let depthCount = 1;
+    const boundary = findHtmlBoundary(nodes, index, limit);
+    if (boundary) {
+      const end = nodes[boundary.index]!;
+      if (boundary.implicit) {
+        implicitEnd = end.range[0];
+      } else {
+        close = end;
+      }
+    }
     for (let cursor = index + 1; cursor < nodes.length; cursor++) {
       const candidate = nodes[cursor]!;
-      if (candidate.range[0] >= limit) {
+      if (candidate.range[0] >= limit || cursor === boundary?.index) {
         break;
-      }
-      if (candidate.type === "html" && htmlTagName(candidate) === tag) {
-        if (isClosingHtml(candidate)) {
-          depthCount--;
-          if (depthCount === 0) {
-            close = candidate;
-            break;
-          }
-        } else if (!isSelfClosingHtml(candidate)) {
-          depthCount++;
-        }
       }
       inner.push(candidate);
     }
   }
+  if (
+    !isSelfClosingHtml(open) &&
+    !close &&
+    implicitEnd === undefined &&
+    OPTIONAL_END_TAGS.has(tag)
+  ) {
+    implicitEnd = parentClosingBoundary;
+  }
 
-  const endOffset = close
-    ? close.range[1]
-    : inner.length > 0
-      ? Math.min(inner[inner.length - 1]!.range[1], limit)
-      : open.range[1];
+  const endOffset =
+    implicitEnd ??
+    (close
+      ? close.range[1]
+      : inner.length > 0
+        ? Math.min(inner[inner.length - 1]!.range[1], limit)
+        : open.range[1]);
   const contentLimit = close ? close.range[0] : endOffset;
 
-  const closed = close !== undefined || isSelfClosingHtml(open) || kind === "void";
+  const closed =
+    close !== undefined || implicitEnd !== undefined || isSelfClosingHtml(open) || kind === "void";
 
   if (kind === "banned") {
     return {
@@ -116,7 +128,14 @@ export function normalizeHtmlBlock(
   const blockContent = needsBlockNormalization(inner);
   const preformattedContent =
     allowsIndentPre(tag) && hasPreformattedLine(context, inner, contentLimit);
-  if (PARAGRAPH_CONTAINERS.has(tag) && !close && !blockContent && !preformattedContent) {
+  if (
+    PARAGRAPH_CONTAINERS.has(tag) &&
+    tag !== "td" &&
+    tag !== "th" &&
+    !closed &&
+    !blockContent &&
+    !preformattedContent
+  ) {
     return {
       node: {
         type: "htmlElement",
@@ -149,21 +168,32 @@ export function normalizeHtmlBlock(
         ...nodeLocation(context, { origin: { syntaxId: open.id, range: [start, contentLimit] } }),
       },
     ];
+  } else if (tag === "p") {
+    // 段落的块级边界已在配对时结束；引用列表是否有输出由准备阶段决定。
+    children = normalizeInlinePieces(
+      context,
+      trimInlinePieces(piecesWithin(inner, source, contentLimit)),
+      { depth: depth + 1, limit: contentLimit },
+    );
   } else if (PARAGRAPH_CONTAINERS.has(tag)) {
     // 标签所在行属于散落文字；blockquote 会为它们补段落，其他容器直接输出。
     children = buildBlocks(inner, contentLimit, depth + 1, {
       ...(tag === "blockquote" ? { disablePreformatted: true } : {}),
       blockGapParagraphs: tag === "blockquote",
+      ...(closed ? { htmlClosingBoundary: contentLimit } : {}),
       htmlBoundary: {
         open: open.range[0],
-        ...(close ? { close: close.range[0] } : {}),
+        ...(closed ? { close: contentLimit } : {}),
       },
     });
   } else if (kind === "block") {
-    // p、列表等容器抑制普通分段；内部块级结构仍可能改变后续行的分段状态。
+    // 列表等容器抑制普通分段；内部块级结构仍可能改变后续行的分段状态。
     children =
       blockContent || preformattedContent
-        ? buildBlocks(inner, contentLimit, depth + 1, { blockGapParagraphs: false })
+        ? buildBlocks(inner, contentLimit, depth + 1, {
+            blockGapParagraphs: false,
+            ...(closed ? { htmlClosingBoundary: contentLimit } : {}),
+          })
         : normalizeInlinePieces(
             context,
             trimInlinePieces(piecesWithin(inner, source, contentLimit)),

@@ -76,6 +76,20 @@ async function expectRootDom(page: Page): Promise<void> {
   await expect(page.locator(".wikitext-link").first()).toHaveText("label");
   await expect(page.locator("table td").first()).toHaveText("a");
   await expect(page.locator("table td").nth(1)).toHaveText("b");
+  await expectOptionalHtml(page);
+}
+
+async function expectOptionalHtml(page: Page): Promise<void> {
+  await expect(page.locator(".optional-paragraphs > p")).toHaveText(["First", "Second"]);
+  await expect(page.locator(".optional-list > li")).toHaveText(["OuterInner oneInner two", "Last"]);
+  await expect(page.locator(".optional-list > li > ul > li")).toHaveText([
+    "Inner one",
+    "Inner two",
+  ]);
+  await expect(page.locator(".optional-table > tbody > tr")).toHaveCount(2);
+  await expect(page.locator(".optional-table th")).toHaveText(["One", "Two"]);
+  await expect(page.locator(".optional-table td")).toHaveText(["First", "Second"]);
+  await expect(page.locator(".optional-table-lines td > p")).toHaveText("Middle");
 }
 
 function parserInitialized(page: Page): Promise<boolean> {
@@ -146,6 +160,7 @@ test.describe("@consumer view", () => {
     await page.goto("/view-vite/");
     await expect(page.locator("h2")).toHaveText("Head");
     await expect(page.locator(".wikitext-link").first()).toHaveText("label");
+    await expectOptionalHtml(page);
     expect(await parserInitialized(page)).toBe(false);
     expect(errors).toEqual([]);
   });
@@ -155,6 +170,7 @@ test.describe("@consumer view", () => {
     await page.goto("/view-webpack/");
     await expect(page.locator("h2")).toHaveText("Head");
     await expect(page.locator(".wikitext-link").first()).toHaveText("label");
+    await expectOptionalHtml(page);
     expect(await parserInitialized(page)).toBe(false);
     expect(errors).toEqual([]);
   });

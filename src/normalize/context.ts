@@ -32,6 +32,8 @@ export interface NormalizeBlockOptions {
    * 未闭合的容器只提供开标签，末尾仍按普通正文处理。
    */
   readonly htmlBoundary?: { readonly open: number; readonly close?: number };
+  /** 父 HTML 容器结束的源码起点，供省略结束标签的子元素继承。 */
+  readonly htmlClosingBoundary?: number;
 }
 
 /** 把一段源码语法节点归一化为块级语义节点；用于容器内的块级回落。 */

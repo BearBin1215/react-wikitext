@@ -102,6 +102,8 @@ export default function Demo() {
 
 源码 HTML 不会作为原始 HTML 注入。标签分类与禁止标签见[支持矩阵](./syntax-support.mdx#html-与扩展标签)。HTML 属性只保留白名单中的 `class`、`title`、`dir`、`lang`、安全 `style` 与表格相关属性；`id`、事件属性不会进入 DOM。完整规则见[安全模型](./security.mdx)。
 
+段落、列表项、定义项、表格行与单元格支持省略结束标签。例如，`<p>甲<p>乙` 生成并列段落，`<ul><li>甲<li>乙</ul>` 生成并列列表项，`<table><tr><td>甲<td>乙</table>` 生成同一行中的单元格；嵌套列表与表格分别处理自己的结束边界。
+
 ## 扩展标签
 
 `<nowiki>`、`<pre>`、`<ref>`、`<references>`、`<math>`、`<syntaxhighlight>`、`<poem>`、`<gallery>`、`<imagemap>` 等标签的默认输出见[支持矩阵](./syntax-support.mdx#html-与扩展标签)。
@@ -147,7 +149,7 @@ export default function Demo() {
 
 - 目录文本为纯文本，不复制标题内的行内结构。
 - 未匹配到列表标记的自定义引用组也会在文末显示脚注，便于独立片段阅读；MediaWiki 默认对这类分组显示缺少列表的错误。
-- 源码 HTML 省略闭合标签或标签嵌套有误时，渲染结果可能与 MediaWiki 不同。
+- 源码 HTML 的复杂错位嵌套、缺少结构标签的表格及表格中的游离内容，渲染结果可能与 MediaWiki 不同。
 - interwiki、语言链接与 `-{…}-` 语言转换不支持，需要解析回调或预处理。
 - `gallery`、`math`、`syntaxhighlight` 等扩展标签使用本库结构或占位，与 MediaWiki 对应扩展的 DOM 不同。
 

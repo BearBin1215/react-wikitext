@@ -5,8 +5,15 @@ import { describe, expect, it } from "vitest";
 import type { ParserConfig } from "@/configs";
 import { restoreWikitextRenderSnapshot, serializeWikitextRenderSnapshot } from "@/hast";
 import { WikitextView } from "@/view";
+import { flattenNodes, getSourceText } from "@/ast";
 import { configWithHtmlTags } from "../helpers/configs";
-import { prepare, renderedParagraphs, renderView, renderViewWithConfig } from "../helpers/parse";
+import {
+  parse,
+  prepare,
+  renderedParagraphs,
+  renderView,
+  renderViewWithConfig,
+} from "../helpers/parse";
 
 function render(source: string, config?: ParserConfig): string {
   return config ? renderViewWithConfig(source, config) : renderView(source);
@@ -84,6 +91,114 @@ describe("inline HTML pairing", () => {
 });
 
 describe("block HTML pairing", () => {
+  it("preserves explicit empty paragraphs and their attributes", () => {
+    const html = render('<p class="empty" title="label"></p><p>Visible</p>');
+    expect(html).toContain('title="label"');
+    const root = document.createElement("div");
+    root.innerHTML = html;
+    expect(root.querySelectorAll("p")).toHaveLength(2);
+    expect(root.querySelector("p.empty")?.textContent).toBe("");
+  });
+
+  it("keeps self-closing elements from consuming the rest of their parent", () => {
+    const root = document.createElement("div");
+    root.innerHTML = render("<div><p/>After</div><table><tr><td/><td>Cell</td></tr></table>");
+    expect(root.querySelector(".wikitext-html-div")?.textContent).toBe("After");
+    expect(Array.from(root.querySelectorAll("td"), (node) => node.textContent)).toEqual([
+      "",
+      "Cell",
+    ]);
+  });
+
+  it.each([
+    ["paragraphs", "<div><p>First<p>Second</div>", "p", ["First", "Second"]],
+    [
+      "paragraph references",
+      "<p>Before<ref>Note</ref><references/>After",
+      "p",
+      ["Before[1]", "After"],
+    ],
+    [
+      "nested lists",
+      "<ul><li>Outer<ul><li>Inner one<li>Inner two</ul><li>Last</ul>",
+      "li",
+      ["OuterInner oneInner two", "Inner one", "Inner two", "Last"],
+    ],
+    [
+      "definitions",
+      "<dl><dt>Term<dd>Meaning<dt>Next<dd>Other</dl>",
+      "dt, dd",
+      ["Term", "Meaning", "Next", "Other"],
+    ],
+    [
+      "table rows and cells",
+      "<table><tr><th>One<th>Two<tr><td>First<td>Second</table>",
+      "th, td",
+      ["One", "Two", "First", "Second"],
+    ],
+    [
+      "multiline cells closed by the table",
+      "<table><tr><td>First\nMiddle\nLast</table>",
+      "td > p",
+      ["Middle"],
+    ],
+  ] as const)(
+    "hydrates restored %s with omitted end tags without replacing server nodes",
+    async (_name, source, selector, texts) => {
+      const snapshot = prepare(source);
+      const container = document.createElement("div");
+      container.innerHTML = renderToString(<WikitextView snapshot={snapshot} />);
+      const serverNodes = Array.from(container.querySelectorAll(selector));
+      expect(serverNodes.map((node) => node.textContent)).toEqual(texts);
+      const restored = restoreWikitextRenderSnapshot(serializeWikitextRenderSnapshot(snapshot));
+      const errors: unknown[] = [];
+      let root: ReturnType<typeof hydrateRoot> | undefined;
+      try {
+        await act(async () => {
+          root = hydrateRoot(container, <WikitextView snapshot={restored} />, {
+            onRecoverableError: (error) => errors.push(error),
+          });
+        });
+        expect(errors).toEqual([]);
+        const clientNodes = Array.from(container.querySelectorAll(selector));
+        expect(clientNodes).toHaveLength(serverNodes.length);
+        clientNodes.forEach((node, index) => expect(node).toBe(serverNodes[index]));
+      } finally {
+        if (root) {
+          await act(async () => root?.unmount());
+        }
+      }
+    },
+  );
+
+  it("keeps source positions when HTML siblings close implicitly", () => {
+    const source = "<ul><li>First<li>Second</ul>";
+    const snapshot = parse(source);
+    const texts: string[] = [];
+    for (const node of flattenNodes(snapshot.ast)) {
+      if (node.type === "text" && node.origin) {
+        expect(getSourceText(snapshot, node)).toBe(node.value);
+        expect(node.origin.sourceId).toBe(snapshot.ast.origin?.sourceId);
+        texts.push(node.value);
+      }
+    }
+    expect(texts).toEqual(["First", "Second"]);
+    expect(snapshot.syntax?.children.filter((node) => node.type === "html")).toHaveLength(4);
+  });
+
+  it("keeps implied end tags inside banned content from closing a visible list item", () => {
+    const config = configWithHtmlTags(["script"]);
+    const html = render("<ul><li>Before<script><li>secret</ul></script>After<li>Last</ul>", config);
+    const root = document.createElement("div");
+    root.innerHTML = html;
+    expect(Array.from(root.querySelectorAll("ul > li"), (node) => node.textContent)).toEqual([
+      "BeforeBlocked HTML: scriptAfter",
+      "Last",
+    ]);
+    expect(html).not.toContain("secret");
+    expect(root.querySelector("script")).toBeNull();
+  });
+
   it("wraps blockquote text content in a paragraph like MediaWiki", () => {
     const html = render("<blockquote>quoted</blockquote>");
     expect(html).toContain('<blockquote class="wikitext-html-block wikitext-html-blockquote"');

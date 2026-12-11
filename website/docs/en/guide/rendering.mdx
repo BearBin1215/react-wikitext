@@ -102,6 +102,8 @@ File nodes render as a placeholder by default:
 
 Source HTML is never injected as raw HTML. Tag categories and forbidden tags are in [Syntax support](./syntax-support.mdx#html-and-extension-tags). HTML attributes keep only `class`, `title`, `dir`, `lang`, safe `style`, and table-related attributes from the whitelist. `id` and event attributes never reach the DOM. See the [security model](./security.mdx).
 
+Paragraphs, list items, definition terms and descriptions, table rows, and cells support omitted end tags. For example, `<p>First<p>Second` produces sibling paragraphs, `<ul><li>First<li>Second</ul>` produces sibling list items, and `<table><tr><td>First<td>Second</table>` produces cells in the same row. Nested lists and tables handle their own closing boundaries.
+
 ## Extension tags
 
 The default output of `<nowiki>`, `<pre>`, `<ref>`, `<references>`, `<math>`, `<syntaxhighlight>`, `<poem>`, `<gallery>`, `<imagemap>`, and other extension tags is listed in [Syntax support](./syntax-support.mdx#html-and-extension-tags).
@@ -147,7 +149,7 @@ The default pipeline uses MediaWiki 1.43 as a reference. These are the differenc
 
 - TOC text is plain text and does not copy inline structure from the heading.
 - Custom reference groups without a matching list marker also display their notes at the end, for reading standalone fragments. MediaWiki shows a missing-list error for these groups by default.
-- Source HTML with omitted end tags or misnested tags may render differently from MediaWiki.
+- Complex misnested source HTML, tables missing structural tags, and stray content inside tables may render differently from MediaWiki.
 - Interwiki links, language links, and `-{…}-` language conversion are not supported; use a resolver or preprocess the source.
 - Extension tags such as `gallery`, `math`, and `syntaxhighlight` use this library's structure or placeholders, which differs from the DOM of the corresponding MediaWiki extensions.
 

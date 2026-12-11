@@ -127,6 +127,7 @@ function specialBlock(
   depth: number,
   limit: number,
   buildBlocks: NormalizeBlockBuilder,
+  htmlClosingBoundary?: number,
 ): SpecialResult | "skip" | undefined {
   switch (node.type) {
     case "html": {
@@ -137,7 +138,15 @@ function specialBlock(
       if (!isBlockHtmlStart(node)) {
         return undefined;
       }
-      const result = normalizeHtmlBlock(context, nodes, index, depth, buildBlocks, limit);
+      const result = normalizeHtmlBlock(
+        context,
+        nodes,
+        index,
+        depth,
+        buildBlocks,
+        limit,
+        htmlClosingBoundary,
+      );
       return { nodes: [result.node], consumedTo: result.endOffset };
     }
     case "list":
@@ -779,7 +788,16 @@ export function normalizeBlocks(
       continue;
     }
 
-    const special = specialBlock(context, node, index, nodes, depth, limit, buildBlocks);
+    const special = specialBlock(
+      context,
+      node,
+      index,
+      nodes,
+      depth,
+      limit,
+      buildBlocks,
+      options.htmlClosingBoundary,
+    );
     if (special === "skip") {
       continue;
     }
