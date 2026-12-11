@@ -7,7 +7,9 @@ export default {
     tagAnnotation: "chore: release v${version}",
   },
   github: {
-    release: false,
+    release: true,
+    releaseName: "v${version}",
+    tokenRef: "GH_TOKEN",
   },
   npm: {
     // 只跳过 npm publish；npm 插件同时负责写入 package.json 版本号，整体禁用会丢失 bump
