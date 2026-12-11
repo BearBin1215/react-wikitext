@@ -1,10 +1,8 @@
 import type { WikitextRenderSnapshot } from "../ast/model";
+import { isSpanShape } from "../ast/sourceGraph/span";
 import { restoreWikitextRenderSnapshot } from "../hast/serialize";
-import type {
-  WikitextWorkerLike,
-  WikitextWorkerRequest,
-  WikitextWorkerResponse,
-} from "../worker/protocol";
+import { isRecord } from "../shared/guards";
+import type { WikitextWorkerLike, WikitextWorkerRequest } from "../worker/protocol";
 import type { WikitextPreviewExecutor, WikitextPreviewRequest } from "./types";
 
 interface Pending {
@@ -16,7 +14,7 @@ interface Pending {
 /** 主线程侧的 worker 执行器。 */
 export interface WikitextWorkerTransport {
   readonly executor: WikitextPreviewExecutor;
-  /** 取消全部等待并终止宿主 worker。 */
+  /** 取消全部等待并终止宿主 worker；重复调用无副作用。 */
   dispose(): void;
 }
 
@@ -40,18 +38,41 @@ export function createWikitextWorkerExecutor(worker: WikitextWorkerLike): Wikite
   const pending = new Map<string, Pending>();
   let sequence = 0;
   let disposed = false;
+  let failure: Error | undefined;
+
+  const take = (id: string): Pending | undefined => {
+    const entry = pending.get(id);
+    if (entry) {
+      pending.delete(id);
+      entry.cleanup();
+    }
+    return entry;
+  };
+
+  // 取消与释放必须在本地完成，即使 Worker 已无法接收消息。
+  const notify = (message: WikitextWorkerRequest): void => {
+    try {
+      worker.postMessage(message);
+    } catch {
+      // 这些通知不需要回复；调用方的 Promise 已在本地结束。
+    }
+  };
 
   const listener = (event: { readonly data: unknown }): void => {
-    const data = event.data as WikitextWorkerResponse | undefined;
-    if (!data || typeof data !== "object" || typeof data.id !== "string") {
+    const data = event.data;
+    if (
+      disposed ||
+      failure ||
+      !isRecord(data) ||
+      typeof data.id !== "string" ||
+      (data.type !== "result" && data.type !== "cancelled" && data.type !== "error")
+    ) {
       return;
     }
-    const entry = pending.get(data.id);
+    const entry = take(data.id);
     if (!entry) {
       return;
     }
-    pending.delete(data.id);
-    entry.cleanup();
     if (data.type === "result") {
       try {
         entry.resolve(restoreWikitextRenderSnapshot(data.snapshot));
@@ -64,27 +85,67 @@ export function createWikitextWorkerExecutor(worker: WikitextWorkerLike): Wikite
       entry.reject(abortError(undefined));
       return;
     }
-    const error = new Error(data.error.message);
-    error.name = data.error.name;
-    if (data.error.code !== undefined) {
-      (error as { code?: string }).code = data.error.code;
+    const payload = data.error;
+    if (
+      !isRecord(payload) ||
+      typeof payload.message !== "string" ||
+      typeof payload.name !== "string" ||
+      (payload.code !== undefined && typeof payload.code !== "string") ||
+      (payload.location !== undefined && !isSpanShape(payload.location))
+    ) {
+      entry.reject(new Error("The worker returned an invalid error response."));
+      return;
     }
+    const error = Object.assign(new Error(payload.message), {
+      name: payload.name,
+      ...(payload.code === undefined ? {} : { code: payload.code }),
+      ...(payload.location === undefined ? {} : { location: payload.location }),
+    });
     entry.reject(error);
   };
 
+  const detach = (): void => {
+    worker.removeEventListener?.("message", listener);
+    worker.removeEventListener?.("error", onError);
+    worker.removeEventListener?.("messageerror", onMessageError);
+  };
+
+  const fail = (error: Error): void => {
+    if (disposed || failure) return;
+    failure = error;
+    detach();
+    for (const id of pending.keys()) {
+      take(id)!.reject(error);
+    }
+  };
+  const onError = (event: { readonly message?: string }): void => {
+    fail(new Error(event.message || "The preview worker failed."));
+  };
+  const onMessageError = (): void => {
+    fail(new Error("The preview worker response could not be deserialized."));
+  };
+
   worker.addEventListener("message", listener);
+  worker.addEventListener("error", onError);
+  worker.addEventListener("messageerror", onMessageError);
 
   const executor: WikitextPreviewExecutor = (request: WikitextPreviewRequest) => {
     if (disposed) {
       return Promise.reject(new Error("The worker transport has been disposed."));
     }
-    const id = request.requestId || String(++sequence);
+    if (failure) {
+      return Promise.reject(failure);
+    }
+    // Hook 的 requestId 只在组件实例内唯一；通信编号由 transport 独立分配。
+    const id = String(++sequence);
     const signal = request.signal;
     return new Promise<WikitextRenderSnapshot>((resolve, reject) => {
       const onAbort = (): void => {
-        pending.delete(id);
-        worker.postMessage({ type: "cancel", id } satisfies WikitextWorkerRequest);
-        reject(abortError(signal?.reason));
+        const entry = take(id);
+        if (entry) {
+          entry.reject(abortError(signal?.reason));
+          notify({ type: "cancel", id });
+        }
       };
       if (signal?.aborted) {
         reject(abortError(signal.reason));
@@ -95,27 +156,30 @@ export function createWikitextWorkerExecutor(worker: WikitextWorkerLike): Wikite
         signal?.removeEventListener("abort", onAbort);
       };
       pending.set(id, { resolve, reject, cleanup });
-      worker.postMessage({
-        type: "compile",
-        id,
-        input: request.input,
-        ...(request.options === undefined ? {} : { options: request.options }),
-      } satisfies WikitextWorkerRequest);
+      try {
+        worker.postMessage({
+          type: "compile",
+          id,
+          input: request.input,
+          ...(request.options === undefined ? {} : { options: request.options }),
+        } satisfies WikitextWorkerRequest);
+      } catch (error) {
+        take(id)?.reject(error);
+      }
     });
   };
 
   return {
     executor,
     dispose() {
+      if (disposed) return;
       disposed = true;
-      worker.removeEventListener?.("message", listener);
-      for (const [id, entry] of pending) {
-        entry.cleanup();
-        entry.reject(abortError(undefined));
-        worker.postMessage({ type: "cancel", id } satisfies WikitextWorkerRequest);
+      detach();
+      for (const id of pending.keys()) {
+        take(id)!.reject(abortError(undefined));
+        notify({ type: "cancel", id });
       }
-      pending.clear();
-      worker.postMessage({ type: "dispose" } satisfies WikitextWorkerRequest);
+      notify({ type: "dispose" });
       worker.terminate?.();
     },
   };

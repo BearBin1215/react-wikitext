@@ -13,7 +13,7 @@ export interface WikitextPreviewCompileOptions {
 
 /** 传给 executor 的请求。 */
 export interface WikitextPreviewRequest {
-  /** 单调递增的请求身份；用于忽略乱序结果。 */
+  /** 当前 Hook 实例内单调递增的请求身份；不同实例可以使用相同值。 */
   readonly requestId: string;
   /** 页面原始输入与版本。 */
   readonly input: WikitextInput;

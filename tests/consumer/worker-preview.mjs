@@ -1,0 +1,43 @@
+import { createWikitextWorkerExecutor } from "react-wikitext/preview";
+
+const request = (key, text, signal) => ({
+  requestId: "1",
+  input: { key, revision: "1", text },
+  options: { pageName: "Consumer worker" },
+  signal,
+});
+
+/** 在真实 Worker 中验收公开 transport、并发、取消与错误恢复。 */
+export async function runWorkerPreview(worker, summarize) {
+  const transport = createWikitextWorkerExecutor(worker);
+  try {
+    const [prepared, concurrent] = await Promise.all([
+      transport.executor(request("worker", "== Worker ==\n{{Hello|name=Ada}} and [[B|link]].")),
+      transport.executor(request("concurrent", "{{Hello|name=Grace}}")),
+    ]);
+    const controller = new AbortController();
+    const cancelled = transport.executor(request("cancelled", "cancelled", controller.signal));
+    controller.abort();
+    const cancellation = await cancelled.then(
+      () => "unexpected result",
+      (error) => error.name,
+    );
+    const failureCode = await transport.executor(request("oversized", "x".repeat(100_001))).then(
+      () => "unexpected result",
+      (error) => error.code,
+    );
+    const recovered = await transport.executor(request("recovered", "{{Hello|name=Retry}}"));
+    return {
+      type: "result",
+      parser: prepared.meta.parser,
+      recordCount: prepared.graph.invocations.length,
+      ...summarize(prepared.hast),
+      concurrentParagraph: summarize(concurrent.hast).paragraph,
+      cancellation,
+      failureCode,
+      recoveredParagraph: summarize(recovered.hast).paragraph,
+    };
+  } finally {
+    transport.dispose();
+  }
+}

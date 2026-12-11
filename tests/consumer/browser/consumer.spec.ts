@@ -11,7 +11,10 @@ interface ConsumerResult {
   readonly paragraph?: string | null;
   readonly link?: { text: string; href: string | null; tag: string | null } | null;
   readonly tableCells?: readonly string[];
-  readonly expansionStatus?: string;
+  readonly concurrentParagraph?: string;
+  readonly cancellation?: string;
+  readonly failureCode?: string;
+  readonly recoveredParagraph?: string;
   readonly recordCount?: number;
   readonly ranges?: {
     readonly emptyParameter: readonly number[];
@@ -55,6 +58,19 @@ function expectParseResult(result: ConsumerResult): void {
   expect(result.ranges).toEqual({ emptyParameter: [4, 4], includeContent: [19, 20] });
 }
 
+function expectWorkerResult(result: ConsumerResult): void {
+  expect(result.type).toBe("result");
+  expect(result.parser).toBe("wikiparser-node");
+  expect(result.recordCount).toBeGreaterThan(0);
+  expect(result.heading).toBe("Worker");
+  expect(result.paragraph).toContain("Hello Ada!");
+  expect(result.link?.text).toBe("link");
+  expect(result.concurrentParagraph).toBe("Hello Grace!");
+  expect(result.cancellation).toBe("AbortError");
+  expect(result.failureCode).toBe("SOURCE_TOO_LONG");
+  expect(result.recoveredParagraph).toBe("Hello Retry!");
+}
+
 async function expectRootDom(page: Page): Promise<void> {
   await expect(page.locator("h2")).toHaveText("Head");
   await expect(page.locator(".wikitext-link").first()).toHaveText("label");
@@ -84,17 +100,13 @@ test.describe("@consumer vite", () => {
     expect(errors).toEqual([]);
   });
 
-  test("module worker parses and expands without posting functions", async ({ page }) => {
+  test("module worker handles concurrent previews, cancellation, and recovery", async ({
+    page,
+  }) => {
     const errors = collectErrors(page);
     await page.goto("/vite/worker.html");
-    const result = await readResult(page);
-    expect(result.type).toBe("result");
-    expect(result.parser).toBe("wikiparser-node");
-    expect(result.expansionStatus).toBe("complete");
-    expect(result.recordCount).toBeGreaterThan(0);
-    expect(result.heading).toBe("Worker");
-    expect(result.paragraph).toContain("Hello Ada!");
-    expect(result.link?.text).toBe("link");
+    expectWorkerResult(await readResult(page));
+    expect(await parserInitialized(page)).toBe(false);
     expect(errors).toEqual([]);
   });
 });
@@ -117,17 +129,11 @@ test.describe("@consumer webpack", () => {
     expect(errors).toEqual([]);
   });
 
-  test("worker parses and expands with its own bundle", async ({ page }) => {
+  test("worker handles concurrent previews, cancellation, and recovery", async ({ page }) => {
     const errors = collectErrors(page);
     await page.goto("/webpack/worker-page.html");
-    const result = await readResult(page);
-    expect(result.type).toBe("result");
-    expect(result.parser).toBe("wikiparser-node");
-    expect(result.expansionStatus).toBe("complete");
-    expect(result.recordCount).toBeGreaterThan(0);
-    expect(result.heading).toBe("Worker");
-    expect(result.paragraph).toContain("Hello Ada!");
-    expect(result.link?.text).toBe("link");
+    expectWorkerResult(await readResult(page));
+    expect(await parserInitialized(page)).toBe(false);
     expect(errors).toEqual([]);
   });
 });

@@ -22,6 +22,12 @@ description: 文档与发布版本的区别、0.6.0 与 0.6.1 升级说明、运
 本站描述主分支，可能包含尚未发布的变化。通过 `npm view react-wikitext version engines dependencies` 查看 npm 默认安装版本及其运行时要求；已安装项目以锁文件和对应版本的包元数据为准。旧版本的文档源码可以在 GitHub 对应的版本 tag 下查看。
 :::
 
+## 主分支未发布变更
+
+预览调度修复手动执行、防抖、同步异常与 Strict Mode 首次执行；Worker transport 支持共享执行器的请求隔离、故障通知与完整错误位置。快照结构版本保持不变。
+
+原生浏览器 `Worker` 的接法保持不变。自定义 `WikitextWorkerLike` 适配器需要支持 `message`、`error` 与 `messageerror` 事件；这一接口要求涉及兼容性，应随下一次次版本发布。每个 Worker 使用一个 transport，由创建 Worker 的宿主统一释放；详见[实时预览](../api/preview.mdx#worker-transport)。
+
 ## 从 0.5.x 升级到 0.6.0
 
 0.6.0 升级默认解析器并收窄 Node 支持范围，因此作为新的次版本发布。React 支持范围与公共 API 保持不变。

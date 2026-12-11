@@ -62,10 +62,13 @@ type WikitextWorkerResponse =
 - 只传可序列化数据；函数、compiler、provider 与 `AbortSignal` 不进入 `postMessage`。
 - 协议不转发 provider 请求：远程 provider 在 Worker 内实例化，鉴权、批量与取消由你在 `provider.getMany` 里处理。
 - 错误负载包含 `code`、`name`、`message` 与可选 `location`，与主线程的错误一致。
+- 直接发送协议消息时，每次编译使用新的 `id`，避免旧回复与当前请求混淆；`/preview` transport 自动分配编号。
 
 ## 取消
 
 取消是协作式的：`cancel` 停止该请求的排队与等待，并在下一次检查点生效；不会中断正在运行的同步 parser。
+
+取消后，即使编译器仍返回结果，handler 也不会继续执行准备阶段。`attachWikitextWorker` 返回的函数会移除监听、取消等待中的请求并停止发送结果；编译器生命周期仍由宿主管理，需要时另行调用 `compiler.dispose()`。
 
 需要硬中断同步计算时，宿主应 `worker.terminate()` 并重建执行实例，该实例内的缓存随之失效；库不会替你中断同步 parser。
 

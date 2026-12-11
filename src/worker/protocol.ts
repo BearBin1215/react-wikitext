@@ -39,13 +39,29 @@ export type WikitextWorkerResponse =
 /** 主线程侧的 worker 形状。 */
 export interface WikitextWorkerLike {
   postMessage(message: unknown): void;
+  addEventListener<Type extends keyof WorkerEvents>(
+    type: Type,
+    listener: (event: WorkerEvents[Type]) => void,
+  ): void;
+  removeEventListener?: <Type extends keyof WorkerEvents>(
+    type: Type,
+    listener: (event: WorkerEvents[Type]) => void,
+  ) => void;
+  terminate?: () => void;
+}
+
+interface WorkerEvents {
+  readonly message: { readonly data: unknown };
+  readonly messageerror: { readonly data: unknown };
+  readonly error: { readonly message?: string };
+}
+
+/** worker 全局作用域形状；作用域侧没有 `terminate`。 */
+export interface WikitextWorkerScopeLike {
+  postMessage(message: unknown): void;
   addEventListener(type: "message", listener: (event: { readonly data: unknown }) => void): void;
   removeEventListener?: (
     type: "message",
     listener: (event: { readonly data: unknown }) => void,
   ) => void;
-  terminate?: () => void;
 }
-
-/** worker 全局作用域形状；作用域侧没有 `terminate`。 */
-export type WikitextWorkerScopeLike = Omit<WikitextWorkerLike, "terminate">;

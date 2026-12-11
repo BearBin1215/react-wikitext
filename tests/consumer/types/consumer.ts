@@ -1,4 +1,21 @@
 import { createElement } from "react";
+import { createWikitextWorkerExecutor } from "react-wikitext/preview";
+import {
+  attachWikitextWorker,
+  type WikitextWorkerScopeLike,
+  type WikitextWorkerHandlerOptions,
+} from "react-wikitext/worker";
+
+// 原生 Worker 可直接传入；作用域适配器仍只需要 message 事件。
+export function connectPreviewWorker(worker: Worker) {
+  return createWikitextWorkerExecutor(worker);
+}
+export function connectWorkerScope(
+  scope: WikitextWorkerScopeLike,
+  options: WikitextWorkerHandlerOptions,
+) {
+  return attachWikitextWorker(scope, options);
+}
 import {
   Wikitext,
   WikitextFragment,

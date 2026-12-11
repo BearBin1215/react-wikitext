@@ -77,8 +77,10 @@ interface WikitextPreviewResult {
 ## Scheduling rules
 
 - The first input runs immediately; later edits of the same input key are debounced.
+- `run()` skips the current debounce delay and runs the latest input again. The next edit still uses `debounceMs`.
 - A key change cancels the old run and isolates old page results; executor, effective options and source revision changes also start a new request.
 - Effect cleanup, unmount, Strict Mode replays and out-of-order results never commit stale snapshots.
+- Both synchronous executor exceptions and rejected promises set the status to `error`, retaining the last successful snapshot. The next successful run clears the error.
 - A previous snapshot may stay visible while scheduling, but its identity and revision do not change. Clicking it locates the old revision; hosts must not treat it as a range in the current input.
 - Render never calls the executor, creates a compiler or starts provider requests. For SSR, the host compiles `initialSnapshot` ahead of time and keeps it consistent with the client.
 
@@ -87,11 +89,17 @@ interface WikitextPreviewResult {
 ```ts
 const transport = createWikitextWorkerExecutor(worker);
 const preview = useWikitextPreview({ input, executor: transport.executor });
-// on unmount
+// When the Worker owner unmounts; wait for all consumers of a shared transport
 transport.dispose();
 ```
 
 Functions, compilers, providers and `AbortSignal` are never sent through `postMessage`; the transport only connects a host-created Worker and never loads a parser. See [`/worker`](./worker.mdx) for the protocol.
+
+Create one transport per Worker. Multiple previews can share its `executor`. Each Hook instance increments its own `requestId`; the transport assigns separate message IDs, so callers with the same `requestId` cannot replace or cancel each other’s requests. Unmounting a preview cancels its own request. `dispose()` cancels all pending requests, removes listeners and terminates the Worker; repeated calls have no effect.
+
+Compilation errors returned by the Worker preserve `name`, `code` and `location` when present. The main thread receives a plain `Error`, so do not use `instanceof` with the original error class. A send failure rejects the current request and cleans up its listener. A Worker `error` or `messageerror` rejects all pending requests and prevents new requests on that transport. The host should dispose it and create a new Worker and transport. Local cancellation completes even if the cancellation message cannot be sent.
+
+Native browser `Worker` instances work directly. Custom `WikitextWorkerLike` adapters must support `message`, `error` and `messageerror` events and remove the corresponding listeners when implementing `removeEventListener`.
 
 ## Related
 

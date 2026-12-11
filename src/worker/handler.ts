@@ -3,6 +3,7 @@ import type { WikitextCompiler } from "../expand/types";
 import { prepareWikitext } from "../hast/prepare";
 import { serializeWikitextRenderSnapshot } from "../hast/serialize";
 import type { WikitextPrepareOptions } from "../hast/types";
+import { isRecord } from "../shared/guards";
 import type {
   WikitextWorkerErrorPayload,
   WikitextWorkerRequest,
@@ -89,6 +90,9 @@ export function createWikitextWorkerHandler(
           : { retainSyntax: request.options.retainSyntax }),
         signal: controller.signal,
       });
+      if (controller.signal.aborted) {
+        return { type: "cancelled", id: request.id };
+      }
       const snapshot = prepareWikitext(compilation.snapshot, options.prepare ?? {});
       return {
         type: "result",
@@ -101,7 +105,9 @@ export function createWikitextWorkerHandler(
       }
       return { type: "error", id: request.id, error: errorPayload(error) };
     } finally {
-      controllers.delete(request.id);
+      if (controllers.get(request.id) === controller) {
+        controllers.delete(request.id);
+      }
     }
   };
 }
@@ -112,7 +118,7 @@ export function createWikitextWorkerHandler(
  * 宿主负责创建 Worker 与决定 URL、打包方式与 CSP；这里只处理消息协议。
  * @param scope worker 全局作用域。
  * @param options 编译器与准备选项。
- * @returns 取消消息监听的函数。
+ * @returns 取消消息监听与等待中的请求；编译器仍由宿主释放。
  * @example
  * ```ts
  * // worker 入口（自托管 worker 脚本）
@@ -124,22 +130,27 @@ export function attachWikitextWorker(
   options: WikitextWorkerHandlerOptions,
 ): () => void {
   const handle = createWikitextWorkerHandler(options);
+  let stopped = false;
   const listener = (event: { readonly data: unknown }): void => {
     const data = event.data;
     if (
-      !data ||
-      typeof data !== "object" ||
-      typeof (data as { type?: unknown }).type !== "string"
+      stopped ||
+      !isRecord(data) ||
+      (data.type !== "dispose" &&
+        ((data.type !== "compile" && data.type !== "cancel") || typeof data.id !== "string"))
     ) {
       return;
     }
     void handle(data as WikitextWorkerRequest).then((response) => {
-      scope.postMessage(response);
+      if (!stopped) scope.postMessage(response);
       return undefined;
     });
   };
   scope.addEventListener("message", listener);
   return () => {
+    if (stopped) return;
+    stopped = true;
     scope.removeEventListener?.("message", listener);
+    void handle({ type: "dispose" });
   };
 }

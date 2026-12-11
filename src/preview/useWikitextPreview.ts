@@ -42,6 +42,7 @@ export function useWikitextPreview(options: WikitextPreviewOptions): WikitextPre
   const [nonce, setNonce] = useState(0);
 
   const requestIdRef = useRef(0);
+  const runNonceRef = useRef(nonce);
   const controllerRef = useRef<AbortController | null>(null);
   const keyRef = useRef<string | undefined>(undefined);
   const mountedRef = useRef(true);
@@ -93,7 +94,8 @@ export function useWikitextPreview(options: WikitextPreviewOptions): WikitextPre
 
   useEffect(() => {
     const keyChanged = keyRef.current !== requestInput.key;
-    keyRef.current = requestInput.key;
+    const runRequested = runNonceRef.current !== nonce;
+    runNonceRef.current = nonce;
     const id = ++requestIdRef.current;
     controllerRef.current?.abort();
     const controller = new AbortController();
@@ -103,35 +105,35 @@ export function useWikitextPreview(options: WikitextPreviewOptions): WikitextPre
     setStatus("scheduled");
 
     // 首次输入与页面切换立即执行；同一输入键的后续编辑才防抖。
-    const delay = keyChanged ? 0 : Math.max(0, debounceMs);
+    const delay = keyChanged || runRequested ? 0 : Math.max(0, debounceMs);
     const timer = setTimeout(() => {
       if (requestIdRef.current !== id) {
         return;
       }
+      keyRef.current = requestInput.key;
       setStatus("running");
-      void executor({
-        requestId: String(id),
-        input: requestInput,
-        ...(requestOptions === undefined ? {} : { options: requestOptions }),
-        signal: controller.signal,
-      }).then(
-        (snapshot) => {
-          if (!mountedRef.current || requestIdRef.current !== id) {
+      const execute = async (): Promise<void> => {
+        try {
+          const snapshot = await executor({
+            requestId: String(id),
+            input: requestInput,
+            ...(requestOptions === undefined ? {} : { options: requestOptions }),
+            signal: controller.signal,
+          });
+          if (!mountedRef.current || requestIdRef.current !== id || controller.signal.aborted) {
             return;
           }
           setState({ snapshot, displayedRevision: requestInput.revision });
           setStatus("ready");
-          return undefined;
-        },
-        (error: unknown) => {
+        } catch (error) {
           if (!mountedRef.current || requestIdRef.current !== id || controller.signal.aborted) {
             return;
           }
           setState((previous) => ({ ...previous, error: asError(error) }));
           setStatus("error");
-          return undefined;
-        },
-      );
+        }
+      };
+      void execute();
     }, delay);
 
     return () => {

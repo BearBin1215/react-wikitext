@@ -1,12 +1,16 @@
+import { runWorkerPreview } from "../worker-preview.mjs";
+import { summarize } from "./hast";
+
 const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
-
-worker.addEventListener("message", (event: MessageEvent<unknown>) => {
-  (globalThis as { consumerResult?: unknown }).consumerResult = event.data;
-});
-
-worker.addEventListener("error", (event) => {
-  (globalThis as { consumerResult?: unknown }).consumerResult = {
-    type: "error",
-    message: event.message,
-  };
-});
+void runWorkerPreview(worker, summarize).then(
+  (result: unknown) => {
+    (globalThis as { consumerResult?: unknown }).consumerResult = result;
+    return undefined;
+  },
+  (error: Error) => {
+    (globalThis as { consumerResult?: unknown }).consumerResult = {
+      type: "error",
+      message: error.message,
+    };
+  },
+);

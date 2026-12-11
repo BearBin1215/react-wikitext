@@ -22,6 +22,12 @@ Installation is covered in [Quick start](../guide/quick-start.mdx).
 This site describes the main branch and may include unreleased changes. Run `npm view react-wikitext version engines dependencies` to check the version installed by default from npm and its runtime requirements. For an existing project, use its lockfile and the metadata of the installed package. Documentation sources for older versions are available under the corresponding GitHub version tags.
 :::
 
+## Unreleased main-branch changes
+
+Preview scheduling fixes manual execution, debouncing, synchronous exceptions and the first run under Strict Mode. The Worker transport isolates requests from shared executors, handles Worker failures and preserves error locations. Snapshot schema versions remain unchanged.
+
+Native browser `Worker` integration is unchanged. Custom `WikitextWorkerLike` adapters must support `message`, `error` and `messageerror` events. This interface requirement affects compatibility and belongs in the next minor release. Use one transport per Worker, disposed by the host that owns the Worker; see [Realtime preview](../api/preview.mdx#worker-transport).
+
 ## Upgrading from 0.5.x to 0.6.0
 
 0.6.0 upgrades the default parser and narrows the supported Node range, so it belongs to a new minor series. React support and public APIs remain unchanged.

@@ -250,6 +250,8 @@
 
 **约束**：`profile` 只接收普通函数，不能跨 Worker 传递；阶段名由 `WikitextStageName` 统一，编译器与准备阶段共用一张表。playground 与库的接口只允许公共入口，不能从 `src/` 直接导入。
 
+公共 Worker transport 按实例分配通信编号，不能复用 Hook 的局部 `requestId`；同一 Worker 由一个 transport 管理，多个预览共享其 executor。取消先结束本地等待，再通知 Worker；Worker 故障使现有请求全部失败并拒绝新请求，由宿主重建实例。transport 释放 Worker，handler 的解绑取消等待并停止回复，编译器仍由宿主管理。相关实现见 [`preview/workerTransport.ts`](../../src/preview/workerTransport.ts) 与 [`worker/handler.ts`](../../src/worker/handler.ts)。
+
 ## 24. 空行与段落换行（2026-12）
 
 **决策**：

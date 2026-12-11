@@ -79,8 +79,10 @@ interface WikitextPreviewResult {
 ## 调度规则
 
 - 首次输入立即执行；同一输入 key 的后续编辑防抖。
+- `run()` 跳过当前防抖等待，重新执行最新输入；下一次编辑仍按 `debounceMs` 防抖。
 - key 变化取消旧执行并隔离旧页面结果；executor、有效选项或来源版本变化也触发新请求。
 - effect cleanup、unmount、Strict Mode 重放与乱序返回都不会提交过期结果。
+- executor 同步抛错与返回拒绝的 Promise 均使状态变为 `error`，保留最近成功的快照；下一次成功执行清除错误。
 - 调度期间可以保留旧快照，但旧快照的身份与版本不变；用户点击旧结果时返回旧版本定位，宿主不能把它当作当前输入的范围。
 - 渲染期不调用 executor、不创建 compiler、不启动 provider 请求；SSR 的 `initialSnapshot` 由宿主提前编译并与客户端一致。
 
@@ -89,11 +91,17 @@ interface WikitextPreviewResult {
 ```ts
 const transport = createWikitextWorkerExecutor(worker);
 const preview = useWikitextPreview({ input, executor: transport.executor });
-// 卸载时
+// 创建 Worker 的宿主卸载时；共享 transport 要等所有使用者结束后再释放
 transport.dispose();
 ```
 
 函数、compiler、provider 与 `AbortSignal` 不通过 `postMessage` 序列化；transport 只连接宿主创建的 Worker，不加载 parser。协议细节见 [`/worker`](./worker.mdx)。
+
+每个 Worker 创建一个 transport，多个预览可共享它的 `executor`。请求中的 `requestId` 只在当前 Hook 实例内递增；transport 独立分配通信编号，因此不同预览使用相同 `requestId` 不会覆盖彼此的结果或取消状态。单个预览卸载时由 Hook 取消自己的请求；`dispose()` 会取消全部等待、移除监听并终止 Worker，可重复调用。
+
+Worker 返回的编译错误保留 `name`、`code` 与 `location`（有值时）；主线程收到的是普通 `Error`，不能依靠原错误类的 `instanceof` 判断。发送失败会拒绝当前请求并清理监听。Worker 的 `error` 或 `messageerror` 使全部等待中的请求失败，该 transport 此后拒绝新请求；宿主应释放它并创建新的 Worker 与 transport。取消消息无法发送时，本地请求仍会结束。
+
+传入原生浏览器 `Worker` 可直接使用。自定义 `WikitextWorkerLike` 适配器需要支持 `message`、`error` 与 `messageerror` 事件，并在实现 `removeEventListener` 时移除对应监听。
 
 ## 相关
 

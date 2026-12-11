@@ -1,9 +1,13 @@
+import { runWorkerPreview } from "../worker-preview.mjs";
+import { summarize } from "./hast.js";
+
 const worker = new Worker(new URL("./worker.js", import.meta.url));
-
-worker.addEventListener("message", (event) => {
-  globalThis.consumerResult = event.data;
-});
-
-worker.addEventListener("error", (event) => {
-  globalThis.consumerResult = { type: "error", message: event.message };
-});
+void runWorkerPreview(worker, summarize).then(
+  (result) => {
+    globalThis.consumerResult = result;
+    return undefined;
+  },
+  (error) => {
+    globalThis.consumerResult = { type: "error", message: error.message };
+  },
+);
