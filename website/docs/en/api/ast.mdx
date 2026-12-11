@@ -95,6 +95,8 @@ After the augmentation, register a matching converter during preparation; otherw
 
 Extension tags use `extension` nodes. The `raw` field holds the decoded text inside the tag. For `<references>`, `children` contains the `reference` definitions inside the list.
 
+In addition to captions and rows, `table.children` may contain source content outside any cell. This content renders before the table; filter by `type === "tableRow"` when reading data rows.
+
 Custom nodes require extending `WikitextNodeMap`; the handler flow and degradation rules are in the [customization guide](../guide/customization.mdx#custom-semantic-nodes).
 
 ## Source syntax tree

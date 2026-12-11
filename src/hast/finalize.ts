@@ -8,7 +8,8 @@ import type {
 } from "../ast/model";
 import { hasHastClass } from "../shared/hast";
 import { isExternalHref, isRelativeHref } from "../shared/url";
-import { slugify } from "./anchors";
+import { headingAnchors } from "./anchors";
+import { trimEndAscii, trimStartAscii } from "../shared/whitespace";
 import { resolveSafeRel } from "./rel";
 import {
   REFERENCE_BACKLINK_CLASS,
@@ -575,8 +576,14 @@ function insertAutoToc(
   root.children.splice(index, 0, toc);
 }
 
-/** MediaWiki 1.43 默认标题 DOM：`<h2><span class="mw-headline" id="…">…</span></h2>`。 */
 function headlineSpan(node: Element): Element {
+  // 恢复快照时先移除上一轮生成的备用锚点，再按当前标题重建。
+  node.children = node.children.filter(
+    (child) =>
+      child.type !== "element" ||
+      (child.data as { wikitextHeadingFallback?: boolean } | undefined)?.wikitextHeadingFallback !==
+        true,
+  );
   if (node.properties) {
     delete node.properties.id;
   }
@@ -603,6 +610,24 @@ function collectHeadings(root: Root, strategy: WikitextHeadingIdStrategy): Wikit
   const nextSuffix = new Map<string, number>();
   let section = 0;
 
+  const uniqueId = (base: string): string => {
+    // MediaWiki 的 PHP strtolower 只折叠 ASCII 大小写。
+    const key = base.replace(/[A-Z]/gu, (character) => character.toLowerCase());
+    let id = base;
+    if (used.has(key)) {
+      let suffix = nextSuffix.get(key) ?? 2;
+      while (used.has(`${key}_${suffix}`)) {
+        suffix++;
+      }
+      nextSuffix.set(key, suffix + 1);
+      id = `${base}_${suffix}`;
+      used.add(`${key}_${suffix}`);
+    } else {
+      used.add(key);
+    }
+    return id;
+  };
+
   const visit = (node: RootContent | ElementContent): void => {
     if (node.type !== "element") {
       return;
@@ -616,24 +641,24 @@ function collectHeadings(root: Root, strategy: WikitextHeadingIdStrategy): Wikit
       section++;
       const meta = (node.data as { wikitext?: { id?: string } } | undefined)?.wikitext;
       const nodeId = meta?.id ?? `heading-${section}`;
-      const text = textContent(node).trim();
-      const base = slugify(text) || `section-${section}`;
+      const text = trimEndAscii(trimStartAscii(textContent(node)));
       const headline = headlineSpan(node);
       if (strategy === "none") {
+        delete headline.properties.id;
         headings.push({ nodeId, level, text });
       } else {
-        const key = base.toLowerCase();
-        let id = base;
-        if (used.has(key)) {
-          let suffix = nextSuffix.get(key) ?? 2;
-          while (used.has(`${key}_${suffix}`)) {
-            suffix++;
-          }
-          nextSuffix.set(key, suffix + 1);
-          id = `${base}_${suffix}`;
-        }
-        used.add(id.toLowerCase());
+        const anchors = headingAnchors(text);
+        const id = uniqueId(anchors.id || `section-${section}`);
         headline.properties = { ...headline.properties, id };
+        if (anchors.fallback !== undefined) {
+          node.children.unshift({
+            type: "element",
+            tagName: "span",
+            properties: { id: uniqueId(anchors.fallback) },
+            children: [],
+            data: { wikitextHeadingFallback: true },
+          });
+        }
         headings.push({ nodeId, level, text, id });
       }
     }

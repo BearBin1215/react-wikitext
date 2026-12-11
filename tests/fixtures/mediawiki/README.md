@@ -8,4 +8,4 @@
 pnpm oracle:mediawiki http://localhost:8080/w/api.php
 ```
 
-增补用例时优先选择有明确 MediaWiki 行为、且曾出现分歧的输入。移除用例时一并删除对应的 HTML。已知差异见[路线图](../../../.agents/docs/roadmap.md)，其他属性、链接地址、标题锚点和预格式化空白由 `tests/render/` 单独检查。引用错误及其诊断由 `tests/render/references.test.tsx` 检查；错误文案可通过 `labels` 定制，不与站点系统消息逐字比较。
+增补用例时优先选择有明确 MediaWiki 行为、且曾出现分歧的输入。移除用例时一并删除对应的 HTML。标题用例同时比较主锚点与备用锚点。已知差异见[路线图](../../../.agents/docs/roadmap.md)，其他属性、链接地址、实例前缀和预格式化空白由 `tests/render/` 单独检查。引用错误及其诊断由 `tests/render/references.test.tsx` 检查；错误文案可通过 `labels` 定制，不与站点系统消息逐字比较。

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WikitextHeadingIdStrategy } from "@/ast/model";
+import { restoreWikitextRenderSnapshot, serializeWikitextRenderSnapshot } from "@/hast";
 import { prepare, renderView } from "../helpers/parse";
 
 function headingIds(source: string, strategy: WikitextHeadingIdStrategy = "instance") {
@@ -49,20 +50,42 @@ describe("heading ids", () => {
     expect(headingIds("== ==\n== ==")).toEqual(["section-1", "section-2"]);
   });
 
-  it("supports the none strategy", () => {
-    const headings = prepare("== A ==", { headingIdStrategy: "none" }).headings;
+  it("omits both anchor forms with the none strategy", () => {
+    const source = "== 中文 & %41 ==";
+    const headings = prepare(source, { headingIdStrategy: "none" }).headings;
     expect(headings[0]?.id).toBeUndefined();
-    expect(headings[0]?.text).toBe("A");
+    expect(headings[0]?.text).toBe("中文 & %41");
     expect(headings[0]?.level).toBe(2);
+    const html = renderView(source, {}, { headingIdStrategy: "none" });
+    expect(html).not.toContain(" id=");
+    expect(html).toContain('<span class="mw-headline">中文 &amp; %41</span>');
   });
 
-  it("escapes fragment-sensitive characters in heading ids", () => {
-    expect(headingIds("== A#B ==\n== 50% ==\n== Q? ==\n== A/B ==")).toEqual([
-      "A.23B",
-      "50.25",
-      "Q.3F",
-      "A.2FB",
-    ]);
-    expect(renderView("__TOC__\n\n== A#B ==\n== B ==")).toContain('href="#A.23B"');
+  it("protects literal percent escapes in TOC and self links with instance prefixes", () => {
+    const view = document.createElement("div");
+    view.innerHTML = renderView(
+      "__TOC__\n[[Demo#%2541|jump]]\n== %41 ==",
+      { idPrefix: "article-" },
+      { headingIdStrategy: "instance" },
+    );
+    expect(view.querySelector(".mw-headline")?.id).toBe("article-%41");
+    expect(view.querySelector("h2 > span")?.id).toBe("article-.2541");
+    expect(
+      Array.from(view.querySelectorAll(".toc a, .mw-selflink-fragment"), (link) =>
+        link.getAttribute("href"),
+      ),
+    ).toEqual(["#article-%2541", "#article-%2541"]);
+  });
+
+  it("truncates long anchors by Unicode code point", () => {
+    const text = "😀".repeat(1025);
+    expect(headingIds(`== ${text} ==`)).toEqual(["😀".repeat(1024)]);
+  });
+
+  it("rebuilds fallback anchors exactly once when restoring snapshots", () => {
+    const prepared = prepare("__TOC__\n== 中文 & %41 ==\n== 中文 & %41 ==");
+    const restored = restoreWikitextRenderSnapshot(serializeWikitextRenderSnapshot(prepared));
+    expect(restored.hast).toEqual(prepared.hast);
+    expect(restored.headings).toEqual(prepared.headings);
   });
 });

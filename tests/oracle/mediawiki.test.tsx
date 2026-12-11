@@ -23,6 +23,13 @@ function referenceNavigation(root: ParentNode): (string | null)[][] {
   );
 }
 
+function headingAnchorIds(root: ParentNode): string[] {
+  return Array.from(
+    root.querySelectorAll(":is(h1, h2, h3, h4, h5, h6) > span[id]"),
+    (node) => node.id,
+  );
+}
+
 describe.each([fixtures, htmlFixtures])("$generator ($lang) 渲染对照", (suite) => {
   it.each(Object.entries(suite.cases))("%s", (id, source) => {
     const expected = document.createElement("template");
@@ -39,8 +46,11 @@ describe.each([fixtures, htmlFixtures])("$generator ($lang) 渲染对照", (suit
     view.normalize();
     expect(structure(view)).toEqual(structure(expected.content));
     expect(paragraphAndHeadingText(view)).toEqual(paragraphAndHeadingText(expected.content));
-    if (id.startsWith("references-")) {
+    if (id.startsWith("references-") || id === "table-orphan-references") {
       expect(referenceNavigation(view)).toEqual(referenceNavigation(expected.content));
+    }
+    if (id.startsWith("heading")) {
+      expect(headingAnchorIds(view)).toEqual(headingAnchorIds(expected.content));
     }
   });
 });

@@ -1,7 +1,37 @@
 import { describe, expect, it } from "vitest";
-import { renderView as render } from "../helpers/parse";
+import { getSourceText, toPlainText } from "@/ast";
+import { parse, renderView as render } from "../helpers/parse";
 
 describe("tables", () => {
+  it("retains interstitial content and source positions in the semantic table", () => {
+    const source = "{|\nBefore [[Page|label]]\n| A\n|-\nAfter\n| B\n|}";
+    const parsed = parse(source);
+    const table = parsed.ast.children.find((node) => node.type === "table")!;
+    const before = table.children.filter((node) => node.type !== "tableRow");
+    expect(before.map(toPlainText).join("")).toMatch(/Before label\s+After/u);
+    const link = before.find((node) => node.type === "link")!;
+    expect(getSourceText(parsed, link)).toBe("[[Page|label]]");
+  });
+
+  it("sanitizes HTML moved before a table and preserves template placeholders", () => {
+    const html = render('{|\n{{Content}}<span onclick="bad()">safe</span>\n| Cell\n|}');
+    expect(html).toContain("wikitext-template");
+    expect(html).toContain("safe");
+    expect(html).not.toContain("onclick");
+    expect(html.indexOf("wikitext-template")).toBeLessThan(html.indexOf("<table"));
+  });
+
+  it.each(["{|\n|}", "{|\n|+ Caption\n|}"])(
+    "omits source positions from generated empty rows and cells: %s",
+    (source) => {
+      const parsed = parse(source);
+      const table = parsed.ast.children.find((node) => node.type === "table")!;
+      const row = table.children.find((node) => node.type === "tableRow")!;
+      expect(row.origin).toBeUndefined();
+      expect(row.children[0]!.origin).toBeUndefined();
+    },
+  );
+
   it("renders caption, implicit header row, and explicit rows", () => {
     const html = render('{| class="wikitable"\n|+ Caption\n! H1 !! H2\n|-\n| a || b\n|}');
     expect(html).toContain('<table class="wikitext-table wikitable"');

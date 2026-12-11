@@ -156,13 +156,13 @@ type WikitextHeadingIdStrategy = "instance" | "mediawiki" | "none";
 | `mediawiki`          | Writes bare anchors and adds no prefix; suitable for a single page that matches host conventions                |
 | `none`               | Writes no ids and generates no table-of-contents links                                                          |
 
-- Anchors are generated from stripped heading text: trim surrounding whitespace and convert whitespace to `_`.
-- ASCII characters other than `_`, `.`, `:`, `-`, letters, digits, and combining marks are escaped as `.HH`; non-ASCII characters are kept.
-- Heading IDs are compared case-insensitively. If an ID is already in use, the library tries `_2`, `_3`, and so on until it finds a free ID. Empty headings use `section-{n}`.
-- The `mediawiki` strategy writes these escaped anchors; it does not generate MediaWiki 1.43's html5 primary anchor plus legacy fallback anchor pair.
+- Anchors are generated from stripped heading text, with whitespace normalized according to MediaWiki rules and converted to `_`. Names are limited to 1024 Unicode characters.
+- Headings use an HTML5 primary anchor and, when needed, a legacy fallback. For example, `A & B` has primary anchor `A_&_B` and fallback `A_.26_B`; Chinese text is preserved in the primary anchor and escaped as UTF-8 bytes in the fallback.
+- Primary and fallback anchors share the same duplicate check, ignoring ASCII case. If an ID is already in use, the library tries `_2`, `_3`, and so on until it finds a free ID. Empty headings use `section-{n}`.
+- `headings[].id` and TOC links use the primary anchor. Literal `%HH` in a heading is written as `%25HH` in links so that browsers do not interpret it as an encoded character.
 - Semantic headings and source `h1`–`h6` both participate.
 - `idPrefix` applies only to `instance`; without it, the view uses a React `useId` prefix.
-- The view maps heading `id`, in-document `#fragment` links, and table `headers` attributes.
+- The view maps primary and fallback anchor IDs, in-document `#fragment` links, and table `headers` attributes.
 
 Read the final heading list from the render snapshot:
 

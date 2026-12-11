@@ -409,7 +409,9 @@ export function normalizeBlocks(
    */
   const flush = (dropEmptyInline = false): void => {
     closePre();
-    buffer = trimInlinePieces(buffer);
+    if (!options.suppressParagraphs) {
+      buffer = trimInlinePieces(buffer);
+    }
     if (!hasMeaningfulPieces(buffer)) {
       buffer = [];
       return;
@@ -421,7 +423,7 @@ export function normalizeBlocks(
       return;
     }
     if (hasVisibleContent(children)) {
-      output.push(paragraphNode(context, children));
+      output.push(...(options.suppressParagraphs ? children : [paragraphNode(context, children)]));
     } else {
       // 分类、行为开关和注释不进入正文；单独成行时保留为根级节点供 HAST 与 playground 消费。
       output.push(...children.filter((child) => child.type !== "text"));
@@ -454,7 +456,9 @@ export function normalizeBlocks(
     }
     const [lineStart, lineEnd] = positions.lineRange(lineIndex);
     const suppressed =
-      options.disablePreformatted === true || (cellFirstLine && lineIndex === firstLineIndex);
+      options.disablePreformatted === true ||
+      options.suppressParagraphs === true ||
+      (cellFirstLine && lineIndex === firstLineIndex);
     const analysis = suppressed
       ? { pre: false, commentOnly: false }
       : analyzePreformattedLine(context, invisible, lineStart, lineEnd, pre.current !== null);
@@ -487,7 +491,9 @@ export function normalizeBlocks(
    */
   const flushBare = (trimEnd = true): void => {
     closePre();
-    buffer = trimInlinePieces(buffer, { start: true, end: trimEnd });
+    if (!options.suppressParagraphs) {
+      buffer = trimInlinePieces(buffer, { start: true, end: trimEnd });
+    }
     if (!hasMeaningfulPieces(buffer)) {
       buffer = [];
       return;
@@ -544,6 +550,9 @@ export function normalizeBlocks(
   };
 
   const blankLine = (): void => {
+    if (options.suppressParagraphs) {
+      return;
+    }
     if (referenceGap) {
       referenceGap.blankLinesAfter++;
     }

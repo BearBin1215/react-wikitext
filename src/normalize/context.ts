@@ -10,6 +10,8 @@ import type { WikitextSourceId } from "../ast/sourceGraph/types";
 
 /** 块级归一化选项；只有容器需要覆盖默认行为时传入。 */
 export interface NormalizeBlockOptions {
+  /** 表格单元格以外的内容不生成段落、空行换行或缩进预格式化；块级语法仍正常解析。 */
+  readonly suppressParagraphs?: boolean;
   /** 禁用行首空格预格式化；`blockquote` 内容使用。 */
   readonly disablePreformatted?: boolean;
   /**

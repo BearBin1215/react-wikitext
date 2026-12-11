@@ -90,7 +90,7 @@ export default function Demo() {
 - 同页标题达到 4 个时自动生成目录，放在首个标题所在的顶层块之前（标题可以在块级 HTML 内）。
 - 准备选项 `toc` 可以调整 `minHeadings`、`columns` 或设为 `false` 关闭目录。
 - `__TOC__` 在标记位置强制生成目录；`__FORCETOC__` 强制自动目录；`__NOTOC__` 在任何位置关闭目录，优先级更高。
-- 目录包含层级、编号、文本与 `#锚点` 链接；片段中的 `#`、`%`、`?`、`/` 会编码为 `.HH` 形式，`headingIdStrategy: "none"` 时不生成链接。
+- 目录包含层级、编号、文本与指向 HTML5 主锚点的链接，锚点规则见[定制指南](./customization.mdx#标题锚点)；`headingIdStrategy: "none"` 时不生成链接。
 - 目录不提供滚动联动、折叠脚本或吸顶；折叠由 CSS 复选框实现，控件 DOM 与 MediaWiki 1.43 兼容。
 
 ## 分类与重定向
@@ -145,7 +145,7 @@ export default function Demo() {
 
 默认管线以 MediaWiki 1.43 为参照，以下是最容易在阅读时注意到的差异：
 
-- 标题锚点统一使用 `.HH` 转义形式，不生成 MediaWiki 的 html5 主锚点与 legacy 备用锚点；目录文本为纯文本，不复制标题内的行内结构。
+- 目录文本为纯文本，不复制标题内的行内结构。
 - 未匹配到列表标记的自定义引用组也会在文末显示脚注，便于独立片段阅读；MediaWiki 默认对这类分组显示缺少列表的错误。
 - 源码 HTML 省略闭合标签或标签嵌套有误时，渲染结果可能与 MediaWiki 不同。
 - interwiki、语言链接与 `-{…}-` 语言转换不支持，需要解析回调或预处理。

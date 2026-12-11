@@ -90,7 +90,7 @@ File nodes render as a placeholder by default:
 - Once a page has four headings, a table of contents is generated before the top-level block that contains the first heading (headings may live inside block HTML).
 - The `toc` prepare option adjusts `minHeadings`, `columns`, or disables the TOC.
 - `__TOC__` forces a table of contents at its marker; `__FORCETOC__` forces an automatic one; `__NOTOC__` disables it anywhere and takes precedence.
-- The table includes levels, numbers, text, and `#anchor` links. `#`, `%`, `?`, and `/` inside fragments are encoded as `.HH`; with `headingIdStrategy: "none"` it contains text only.
+- The table includes levels, numbers, text, and links to HTML5 primary anchors. See the [anchor rules](./customization.mdx#heading-anchors); with `headingIdStrategy: "none"` it contains text only.
 - It has no scroll synchronization, collapse script, or sticky behavior; collapsing is handled by a CSS checkbox, with MediaWiki 1.43-compatible toggle markup.
 
 ## Categories and redirects
@@ -145,7 +145,7 @@ These limits come from parser capabilities or project scope and will not disappe
 
 The default pipeline uses MediaWiki 1.43 as a reference. These are the differences most likely to be noticed while reading:
 
-- Heading anchors always use the `.HH` escaped form, without MediaWiki's html5 primary anchor and legacy fallback pair; TOC text is plain text and does not copy inline structure from the heading.
+- TOC text is plain text and does not copy inline structure from the heading.
 - Custom reference groups without a matching list marker also display their notes at the end, for reading standalone fragments. MediaWiki shows a missing-list error for these groups by default.
 - Source HTML with omitted end tags or misnested tags may render differently from MediaWiki.
 - Interwiki links, language links, and `-{…}-` language conversion are not supported; use a resolver or preprocess the source.

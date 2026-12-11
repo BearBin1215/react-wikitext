@@ -95,6 +95,8 @@ declare module "react-wikitext/ast" {
 
 扩展标签使用 `extension` 节点，其 `raw` 保存标签内部的解码文本。`<references>` 的 `children` 包含标签内的 `reference` 定义。
 
+`table.children` 除表题与数据行外，也可能包含源码中位于单元格以外的内容。这些内容在渲染时显示在表格之前；读取数据行时应筛选 `type === "tableRow"`。
+
 自定义节点需要扩展 `WikitextNodeMap`；转换函数流程与降级规则见[定制指南](../guide/customization.mdx#自定义语义节点)。
 
 ## 源码语法树

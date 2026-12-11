@@ -28,7 +28,7 @@ import {
 } from "./primitives";
 import { extensionElement } from "./extensions";
 import { referenceElement, referenceList, remainingReferences } from "./cite";
-import { slugify } from "./anchors";
+import { fragmentHref, headingAnchors } from "./anchors";
 import { REFERENCE_GROUP_PROPERTY } from "./references";
 import { applyTableLayout } from "./tableLayout";
 import { TOC_DATA_PROPERTY, TOC_PLACEHOLDER_CLASS } from "./toc";
@@ -490,7 +490,7 @@ function linkElement(
         ? { className: classNames("mw-selflink", "selflink"), dataNodeId: node.id }
         : {
             className: ["mw-selflink-fragment"],
-            href: `#${slugify(self.fragment)}`,
+            href: fragmentHref(headingAnchors(decodeLinkTarget(self.fragment)).id),
             dataNodeId: node.id,
           };
     return element("a", properties, children, node);
@@ -595,8 +595,8 @@ type FileLinkTarget =
       readonly fragment?: string;
     };
 
-/** 与 MediaWiki 一致，`link=` 的百分号转义先解码；非法序列保持原文。 */
-function decodeFileLink(value: string): string {
+/** 链接目标先解码一层百分号转义；非法序列保持原文。 */
+function decodeLinkTarget(value: string): string {
   if (!value.includes("%")) {
     return value;
   }
@@ -615,7 +615,7 @@ function parseFileLinkTarget(value: string): FileLinkTarget | undefined {
   if (value.startsWith("//") || isExternalHref(value)) {
     return { kind: "external", url: value };
   }
-  const target = decodeFileLink(value).replace(/^:/u, "");
+  const target = decodeLinkTarget(value).replace(/^:/u, "");
   const hash = target.indexOf("#");
   const page = hash < 0 ? target : target.slice(0, hash);
   const fragment = hash < 0 ? "" : target.slice(hash + 1);
@@ -959,10 +959,9 @@ function listElement(
 function tableElement(
   context: BuildContext,
   node: Extract<WikitextNode, { type: "table" }>,
-): Element {
+): ElementContent[] {
   const properties = sourceProperties(context, node, "table");
   const caption = node.children.find((child) => child.type === "tableCaption");
-  const rows = node.children.filter((child) => child.type === "tableRow");
   const captionElement = caption
     ? element(
         "caption",
@@ -972,43 +971,59 @@ function tableElement(
       )
     : undefined;
 
-  const rowElements = rows.map((row) => {
+  const before: ElementContent[] = [];
+  const rowElements: Element[] = [];
+  for (const row of node.children) {
+    if (row.type === "tableCaption") {
+      continue;
+    }
+    if (row.type !== "tableRow") {
+      before.push(...convertChildren(context, [row]));
+      continue;
+    }
     const rowProperties = sourceProperties(context, row, "tr");
-    return element(
-      "tr",
-      withClassName(rowProperties, "wikitext-table__row"),
-      row.children.map((cell) => {
-        if (cell.type !== "tableCell") {
-          return textNode("");
-        }
-        const cellProperties = sourceProperties(context, cell, cell.kind);
-        const cellNames = withClassName(cellProperties, "wikitext-table__cell");
-        if (cell.kind === "th" && cellNames.scope === undefined) {
-          cellNames.scope = "col";
-        }
-        return element(
-          cell.kind === "th" ? "th" : "td",
-          cellNames,
-          convertChildren(context, cell.children),
-          cell,
-        );
-      }),
-      row,
+    rowElements.push(
+      element(
+        "tr",
+        withClassName(rowProperties, "wikitext-table__row"),
+        row.children.map((cell) => {
+          if (cell.type !== "tableCell") {
+            return textNode("");
+          }
+          const cellProperties = sourceProperties(context, cell, cell.kind);
+          const cellNames = withClassName(cellProperties, "wikitext-table__cell");
+          if (cell.kind === "th" && cellNames.scope === undefined) {
+            cellNames.scope = "col";
+          }
+          return element(
+            cell.kind === "th" ? "th" : "td",
+            cellNames,
+            convertChildren(context, cell.children),
+            cell,
+          );
+        }),
+        row,
+      ),
     );
-  });
+  }
   applyTableLayout(rowElements, () =>
     element("td", { className: ["wikitext-table__cell", "wikitext-table__cell--filler"] }, []),
   );
 
-  return element(
-    "table",
-    { ...withClassName(properties, "wikitext-table"), dataNodeId: node.id },
-    [
-      ...(captionElement ? [captionElement] : []),
-      element("tbody", { className: ["wikitext-table__body"] }, rowElements),
-    ],
-    node,
-  );
+  return [
+    ...before,
+    element(
+      "table",
+      { ...withClassName(properties, "wikitext-table"), dataNodeId: node.id },
+      [
+        ...(captionElement ? [captionElement] : []),
+        ...(rowElements.length > 0
+          ? [element("tbody", { className: ["wikitext-table__body"] }, rowElements)]
+          : []),
+      ],
+      node,
+    ),
+  ];
 }
 
 function htmlElement(context: BuildContext, node: WikitextHtmlElement): Element | null {

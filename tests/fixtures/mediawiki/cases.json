@@ -43,6 +43,22 @@
     "poem-class": "<poem class=\"x\">a</poem>",
     "cell-ideographic-space": "{|\n| a ||　b\n|}",
     "list-ideographic-space": "*　x",
-    "heading-ideographic-space": "== 　x =="
+    "heading-ideographic-space": "== 　x ==",
+    "headings-punctuation": "__NOTOC__\n== A & B ==\n== A#B ==\n== 50% ==\n== %41 ==\n== Q? ==\n== A/B ==\n== 中文 标题 ==",
+    "headings-whitespace": "__NOTOC__\n== A  B ==\n== A&nbsp;B ==\n== A　B ==\n== A&#9;B ==\n== A__B ==",
+    "table-orphan": "{|\nLost text\n|}",
+    "table-orphan-before-cell": "Before\n{| class=wikitable\nLost [[Target|text]]\n| A || B\n|}\nAfter",
+    "table-caption-only": "{|\n|+ caption\n|}",
+    "table-empty": "{|\n|}",
+    "table-empty-rows": "{|\n|-\n|-\n|}",
+    "headings-fallback-collisions": "__NOTOC__\n== A&B ==\n== A.26B ==\n== A&B ==\n== 中文 ==\n== 中文 ==\n== A~B ==",
+    "table-orphan-blocks": "{|\nIntro\n\nParagraph\n* Item\n<div>Block</div>\n| Cell\n|}",
+    "table-orphan-indentation": "{|\n Indented\n| Cell\n|}",
+    "table-orphan-segments": "{|\nFirst\n| A\n|-\nSecond\n| B\n|}",
+    "table-orphan-comment": "{|\n<!-- hidden -->\n| A\n|}",
+    "table-row-caption-only": "{|\n|-\n|+ caption\n|}",
+    "table-orphan-nested": "{|\n| Outer\n{|\nInner orphan\n| Cell\n|}\n|}",
+    "table-orphan-references": "{|\n| Cell<ref>first</ref>\n|-\nOrphan<ref>second</ref>\n| Last\n|}\n<references/>",
+    "table-orphan-autonumbers": "{|\n| Cell [https://example.com/first]\n|-\nOrphan [https://example.com/second]\n| Last\n|}"
   }
 }

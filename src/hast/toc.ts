@@ -1,6 +1,7 @@
 import type { Element, ElementContent, Properties } from "hast";
 import type { WikitextLabels } from "../ast/labels";
 import type { WikitextHeadingInfo } from "../ast/model";
+import { fragmentHref } from "./anchors";
 
 /** 生成目录的 class；同时保留 MediaWiki 的 `toc` class 便于宿主样式复用。 */
 const TOC_CLASS = "wikitext-toc";
@@ -66,7 +67,11 @@ function tocEntryElement(entry: TocEntry, section: { value: number }): Element {
   const link: ElementContent =
     entry.heading.id === undefined
       ? element("span", { className: ["wikitext-toc__link"] }, label)
-      : element("a", { className: ["wikitext-toc__link"], href: `#${entry.heading.id}` }, label);
+      : element(
+          "a",
+          { className: ["wikitext-toc__link"], href: fragmentHref(entry.heading.id) },
+          label,
+        );
   return element(
     "li",
     {

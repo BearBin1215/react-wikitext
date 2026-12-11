@@ -134,17 +134,33 @@ export function normalizeTable(
   }
 
   let caption: WikitextNode | undefined;
-  const rows: WikitextNode[] = [];
+  const children: WikitextNode[] = [];
   let implicit: WikitextSyntaxNode[] = [];
+  let explicitRow = false;
+
+  // 散落正文保留在原行位置；HAST 按此顺序分配引用和外链编号后再移到表格之前。
+  const collectInterstitial = (inter: WikitextSyntaxNode): void => {
+    children.push(
+      ...buildBlocks(inter.children, inter.range[1], depth + 1, {
+        suppressParagraphs: true,
+        blockGapParagraphs: false,
+      }),
+    );
+  };
 
   const flushImplicit = (): void => {
     if (implicit.length > 0) {
-      rows.push(buildRow(context, undefined, implicit, buildBlocks, depth));
+      children.push(buildRow(context, undefined, implicit, buildBlocks, depth));
       implicit = [];
     }
   };
 
   for (const child of node.children) {
+    if (child.type === "table-inter") {
+      flushImplicit();
+      collectInterstitial(child);
+      continue;
+    }
     if (child.type === "td" && child.props.subtype === "caption") {
       caption ??= buildCaption(context, child);
       continue;
@@ -154,9 +170,14 @@ export function normalizeTable(
       continue;
     }
     if (child.type === "tr") {
+      explicitRow = true;
       flushImplicit();
       const cells: WikitextSyntaxNode[] = [];
       for (const cell of child.children) {
+        if (cell.type === "table-inter") {
+          collectInterstitial(cell);
+          continue;
+        }
         if (cell.type !== "td") {
           continue;
         }
@@ -167,17 +188,26 @@ export function normalizeTable(
         cells.push(cell);
       }
       if (cells.length > 0) {
-        rows.push(buildRow(context, child, cells, buildBlocks, depth));
+        children.push(buildRow(context, child, cells, buildBlocks, depth));
       }
     }
   }
   flushImplicit();
+  if (!explicitRow && !children.some((child) => child.type === "tableRow")) {
+    // 没有任何行标记的空表格（含只有 caption 的表格）生成一个空单元格。
+    children.push({
+      type: "tableRow",
+      id: "",
+      attributes: [],
+      children: [{ type: "tableCell", id: "", kind: "td", attributes: [], children: [] }],
+    });
+  }
 
   return {
     type: "table",
     id: "",
     attributes: syntaxAttributes(node),
-    children: [...(caption ? [caption] : []), ...rows],
+    children: [...(caption ? [caption] : []), ...children],
     ...nodeLocation(context, { syntax: node }),
   };
 }
