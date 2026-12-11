@@ -117,9 +117,17 @@ describe("public export surface", () => {
     }
   });
 
-  it("does not export internal state helpers from the root entry", () => {
-    expect("prepareWikitext" in rootEntry).toBe(false);
-    expect("parseWikitext" in rootEntry).toBe(false);
+  it("keeps orchestration and devtools exports in their dedicated entries", () => {
+    for (const symbol of [
+      "prepareWikitext",
+      "parseWikitext",
+      "createWikitextCompiler",
+      "createTemplateTableProvider",
+      "AstTree",
+      "NodeInspector",
+    ]) {
+      expect(symbol in rootEntry, symbol).toBe(false);
+    }
   });
 
   it("keeps source graph construction out of public entries", () => {

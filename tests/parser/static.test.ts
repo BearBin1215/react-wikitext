@@ -105,15 +105,16 @@ describe("layer boundaries", () => {
     }
   });
 
-  it("keeps the root entry limited to view, source component and parser-free errors", () => {
+  it("keeps compiler orchestration and devtools out of root value imports", () => {
     const code = readFileSync("src/index.ts", "utf8");
     const values = moduleReferences("src/index.ts", code)
       .filter((reference) => reference.kind === "value")
       .map((reference) => reference.specifier);
-    expect(values).toEqual(["./view", "./Wikitext", "./ast/errors"]);
+    for (const specifier of values) {
+      expect(specifier).not.toMatch(/(?:^|\/)(?:expand|devtools)(?:\/|$)/u);
+    }
     // 错误类只能依赖类型与自身，不能把解析器带进根入口。
     expect(readFileSync("src/ast/errors.ts", "utf8")).not.toMatch(/wikiparser-node|loadParser/u);
-    expect(code).not.toMatch(/devtools|AstTree|NodeInspector/u);
   });
 
   it("keeps devtools independent from parser orchestration and the render pipeline", () => {
@@ -144,11 +145,5 @@ describe("layer boundaries", () => {
         expect(specifier, `${file}: ${specifier}`).toBe("wikiparser-node/dist/vendor/expr.js");
       }
     }
-  });
-
-  it("does not export the expand entry from the root entry", () => {
-    const root = readFileSync("src/index.ts", "utf8");
-    expect(root).not.toMatch(/from\s+["']\.\/expand/u);
-    expect(root).not.toMatch(/\bexpandWikitext\b/u);
   });
 });

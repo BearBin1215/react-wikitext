@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { expandWikitext } from "../helpers/expand";
+import { compileWikitext, templateProvider } from "../helpers/expand";
 import { prepareWikitext } from "@/hast";
 import { flattenNodes, getSourceText, getSpanText, isNodeType, mapSourceSpan } from "@/ast";
 
 describe("expanded pipeline", () => {
   it("uses expanded HTML boundary lines while preserving argument origins", async () => {
-    const result = await expandWikitext("{{Box|first|second|last}}", {
+    const result = await compileWikitext("{{Box|first|second|last}}", {
       templates: { "Template:Box": "<div>{{{1}}}\n{{{2}}}\n{{{3}}}</div>" },
     });
     const snapshot = result.snapshot;
@@ -24,7 +24,7 @@ describe("expanded pipeline", () => {
   });
 
   it("re-parses expanded output into semantic structure", async () => {
-    const result = await expandWikitext("{{Box}}", {
+    const result = await compileWikitext("{{Box}}", {
       templates: { "Template:Box": "== Head ==\n[[A|label]]" },
     });
     expect(result.snapshot.ast.children.some((node) => node.type === "heading")).toBe(true);
@@ -33,7 +33,7 @@ describe("expanded pipeline", () => {
   });
 
   it("keeps sanitization and diagnostic propagation in the existing pipeline", async () => {
-    const result = await expandWikitext("{{Unsafe}}{{Missing}}", {
+    const result = await compileWikitext("{{Unsafe}}{{Missing}}", {
       templates: {
         "Template:Unsafe": '<script>alert(1)</script><a href="javascript:x">bad</a>',
       },
@@ -68,12 +68,12 @@ describe("expanded pipeline", () => {
   });
 
   it("prepares documents with or without retained syntax", async () => {
-    const plain = await expandWikitext("{{Box}}", { templates: { "Template:Box": "text" } });
+    const plain = await compileWikitext("{{Box}}", { templates: { "Template:Box": "text" } });
     expect(plain.snapshot.meta.retainSyntax).toBe(false);
     const plainPrepared = prepareWikitext(plain.snapshot);
-    const retained = await expandWikitext("{{Box}}", {
+    const retained = await compileWikitext("{{Box}}", {
       templates: { "Template:Box": "text" },
-      parseOptions: { retainSyntax: true },
+      retainSyntax: true,
     });
     expect(retained.snapshot.meta.retainSyntax).toBe(true);
     const retainedPrepared = prepareWikitext(retained.snapshot);
@@ -82,11 +82,11 @@ describe("expanded pipeline", () => {
 
   it("does not run the resolver again during preparation", async () => {
     const requests: string[] = [];
-    const result = await expandWikitext("{{Box}}", {
-      resolveTemplate: ({ title }) => {
+    const result = await compileWikitext("{{Box}}", {
+      provider: templateProvider((title) => {
         requests.push(title);
-        return "text";
-      },
+        return { title, source: "text" };
+      }),
     });
     prepareWikitext(result.snapshot);
     expect(requests).toEqual(["Template:Box"]);

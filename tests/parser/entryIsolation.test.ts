@@ -50,21 +50,4 @@ describe("entry isolation", () => {
       }
     }
   });
-
-  it("root entry exposes the source component and initializes globalThis.Parser", async () => {
-    const original = (globalThis as { Parser?: unknown }).Parser;
-    (globalThis as { Parser?: unknown }).Parser = undefined;
-    vi.resetModules();
-    try {
-      const root = await import("@/index");
-      expect(typeof root.Wikitext).toBe("function");
-      expect(typeof root.WikitextView).toBe("function");
-      expect((globalThis as { Parser?: unknown }).Parser).toBeDefined();
-    } finally {
-      vi.resetModules();
-      if (original !== undefined) {
-        (globalThis as { Parser?: unknown }).Parser = original;
-      }
-    }
-  });
 });

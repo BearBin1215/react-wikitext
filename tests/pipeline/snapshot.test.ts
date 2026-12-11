@@ -216,23 +216,27 @@ describe("prepare input validation", () => {
 });
 
 describe("prepare HAST budget", () => {
-  it("omits generated filler cells instead of failing an over-budget table layout", () => {
-    const prepared = prepareWikitext(parseWikitext(sparseTableSource()));
+  it(
+    "omits generated filler cells instead of failing an over-budget table layout",
+    { tags: ["slow"] },
+    () => {
+      const prepared = prepareWikitext(parseWikitext(sparseTableSource()));
 
-    const fillerDiagnostics = prepared.diagnostics.filter(
-      (item) => item.code === "TABLE_FILLER_BUDGET_EXCEEDED",
-    );
-    expect(fillerDiagnostics).toHaveLength(45);
-    const fillerLocation = fillerDiagnostics[0]?.location;
-    expect(fillerLocation).toBeDefined();
-    if (fillerLocation) {
-      expect(getSourcePosition(prepared.graph, fillerLocation).start.line).toBeGreaterThan(0);
-    }
-    expect(countFillers(prepared.hast)).toBe(0);
-    const restored = restoreWikitextRenderSnapshot(serializeWikitextRenderSnapshot(prepared));
-    expect(countFillers(restored.hast)).toBe(0);
-    expect(restored.hast).toEqual(prepared.hast);
-  });
+      const fillerDiagnostics = prepared.diagnostics.filter(
+        (item) => item.code === "TABLE_FILLER_BUDGET_EXCEEDED",
+      );
+      expect(fillerDiagnostics).toHaveLength(45);
+      const fillerLocation = fillerDiagnostics[0]?.location;
+      expect(fillerLocation).toBeDefined();
+      if (fillerLocation) {
+        expect(getSourcePosition(prepared.graph, fillerLocation).start.line).toBeGreaterThan(0);
+      }
+      expect(countFillers(prepared.hast)).toBe(0);
+      const restored = restoreWikitextRenderSnapshot(serializeWikitextRenderSnapshot(prepared));
+      expect(countFillers(restored.hast)).toBe(0);
+      expect(restored.hast).toEqual(prepared.hast);
+    },
+  );
 
   it("keeps fillers for ordinary tables that stay within the budget", () => {
     const prepared = prepareWikitext(
@@ -244,7 +248,7 @@ describe("prepare HAST budget", () => {
     expect(countFillers(prepared.hast)).toBeGreaterThan(0);
   });
 
-  it("keeps fillers that plugins modified", () => {
+  it("keeps fillers that plugins modified", { tags: ["slow"] }, () => {
     const prepared = prepareWikitext(parseWikitext(sparseTableSource()), {
       rehypePlugins: [modifyFirstFiller],
     });
@@ -254,7 +258,7 @@ describe("prepare HAST budget", () => {
     ).toHaveLength(45);
   });
 
-  it("does not apply the fallback to HTML tables", () => {
+  it("does not apply the fallback to HTML tables", { tags: ["slow"] }, () => {
     const header = `<tr>${Array.from({ length: 100 }, (_, index) => `<th>h${index}</th>`).join("")}</tr>`;
     const sparse = Array.from({ length: 10 }, () => "<tr><td>y</td></tr>").join("");
     const source = Array.from({ length: 45 }, () => `<table>${header}${sparse}</table>`).join(

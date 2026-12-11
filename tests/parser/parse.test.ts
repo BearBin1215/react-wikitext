@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import parserPackage from "wikiparser-node/package.json" with { type: "json" };
 import {
   DEFAULT_MAX_SOURCE_LENGTH,
   createWikiparser,
@@ -61,7 +62,7 @@ describe("parseWikitext", () => {
     expect(doc.meta).toMatchObject({
       astSchemaVersion: AST_SCHEMA_VERSION,
       parser: "wikiparser-node",
-      parserVersion: "2.2.2",
+      parserVersion: parserPackage.version,
       pageName: "Page",
       sourceNormalized: true,
       originalLength: 4,
@@ -153,27 +154,31 @@ describe("parseWikitext", () => {
     );
   });
 
-  it("lets the default adapter construct a tree above the default budget when configured", () => {
-    const source = "* x\n".repeat(18_000);
-    expect(() => parseWikitext(source)).toThrowError(WikitextParseError);
-    const document = parseWikitext(source, {
-      maxSyntaxNodes: 200_000,
-      maxSemanticNodes: 200_000,
-      retainSyntax: true,
-    });
-    expect(document.source).toHaveLength(72_000);
-    let syntaxCount = 0;
-    const countSyntax = (node: WikitextSyntaxNode): void => {
-      syntaxCount++;
-      for (const child of node.children) {
-        countSyntax(child);
-      }
-    };
-    countSyntax(document.syntax!);
-    expect(syntaxCount).toBeGreaterThan(50_000);
-    expect(flattenNodes(document.ast).length).toBeGreaterThan(30_000);
-    expect(document.meta.parser).toBe("wikiparser-node");
-  }, 60_000);
+  it(
+    "lets the default adapter construct a tree above the default budget when configured",
+    { tags: ["slow"], timeout: 60_000 },
+    () => {
+      const source = "* x\n".repeat(18_000);
+      expect(() => parseWikitext(source)).toThrowError(WikitextParseError);
+      const document = parseWikitext(source, {
+        maxSyntaxNodes: 200_000,
+        maxSemanticNodes: 200_000,
+        retainSyntax: true,
+      });
+      expect(document.source).toHaveLength(72_000);
+      let syntaxCount = 0;
+      const countSyntax = (node: WikitextSyntaxNode): void => {
+        syntaxCount++;
+        for (const child of node.children) {
+          countSyntax(child);
+        }
+      };
+      countSyntax(document.syntax!);
+      expect(syntaxCount).toBeGreaterThan(50_000);
+      expect(flattenNodes(document.ast).length).toBeGreaterThan(30_000);
+      expect(document.meta.parser).toBe("wikiparser-node");
+    },
+  );
 
   it("rejects invalid configs", () => {
     expect(parseError(() => createWikiparser({ config: {} as never })).code).toBe("INVALID_CONFIG");

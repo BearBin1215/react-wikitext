@@ -20,7 +20,7 @@ import { getBrowserParser, PARSE_MAX_STAGE } from "@/parse/loadParser";
 import type { ParserConfig } from "@/configs";
 import { normalizeConfig } from "@/configs/config";
 import { WikitextView } from "@/view";
-import { expandWikitext } from "../helpers/expand";
+import { compileWikitext } from "../helpers/expand";
 import { buildFixture } from "../helpers/fixtures";
 import { MINIMUM_CONFIG, ZH_CONFIG } from "../helpers/configs";
 
@@ -338,14 +338,14 @@ async function main(): Promise<void> {
   });
 
   const expandRepeated = await measureProfiled((sink) =>
-    expandWikitext(repeated, {
+    compileWikitext(repeated, {
       parser,
       templates,
       ...(sink === undefined ? {} : { profile: sink }),
     }),
   );
-  const expandRepeatedRun = await expandWikitext(repeated, { parser, templates });
-  expect(expandRepeatedRun.expansion.status).toBe("complete");
+  const expandRepeatedRun = await compileWikitext(repeated, { parser, templates });
+  expect(expandRepeatedRun.status).toBe("complete");
   fixtures.push({
     name: "expand-repeated",
     kind: "expand",
@@ -353,7 +353,9 @@ async function main(): Promise<void> {
     sourceChars: repeated.length,
     sourceSummary: "100 repeated nested template calls plus 100 list calls",
     nodeCounts: {
-      records: expandRepeatedRun.expansion.records.length,
+      records: expandRepeatedRun.snapshot.graph.invocations.filter(
+        (call) => call.parentId === undefined,
+      ).length,
       expandedChars: expandRepeatedRun.snapshot.source.length,
     },
     stages: {
@@ -364,7 +366,7 @@ async function main(): Promise<void> {
     },
   });
 
-  const expandNested = await expandWikitext("{{D0}}", {
+  const expandNested = await compileWikitext("{{D0}}", {
     parser,
     templates: deepTemplates,
   });
@@ -375,10 +377,13 @@ async function main(): Promise<void> {
     degraded: false,
     sourceChars: "{{D0}}".length,
     sourceSummary: "12-level nested template calls",
-    nodeCounts: { records: expandNested.expansion.records.length },
+    nodeCounts: {
+      records: expandNested.snapshot.graph.invocations.filter((call) => call.parentId === undefined)
+        .length,
+    },
     stages: {
       expand: await measure(() =>
-        expandWikitext("{{D0}}", {
+        compileWikitext("{{D0}}", {
           parser,
           templates: deepTemplates,
         }),
@@ -386,8 +391,8 @@ async function main(): Promise<void> {
     },
   });
 
-  const expandDegraded = await expandWikitext(degraded, { parser });
-  expect(expandDegraded.expansion.status).toBe("partial");
+  const expandDegraded = await compileWikitext(degraded, { parser });
+  expect(expandDegraded.status).toBe("partial");
   fixtures.push({
     name: "expand-degraded",
     kind: "expand",
@@ -395,14 +400,16 @@ async function main(): Promise<void> {
     sourceChars: degraded.length,
     sourceSummary: "missing template and unsupported parser function",
     nodeCounts: {
-      records: expandDegraded.expansion.records.length,
-      diagnostics: expandDegraded.expansion.diagnostics.length,
+      records: expandDegraded.snapshot.graph.invocations.filter(
+        (call) => call.parentId === undefined,
+      ).length,
+      diagnostics: expandDegraded.snapshot.diagnostics.length,
     },
     stages: {
       expand: await measure(async () => {
-        const result = await expandWikitext(degraded, { parser });
-        if (result.expansion.status !== "partial") {
-          throw new Error(`unexpected expanded status: ${result.expansion.status}`);
+        const result = await compileWikitext(degraded, { parser });
+        if (result.status !== "partial") {
+          throw new Error(`unexpected expanded status: ${result.status}`);
         }
       }),
     },

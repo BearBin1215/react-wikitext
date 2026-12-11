@@ -7,7 +7,7 @@ import {
   mapSourceSpan,
 } from "@/ast";
 import { parseWikitext } from "@/parse";
-import { expandWikitext } from "../helpers/expand";
+import { compileWikitext } from "../helpers/expand";
 
 const TEMPLATES = {
   "Template:Echo": "[{{{1}}}]",
@@ -62,8 +62,8 @@ describe("source graph normalization", () => {
 describe("expanded source mapping", () => {
   it("expands parser functions inside file sizes without consuming following source", async () => {
     const source = "[[File:X.png|x{{#if:{{#expr:7>=6}}|373|323}}px]]\nafter";
-    const result = await expandWikitext(source);
-    expect(result.expansion.status).toBe("complete");
+    const result = await compileWikitext(source);
+    expect(result.status).toBe("complete");
     expect(result.snapshot.source).toBe("[[File:X.png|x373px]]\nafter");
     const mapped = mapSourceSpan(result.snapshot.graph, {
       sourceId: result.snapshot.activeSourceId,
@@ -78,14 +78,14 @@ describe("expanded source mapping", () => {
 
   it("expands consecutive empty arguments and keeps following argument mappings exact", async () => {
     const source = "{{T||a=|b=x|z}}";
-    const result = await expandWikitext(source, {
+    const result = await compileWikitext(source, {
       templates: {
         "Template:T": "[{{{1|default}}}][{{{a|default}}}][{{{b}}}][{{{2}}}][{{{missing|}}}]",
       },
     });
     const snapshot = result.snapshot;
     expect(snapshot.source).toBe("[][][x][z][]");
-    expect(result.expansion.status).toBe("complete");
+    expect(result.status).toBe("complete");
     for (const value of ["x", "z"]) {
       const start = snapshot.source.indexOf(value);
       const mapped = mapSourceSpan(snapshot.graph, {
@@ -104,7 +104,7 @@ describe("expanded source mapping", () => {
   });
 
   it("maps argument output back to the page argument", async () => {
-    const result = await expandWikitext("{{Echo|a}}{{Echo|b}}", { templates: TEMPLATES });
+    const result = await compileWikitext("{{Echo|a}}{{Echo|b}}", { templates: TEMPLATES });
     const snapshot = result.snapshot;
     expect(snapshot.source).toBe("[a][b]");
 
@@ -127,7 +127,7 @@ describe("expanded source mapping", () => {
   });
 
   it("returns every occurrence of a repeated template without choosing one", async () => {
-    const result = await expandWikitext("{{Echo|a}}{{Echo|b}}", { templates: TEMPLATES });
+    const result = await compileWikitext("{{Echo|a}}{{Echo|b}}", { templates: TEMPLATES });
     const snapshot = result.snapshot;
     const effective = findSourceByRole(snapshot.graph, "effective")!;
     const opening = mapSourceSpan(
@@ -140,7 +140,7 @@ describe("expanded source mapping", () => {
   });
 
   it("associates template body output with the page call at coarse precision", async () => {
-    const result = await expandWikitext("{{Echo|a}}", { templates: TEMPLATES });
+    const result = await compileWikitext("{{Echo|a}}", { templates: TEMPLATES });
     const snapshot = result.snapshot;
     const located = mapSourceSpan(snapshot.graph, {
       sourceId: snapshot.activeSourceId,
@@ -152,7 +152,7 @@ describe("expanded source mapping", () => {
   });
 
   it("keeps include deletions unmapped", async () => {
-    const result = await expandWikitext("{{Filtered}}", { templates: TEMPLATES });
+    const result = await compileWikitext("{{Filtered}}", { templates: TEMPLATES });
     const snapshot = result.snapshot;
     const template = findSourceByRole(snapshot.graph, "template")!;
     const effective = findSourceByRole(snapshot.graph, "effective")!;
@@ -175,7 +175,7 @@ describe("expanded source mapping", () => {
   });
 
   it("marks function results as coarse instead of exact", async () => {
-    const result = await expandWikitext("{{#len:abc}}");
+    const result = await compileWikitext("{{#len:abc}}");
     const snapshot = result.snapshot;
     expect(snapshot.source).toBe("3");
     const located = mapSourceSpan(snapshot.graph, {
@@ -189,7 +189,7 @@ describe("expanded source mapping", () => {
   });
 
   it("locates rendered nodes and finds nodes by source range", async () => {
-    const result = await expandWikitext("text", {});
+    const result = await compileWikitext("text", {});
     const snapshot = result.snapshot;
     const paragraph = snapshot.ast.children[0]!;
     const located = findRenderedNodes(snapshot, {

@@ -81,7 +81,7 @@ describe("pipeline equivalence", () => {
     expect(JSON.parse(JSON.stringify(document))).toEqual(original);
   });
 
-  it("applies filler fallback identically through every entry", async () => {
+  it("applies filler fallback identically through every entry", { tags: ["slow"] }, async () => {
     const document = parser.parse(sparseTableSource());
     const sync = prepareWikitext(document);
     const async = await prepareWikitextAsync(document);

@@ -1,10 +1,23 @@
-import { describe, expect, it, vi } from "vitest";
+import { createRequire } from "node:module";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { getSpanText } from "@/ast";
-import {
-  expandWikitext,
-  type TestExpandOptions,
-  type TestTemplateResolver,
-} from "../helpers/expand";
+import { MEDIAWIKI_CONFIG } from "@/configs";
+import { normalizeConfig } from "@/configs/config";
+import { compileWikitext, type TestCompileOptions, templateProvider } from "../helpers/expand";
+
+interface NodeParser {
+  templates: Map<string, string>;
+  parse(
+    source: string,
+    include: boolean,
+    maxStage: number,
+    config: unknown,
+    page: string,
+  ): { expand(): { toString(): string } };
+}
+
+const require = createRequire(import.meta.url);
+const Parser = (require("wikiparser-node") as { default: NodeParser }).default;
 
 const TEMPLATES: Record<string, string> = {
   "Template:Echo": "{{{1}}}",
@@ -41,7 +54,83 @@ const TEMPLATES: Record<string, string> = {
   "Template:Protection":
     "<!--<noinclude>c</noinclude>--><nowiki><noinclude>n</noinclude></nowiki><noinclude>d</noinclude>e",
   "Template:Wrap": "a{{Missing}}b",
+  "Template:Outer": "[{{{p}}}]",
+  "Template:Mixed": "<includeonly>a<noinclude>b</noinclude>c</includeonly>",
+  "Template:NestedOnly": "<onlyinclude>x<onlyinclude>y</onlyinclude>z</onlyinclude>",
+  "Template:MultipleOnly": "<onlyinclude>a</onlyinclude>x<onlyinclude>b</onlyinclude>",
 };
+
+beforeAll(() => {
+  for (const [title, source] of Object.entries(TEMPLATES)) {
+    Parser.templates.set(title, source);
+  }
+});
+afterAll(() => Parser.templates.clear());
+
+function oracleExpand(source: string): string {
+  return Parser.parse(source, false, 11, normalizeConfig(MEDIAWIKI_CONFIG), "Demo")
+    .expand()
+    .toString();
+}
+
+// 固定期望定义本库语义，上游结果用于同时检查兼容性。
+const AGREED_FIXTURES = [
+  ["{{Echo|a}}", "a"],
+  ["{{Echo|a{{!}}b}}", "a|b"],
+  ["{{Echo|first|1=second}}", "second"],
+  ["{{Echo|1=first|second}}", "second"],
+  ["line\n{{List}}", "line\n* item"],
+  ["{{Outer|p={{Inner|x}}}}", "[inner(x)]"],
+  ["{{Default}}", "fallback"],
+  ["{{Default|x=}}", ""],
+  ["{{Default|x=1}}", "1"],
+  ["{{#if:1|ok|no}}", "ok"],
+  ["{{#if: |a|b}}", "b"],
+  ["{{#if:&nbsp;|a|b}}", "a"],
+  ["{{#if:&#32;|a|b}}", "a"],
+  ["{{#if:<nowiki></nowiki>|a|b}}", "b"],
+  ["{{#ifeq:01|1|y|n}}", "y"],
+  ["{{#iferror:fine|err|ok}}", "ok"],
+  ["{{#iferror:fine|err}}", "fine"],
+  ['{{#iferror:<nowiki><span class="error">x</span></nowiki>|err|ok}}', "ok"],
+  ["{{#switch:a|a|b|c}}", "c"],
+  ["{{#switch:a|a|b|c=C}}", "C"],
+  ["{{#switch:a|a|b|#default=d}}", "d"],
+  ["{{#switch:x|a|b}}", "b"],
+  ["{{#switch:a|a}}", "a"],
+  ["{{#switch:a|a|{{Missing}}=b}}", "b"],
+  ["{{#switch:x|{{Missing}}|y}}", "y"],
+  ["{{#switch:x|{{Missing}}|#default|d}}", "d"],
+  ["{{#iferror:x<nowiki>y</nowiki>}}", "x<nowiki>y</nowiki>"],
+  ["{{#iferror:<nowiki>x</nowiki>}}", "<nowiki>x</nowiki>"],
+  ["{{#expr:-2^2}}", "4"],
+  ["{{#expr:1 = 1}}", "1"],
+  ["{{Mixed}}", "ac"],
+  ["{{OpenNoinclude}}", "a"],
+  ["{{NestedNoinclude}}", "ad</noinclude>e"],
+  ["{{OnlyInNoinclude}}", "c"],
+  ["{{SpaceTag}}", "a< noinclude>b"],
+  ["{{InvalidClose}}", "a"],
+  ["{{NestedOnly}}", "x<onlyinclude>y"],
+  ["{{MultipleOnly}}", "ab"],
+  ["prefix{{Head}}", "prefix\n==H=="],
+  ["{{ArgBody|* item}}", "x* item"],
+  ["{{ArgBody|{{List}}}}", "x\n* item"],
+  ["{{ArgBody|{{Head}}}}", "x\n==H=="],
+  ["{{!}}{{=}}", "|="],
+] as const;
+
+describe("agreed expansion semantics", () => {
+  it("matches literal expectations and the upstream oracle", async () => {
+    await Promise.all(
+      AGREED_FIXTURES.map(async ([source, expected]) => {
+        const result = await expand(source);
+        expect(result.snapshot.source, source).toBe(expected);
+        expect(oracleExpand(source), source).toBe(expected);
+      }),
+    );
+  });
+});
 
 describe("pure parser functions", () => {
   it("evaluates arithmetic, precedence and functions", async () => {
@@ -68,8 +157,8 @@ describe("pure parser functions", () => {
       ),
     );
     for (const result of failed) {
-      expect(result.expansion.status).toBe("partial");
-      expect(result.expansion.diagnostics.map((entry) => entry.code)).toContain("EXPRESSION_ERROR");
+      expect(result.status).toBe("partial");
+      expect(result.snapshot.diagnostics.map((entry) => entry.code)).toContain("EXPRESSION_ERROR");
     }
   });
 
@@ -93,16 +182,12 @@ describe("pure parser functions", () => {
   it("keeps unsupported functions as diagnostics", async () => {
     const expanded = await expand("{{#invoke:Mod|fn}}");
     expect(expanded.snapshot.source).toBe("{{#invoke:Mod|fn}}");
-    expect(expanded.expansion.diagnostics.map((entry) => entry.code)).toContain("UNSUPPORTED_CALL");
+    expect(expanded.snapshot.diagnostics.map((entry) => entry.code)).toContain("UNSUPPORTED_CALL");
   });
 });
 
-function resolver(locate: (title: string) => string | null | undefined): TestTemplateResolver {
-  return ({ title }) => locate(title);
-}
-
-async function expand(source: string, options: Partial<TestExpandOptions> = {}) {
-  return expandWikitext(source, { templates: TEMPLATES, ...options });
+async function expand(source: string, options: Partial<TestCompileOptions> = {}) {
+  return compileWikitext(source, { templates: TEMPLATES, ...options });
 }
 
 describe("template parameters", () => {
@@ -122,43 +207,42 @@ describe("template parameters", () => {
   });
 
   it("distinguishes provided empty values from missing values", async () => {
-    expect((await expand("{{Default}}")).snapshot.source).toBe("fallback");
-    expect((await expand("{{Default|x=}}")).snapshot.source).toBe("");
     expect((await expand("{{{x}}}")).snapshot.source).toBe("{{{x}}}");
     expect((await expand("{{{x|}}}")).snapshot.source).toBe("");
   });
 
   it("evaluates defaults only when the parameter is undefined", async () => {
-    const locate = vi.fn((title: string) => TEMPLATES[title] ?? null);
-    const resolveTemplate = resolver(locate);
-    expect((await expandWikitext("{{DefaultNested}}", { resolveTemplate })).snapshot.source).toBe(
+    const get = vi.fn((title: string) => ({ title, source: TEMPLATES[title]! }));
+    const provider = templateProvider(get);
+    expect((await compileWikitext("{{DefaultNested}}", { provider })).snapshot.source).toBe(
       "inner(d)",
     );
-    expect(locate).toHaveBeenCalledWith("Template:Inner");
-    locate.mockClear();
+    expect(get.mock.calls.map(([title]) => title)).toContain("Template:Inner");
+    get.mockClear();
     expect(
-      (await expandWikitext("{{DefaultNested|x=provided}}", { resolveTemplate })).snapshot.source,
+      (await compileWikitext("{{DefaultNested|x=provided}}", { provider })).snapshot.source,
     ).toBe("provided");
-    expect(locate.mock.calls.map(([title]) => title)).toEqual(["Template:DefaultNested"]);
+    expect(get.mock.calls.map(([title]) => title)).toEqual(["Template:DefaultNested"]);
   });
 
   it("does not evaluate parameters that the template never reads", async () => {
-    const locate = vi.fn((title: string) => (title === "Template:Echo" ? "ok" : null));
+    const get = vi.fn((title: string) =>
+      title === "Template:Echo" ? { title, source: "ok" } : null,
+    );
     expect(
-      (await expandWikitext("{{Echo|{{Missing}}}}", { resolveTemplate: resolver(locate) })).snapshot
+      (await compileWikitext("{{Echo|{{Missing}}}}", { provider: templateProvider(get) })).snapshot
         .source,
     ).toBe("ok");
-    expect(locate.mock.calls.map(([title]) => title)).toEqual(["Template:Echo"]);
-    const locateBody = vi.fn((title: string) => TEMPLATES[title] ?? null);
+    expect(get.mock.calls.map(([title]) => title)).toEqual(["Template:Echo"]);
+    const getBody = vi.fn((title: string) => ({ title, source: TEMPLATES[title]! }));
     expect(
-      (await expandWikitext("{{Body|{{Missing}}=v}}", { resolveTemplate: resolver(locateBody) }))
+      (await compileWikitext("{{Body|{{Missing}}=v}}", { provider: templateProvider(getBody) }))
         .snapshot.source,
     ).toBe("body");
-    expect(locateBody.mock.calls.map(([title]) => title)).toEqual(["Template:Body"]);
+    expect(getBody.mock.calls.map(([title]) => title)).toEqual(["Template:Body"]);
   });
 
   it("keeps {{!}} and {{=}} inside one parameter value", async () => {
-    expect((await expand("{{Echo|a{{!}}b}}")).snapshot.source).toBe("a|b");
     expect((await expand("{{KV|a{{=}}b=v}}")).snapshot.source).toBe("v");
   });
 });
@@ -173,19 +257,20 @@ describe("scopes and dynamic names", () => {
     expect((await expand("{{ {{{name|Inner}}} }}")).snapshot.source).toBe("inner()");
     const name = await expand("{{ {{{name}}} }}");
     expect(name.snapshot.source).toBe("{{ {{{name}}} }}");
-    expect(name.expansion.diagnostics.map((item) => item.code)).toEqual(["UNRESOLVED_DEPENDENCY"]);
+    expect(name.snapshot.diagnostics.map((item) => item.code)).toEqual(["UNRESOLVED_DEPENDENCY"]);
     expect((await expand("{{Set}}")).snapshot.source).toBe("1=[value] 2=[] a=[] x=[]");
     expect((await expand("{{Set|key=a}}")).snapshot.source).toBe("1=[] 2=[] a=[value] x=[]");
     const keyed = await expand("{{Keyed|{{Missing}}=v}}");
     expect(keyed.snapshot.source).toBe("{{{k}}}");
-    expect(keyed.expansion.status).toBe("partial");
-    expect(keyed.expansion.diagnostics.map((item) => item.code)).toEqual([
+    expect(keyed.status).toBe("partial");
+    expect(keyed.snapshot.diagnostics.map((item) => item.code)).toEqual([
       "TEMPLATE_NOT_FOUND",
       "UNRESOLVED_DEPENDENCY",
     ]);
     const partial = await expand("{{Two|1=v|{{Missing}}=x}}");
     expect(partial.snapshot.source).toBe("[v] [{{{b}}}]");
-    expect(partial.expansion.diagnostics.map((item) => item.code)).toEqual([
+    expect(oracleExpand("{{Two|1=v|{{Missing}}=x}}")).toBe(partial.snapshot.source);
+    expect(partial.snapshot.diagnostics.map((item) => item.code)).toEqual([
       "TEMPLATE_NOT_FOUND",
       "UNRESOLVED_DEPENDENCY",
     ]);
@@ -198,10 +283,7 @@ describe("scopes and dynamic names", () => {
 
 describe("parser functions", () => {
   it("evaluates #if conditions by trimmed text", async () => {
-    expect((await expand("{{#if: |a|b}}")).snapshot.source).toBe("b");
     expect((await expand("{{#if:0|a|b}}")).snapshot.source).toBe("a");
-    expect((await expand("{{#if:&nbsp;|a|b}}")).snapshot.source).toBe("a");
-    expect((await expand("{{#if:&#32;|a|b}}")).snapshot.source).toBe("a");
     expect((await expand("{{#if:1|ok|{{Missing}}}}")).snapshot.source).toBe("ok");
     expect((await expand("{{#if:{{Missing}}|ok|no}}")).snapshot.source).toBe(
       "{{#if:{{Missing}}|ok|no}}",
@@ -209,31 +291,23 @@ describe("parser functions", () => {
   });
 
   it("compares #ifeq numerically and textually", async () => {
-    expect((await expand("{{#ifeq:01|1|y|n}}")).snapshot.source).toBe("y");
     expect((await expand("{{#ifeq:a|a|y|n}}")).snapshot.source).toBe("y");
     expect((await expand("{{#ifeq:a|A|y|n}}")).snapshot.source).toBe("n");
     expect((await expand("{{#ifeq:1|2|y}}")).snapshot.source).toBe("");
   });
 
   it("supports #switch matching, fall-through and defaults", async () => {
-    expect((await expand("{{#switch:a|a|b|c}}")).snapshot.source).toBe("c");
-    expect((await expand("{{#switch:a|a|b|c=C}}")).snapshot.source).toBe("C");
     expect((await expand("{{#switch:a|x|y|a|z|#default=d}}")).snapshot.source).toBe("d");
     expect((await expand("{{#switch:a|a=b|#default=d}}")).snapshot.source).toBe("b");
     expect((await expand("{{#switch:a|#default=d}}")).snapshot.source).toBe("d");
     expect((await expand("{{#switch:x|#default|d}}")).snapshot.source).toBe("d");
-    expect((await expand("{{#switch:x|a|b}}")).snapshot.source).toBe("b");
-    expect((await expand("{{#switch:a|a}}")).snapshot.source).toBe("a");
-    expect((await expand("{{#switch:a|a|{{Missing}}=b}}")).snapshot.source).toBe("b");
-    expect((await expand("{{#switch:x|{{Missing}}|y}}")).snapshot.source).toBe("y");
-    expect((await expand("{{#switch:x|{{Missing}}|#default|d}}")).snapshot.source).toBe("d");
     const lazy = await expand("{{#switch:a|a=b|{{Missing}}}}");
     expect(lazy.snapshot.source).toBe("b");
-    expect(lazy.expansion.status).toBe("complete");
-    expect(lazy.expansion.diagnostics).toEqual([]);
+    expect(lazy.status).toBe("complete");
+    expect(lazy.snapshot.diagnostics).toEqual([]);
     const dependency = await expand("{{#switch:{{Missing}}|a|b}}");
     expect(dependency.snapshot.source).toBe("{{#switch:{{Missing}}|a|b}}");
-    expect(dependency.expansion.diagnostics.map((item) => item.code)).toEqual([
+    expect(dependency.snapshot.diagnostics.map((item) => item.code)).toEqual([
       "TEMPLATE_NOT_FOUND",
       "UNRESOLVED_DEPENDENCY",
     ]);
@@ -242,13 +316,12 @@ describe("parser functions", () => {
   it("does not evaluate unselected function branches", async () => {
     const result = await expand("{{#if: |{{Missing}}|ok}}");
     expect(result.snapshot.source).toBe("ok");
-    expect(result.expansion.status).toBe("complete");
-    expect(result.expansion.diagnostics).toEqual([]);
+    expect(result.status).toBe("complete");
+    expect(result.snapshot.diagnostics).toEqual([]);
   });
 
   it("ignores comments and raw extensions in conditions", async () => {
     expect((await expand("{{#if:<!--x-->|a|b}}")).snapshot.source).toBe("b");
-    expect((await expand("{{#if:<nowiki></nowiki>|a|b}}")).snapshot.source).toBe("b");
     expect((await expand("{{#if:1|<nowiki><!--x--></nowiki>|no}}")).snapshot.source).toBe(
       "<nowiki><!--x--></nowiki>",
     );
@@ -258,18 +331,6 @@ describe("parser functions", () => {
     expect(
       (await expand('{{#iferror:<strong class="error">x</strong>|err|ok}}')).snapshot.source,
     ).toBe("err");
-    expect((await expand("{{#iferror:fine|err|ok}}")).snapshot.source).toBe("ok");
-    expect((await expand("{{#iferror:fine|err}}")).snapshot.source).toBe("fine");
-    expect(
-      (await expand('{{#iferror:<nowiki><span class="error">x</span></nowiki>|err|ok}}')).snapshot
-        .source,
-    ).toBe("ok");
-    expect((await expand("{{#iferror:x<nowiki>y</nowiki>}}")).snapshot.source).toBe(
-      "x<nowiki>y</nowiki>",
-    );
-    expect((await expand("{{#iferror:<nowiki>x</nowiki>}}")).snapshot.source).toBe(
-      "<nowiki>x</nowiki>",
-    );
   });
 
   it("expands {{!}} and {{=}} as magic words", async () => {
@@ -282,17 +343,6 @@ describe("include filtering", () => {
     expect((await expand("{{Include}}")).snapshot.source).toBe("abic");
     expect((await expand("{{MixedInclude}}")).snapshot.source).toBe("ac");
     expect((await expand("{{SelfClosing}}")).snapshot.source).toBe("abc");
-  });
-
-  it("drops the rest of an unclosed noinclude", async () => {
-    expect((await expand("{{OpenNoinclude}}")).snapshot.source).toBe("a");
-    expect((await expand("{{InvalidClose}}")).snapshot.source).toBe("a");
-  });
-
-  it("pairs noinclude with FIFO order and lets onlyinclude win", async () => {
-    expect((await expand("{{NestedNoinclude}}")).snapshot.source).toBe("ad</noinclude>e");
-    expect((await expand("{{OnlyInNoinclude}}")).snapshot.source).toBe("c");
-    expect((await expand("{{SpaceTag}}")).snapshot.source).toBe("a< noinclude>b");
   });
 
   it("keeps only onlyinclude segments when present", async () => {
@@ -313,11 +363,8 @@ describe("include filtering", () => {
 
 describe("implicit newlines", () => {
   it("inserts LF before structural output after text", async () => {
-    expect((await expand("prefix{{List}}")).snapshot.source).toBe("prefix\n* item");
     expect((await expand("{{List}}")).snapshot.source).toBe("* item");
-    expect((await expand("line\n{{List}}")).snapshot.source).toBe("line\n* item");
     expect((await expand("prefix{{Table}}")).snapshot.source).toBe("prefix\n{|\n| cell\n|}");
-    expect((await expand("prefix{{Head}}")).snapshot.source).toBe("prefix\n==H==");
     expect((await expand("prefix{{CommentList}}")).snapshot.source).toBe("prefix\n<!--c-->*x");
   });
 
@@ -327,18 +374,21 @@ describe("implicit newlines", () => {
 
   it("does not apply the rule to argument substitution", async () => {
     expect((await expand("prefix{{ArgBody|* item}}")).snapshot.source).toBe("prefixx* item");
-    expect((await expand("{{ArgBody|{{List}}}}")).snapshot.source).toBe("x\n* item");
-    expect((await expand("{{ArgBody|{{Head}}}}")).snapshot.source).toBe("x\n==H==");
   });
 
   it("includes the inserted newline in the record range", async () => {
     const result = await expand("prefix{{List}}");
-    expect(result.expansion.records).toEqual([
+    expect(result.snapshot.source).toBe("prefix\n* item");
+    expect(oracleExpand("prefix{{List}}")).toBe(result.snapshot.source);
+    expect(
+      result.snapshot.graph.invocations.filter((call) => call.parentId === undefined),
+    ).toMatchObject([
       {
         kind: "template",
         name: "Template:List",
-        originalRange: [6, 14],
-        expandedRange: [6, 13],
+        start: 6,
+        end: 14,
+        outputs: [{ sourceId: result.snapshot.activeSourceId, start: 6, end: 13 }],
         status: "expanded",
       },
     ]);
@@ -349,12 +399,15 @@ describe("records and diagnostics", () => {
   it("records top-level calls nested in other structures", async () => {
     const result = await expand("== {{Echo|a}} ==");
     expect(result.snapshot.source).toBe("== a ==");
-    expect(result.expansion.records).toEqual([
+    expect(
+      result.snapshot.graph.invocations.filter((call) => call.parentId === undefined),
+    ).toMatchObject([
       {
         kind: "template",
         name: "Template:Echo",
-        originalRange: [3, 13],
-        expandedRange: [3, 4],
+        start: 3,
+        end: 13,
+        outputs: [{ sourceId: result.snapshot.activeSourceId, start: 3, end: 4 }],
         status: "expanded",
       },
     ]);
@@ -363,12 +416,15 @@ describe("records and diagnostics", () => {
   it("records top-level argument references", async () => {
     const result = await expand("a{{{missing}}}b");
     expect(result.snapshot.source).toBe("a{{{missing}}}b");
-    expect(result.expansion.records).toEqual([
+    expect(
+      result.snapshot.graph.invocations.filter((call) => call.parentId === undefined),
+    ).toMatchObject([
       {
         kind: "argument",
         name: "missing",
-        originalRange: [1, 14],
-        expandedRange: [1, 14],
+        start: 1,
+        end: 14,
+        outputs: [{ sourceId: result.snapshot.activeSourceId, start: 1, end: 14 }],
         status: "preserved",
       },
     ]);
@@ -377,14 +433,17 @@ describe("records and diagnostics", () => {
   it("maps nested diagnostics to the top-level record range", async () => {
     const result = await expand("{{Wrap}}");
     expect(result.snapshot.source).toBe("a{{Missing}}b");
-    expect(result.expansion.status).toBe("partial");
-    expect(result.expansion.records[0]).toMatchObject({
+    expect(result.status).toBe("partial");
+    expect(
+      result.snapshot.graph.invocations.find((call) => call.parentId === undefined),
+    ).toMatchObject({
       name: "Template:Wrap",
-      originalRange: [0, 8],
-      expandedRange: [0, 13],
+      start: 0,
+      end: 8,
+      outputs: [{ sourceId: result.snapshot.activeSourceId, start: 0, end: 13 }],
       status: "expanded",
     });
-    const [expansionDiagnostic] = result.expansion.diagnostics;
+    const [expansionDiagnostic] = result.snapshot.diagnostics;
     expect(expansionDiagnostic).toMatchObject({
       stage: "expand",
       code: "TEMPLATE_NOT_FOUND",
@@ -396,9 +455,5 @@ describe("records and diagnostics", () => {
     }
     expect(expansionDiagnostic.location.sourceId).toMatch(/^effective:/u);
     expect(getSpanText(result.snapshot.graph, expansionDiagnostic.location)).toBe("{{Missing}}");
-    const documentDiagnostic = result.snapshot.diagnostics.find(
-      (item) => item.code === "TEMPLATE_NOT_FOUND",
-    );
-    expect(documentDiagnostic).toBe(expansionDiagnostic);
   });
 });

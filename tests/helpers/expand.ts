@@ -1,218 +1,66 @@
-import { WikitextExpandError, WikitextParseError } from "@/ast/errors";
-import type { WikitextInvocationStatus } from "@/ast";
-import type {
-  WikitextCompilationStatus,
-  WikitextDiagnostic,
-  WikitextParsedSnapshot,
-  WikitextRange,
-} from "@/ast/model";
-import { hashText } from "@/ast/sourceGraph/graph";
+import { WikitextParseError } from "@/ast/errors";
 import {
   createTemplateTableProvider,
   createWikitextCompiler,
+  type WikitextCompileCallOptions,
+  type WikitextCompilerOptions,
+  type WikitextTemplateGetter,
   type WikitextTemplateProvider,
-  type WikitextTemplateRequest,
-  type WikitextTemplateSnapshot,
   type WikitextTemplateTable,
 } from "@/expand";
-import type { WikitextStageSink } from "@/instrumentation";
-import {
-  createWikiparser,
-  parseWikitext,
-  type WikitextParseOptions,
-  type WikitextParser,
-} from "@/parse";
+import { createWikiparser, type WikitextParser } from "@/parse";
 
-/** 测试用的顶层调用记录视图；由来源图中的调用记录派生。 */
-interface TestExpansionRecord {
-  readonly kind: "template" | "parserFunction" | "argument";
-  readonly name: string;
-  readonly originalRange: WikitextRange;
-  readonly expandedRange: WikitextRange;
-  readonly status: WikitextInvocationStatus;
+export interface TestCompileOptions
+  extends
+    WikitextCompileCallOptions,
+    Partial<Pick<WikitextCompilerOptions, "parser" | "provider" | "profile">> {
+  readonly templates?: WikitextTemplateTable;
 }
 
-/** 测试用展开结果；保留原始与最终快照，以及派生的顶层记录。 */
-interface TestExpansion {
-  readonly original: WikitextParsedSnapshot;
-  readonly snapshot: WikitextParsedSnapshot;
-  readonly expansion: {
-    readonly status: WikitextCompilationStatus;
-    readonly records: readonly TestExpansionRecord[];
-    readonly diagnostics: readonly WikitextDiagnostic[];
-  };
-}
-
-/** 测试用展开选项；把模板表、回调与预算映射到编译器。 */
-export interface TestExpandOptions {
-  readonly parser?: WikitextParser;
-  readonly pageName?: string;
-  readonly parseOptions?: Omit<WikitextParseOptions, "pageName">;
-  readonly templates?: WikitextTemplateTable | undefined;
-  readonly resolveTemplate?: TestTemplateResolver | undefined;
-  readonly maxDepth?: number;
-  readonly maxInvocations?: number;
-  readonly maxExpandedLength?: number;
-  readonly strict?: boolean;
-  readonly signal?: AbortSignal;
-  readonly profile?: WikitextStageSink;
-}
-
-/** 测试回调：在模板请求上附加调用位置范围。 */
-export type TestTemplateResolver = (
-  request: WikitextTemplateRequest & { readonly invocation: WikitextRange },
-) => string | null | undefined | Promise<string | null | undefined>;
-
-function invalidOptions(message: string): never {
-  throw new WikitextExpandError("INVALID_EXPAND_OPTIONS", message);
-}
-
-function providerFor(options: TestExpandOptions): WikitextTemplateProvider {
-  const table = options.templates;
-  const remote = options.resolveTemplate;
-  if (remote !== undefined && typeof remote !== "function") {
-    invalidOptions("resolveTemplate must be a function.");
-  }
-  const copy = new Map<string, string>();
-  if (table) {
-    const entries =
-      typeof (table as ReadonlyMap<string, string>).get === "function"
-        ? [...(table as ReadonlyMap<string, string>).entries()]
-        : Object.entries(table as Record<string, string>);
-    for (const [title, source] of entries) {
-      copy.set(title, source);
-    }
-  }
-  const base = createTemplateTableProvider({
-    key: "test:offline",
-    revision: "test-v1",
-    templates: copy,
-  });
-  if (!remote) {
-    return base;
-  }
+/** 为单次编译提供固定版本的模板来源。 */
+export function templateProvider(get: WikitextTemplateGetter): WikitextTemplateProvider {
   return {
-    key: "test:mixed",
-    open(context) {
-      const snapshot = base.open(context) as WikitextTemplateSnapshot;
-      return {
-        key: "test:mixed",
-        revision: "test-v1",
-        async get(title, request) {
-          const local = copy.get(title);
-          if (local !== undefined) {
-            return { title, source: local };
-          }
-          const response = await remote({
-            title,
-            location: request.location,
-            ...(request.pageName === undefined ? {} : { pageName: request.pageName }),
-            ...(request.callerTitle === undefined ? {} : { callerTitle: request.callerTitle }),
-            invocation: [request.location.start, request.location.end],
-            ...(request.signal === undefined ? {} : { signal: request.signal }),
-          });
-          return response === null || response === undefined ? null : { title, source: response };
-        },
-        ...(snapshot.release === undefined ? {} : { release: snapshot.release }),
-      };
-    },
+    key: "test",
+    open: () => ({ key: "test", revision: "v1", get }),
   };
 }
 
-function recordsFrom(snapshot: WikitextParsedSnapshot): TestExpansionRecord[] {
-  return snapshot.graph.invocations
-    .filter((invocation) => invocation.parentId === undefined)
-    .map((invocation) => ({
-      kind: invocation.kind,
-      name: invocation.name,
-      originalRange: [invocation.start, invocation.end] as const,
-      expandedRange: (invocation.outputs[0]
-        ? [invocation.outputs[0].start, invocation.outputs[0].end]
-        : [invocation.start, invocation.end]) as unknown as WikitextRange,
-      status: invocation.status,
-    }));
-}
-
-/**
- * 测试入口：用编译器执行展开，并派生顶层调用记录视图。
- * 测试断言仍然检查真实输出与来源图。
- */
-export async function expandWikitext(
+/** 执行单次编译并释放实例，直接返回公共 API 的编译结果。 */
+export async function compileWikitext(
   source: string,
-  options: TestExpandOptions = {},
-): Promise<TestExpansion> {
-  if (!options || typeof options !== "object" || Array.isArray(options)) {
-    invalidOptions("expandWikitext requires an options object.");
-  }
-  const parser = options.parser ?? createWikiparser();
+  {
+    parser = createWikiparser(),
+    templates = {},
+    provider,
+    profile,
+    ...options
+  }: TestCompileOptions = {},
+) {
   const compiler = createWikitextCompiler({
     parser,
-    provider: providerFor(options),
-    fetch: { concurrency: 1 },
-    limits: { maxDiagnostics: 1_000 },
-    ...(options.profile === undefined ? {} : { profile: options.profile }),
+    provider: provider ?? createTemplateTableProvider({ key: "test", revision: "v1", templates }),
+    ...(profile === undefined ? {} : { profile }),
   });
   try {
-    const compilation = await compiler.compile(
-      { key: "test", revision: hashText(source), text: source },
-      {
-        ...(options.pageName === undefined ? {} : { pageName: options.pageName }),
-        ...(options.parseOptions === undefined ? {} : { parseOptions: options.parseOptions }),
-        ...(options.signal === undefined ? {} : { signal: options.signal }),
-        failureMode: options.strict === true ? "throw" : "preserve",
-        budget: {
-          ...(options.maxDepth === undefined ? {} : { maxDepth: options.maxDepth }),
-          ...(options.maxInvocations === undefined
-            ? {}
-            : { maxInvocations: options.maxInvocations }),
-          ...(options.maxExpandedLength === undefined
-            ? {}
-            : { maxExpandedLength: options.maxExpandedLength }),
-        },
-      },
-    );
-    const original = parseWikitext(source, {
-      ...(options.pageName === undefined ? {} : { pageName: options.pageName }),
-      ...(options.parseOptions === undefined ? {} : options.parseOptions),
-    });
-    return {
-      original,
-      snapshot: compilation.snapshot,
-      expansion: {
-        status: compilation.status,
-        records: recordsFrom(compilation.snapshot),
-        diagnostics: compilation.snapshot.diagnostics.filter(
-          (diagnostic) => diagnostic.stage === "expand",
-        ),
-      },
-    };
+    return await compiler.compile({ key: "test", revision: "v1", text: source }, options);
   } finally {
     await compiler.dispose();
   }
 }
 
-/** 包装默认 parser：原始源码、模板源码或最终源码与 `marker` 相同时抛解析错误。 */
+/** 包装默认 parser，在指定源码的语法编译阶段抛出解析错误。 */
 export function parserThrowingOn(marker: string): WikitextParser {
   const base = createWikiparser();
   return {
+    ...base,
     name: "marker-parser",
     version: "1.0.0",
     key: "marker-parser@1.0.0",
-    resolveOptions: (options) => base.resolveOptions(options),
     compile(source, compileOptions) {
       if (source === marker) {
-        throw new WikitextParseError("PARSE_FAILED", `Rejected marker source: ${marker}`);
+        throw new WikitextParseError("PARSE_FAILED", "Rejected marker source: " + marker);
       }
       return base.compile(source, compileOptions);
-    },
-    build(program, buildOptions) {
-      return base.build(program, buildOptions);
-    },
-    parse(source, parseOptions) {
-      if (source === marker) {
-        throw new WikitextParseError("PARSE_FAILED", `Rejected marker source: ${marker}`);
-      }
-      return base.parse(source, parseOptions);
     },
   };
 }

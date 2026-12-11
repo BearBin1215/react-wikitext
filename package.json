@@ -170,6 +170,7 @@
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "test": "vitest run",
+    "test:fast": "vitest run --tagsFilter \"!slow\"",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "test:dist": "pnpm build && node tests/consumer/check-cjs-externals.mjs && node tests/consumer/dist.test.mjs && node tests/consumer/dist.test.cjs && node tests/consumer/isolate-view.cjs && node tests/consumer/isolate-parse.cjs && node tests/consumer/isolate-expand.cjs && node tests/consumer/isolate-preview.cjs && node tests/consumer/isolate-worker.cjs && node tests/consumer/isolate-ast.cjs && node tests/consumer/isolate-hast.cjs && node tests/consumer/isolate-unified.cjs && node tests/consumer/isolate-devtools.cjs",

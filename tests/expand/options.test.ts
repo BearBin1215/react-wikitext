@@ -1,13 +1,13 @@
 import { runInNewContext } from "node:vm";
 import { describe, expect, it, vi } from "vitest";
 import {
-  WikitextExpandError,
   createTemplateTableProvider,
+  createWikitextCompiler,
   type WikitextTemplateRequest,
   type WikitextTemplateSnapshot,
 } from "@/expand";
-import type { WikitextParser } from "@/parse";
-import { expandWikitext, parserThrowingOn, type TestExpandOptions } from "../helpers/expand";
+import { createWikiparser } from "@/parse";
+import { compileWikitext, templateProvider } from "../helpers/expand";
 
 const request: WikitextTemplateRequest = {
   title: "Template:Own",
@@ -23,152 +23,35 @@ function snapshotOf(table: unknown): WikitextTemplateSnapshot {
   return provider.open({ key: "page", revision: "1" }) as WikitextTemplateSnapshot;
 }
 
-const asTable = (value: unknown) => value as TestExpandOptions["templates"];
-
-function expectInvalid(message: string, code: string, run: () => unknown): void {
-  try {
-    run();
-  } catch (error) {
-    expect(error).toBeInstanceOf(WikitextExpandError);
-    expect(error).toMatchObject({ code });
-    return;
-  }
-  throw new Error(message);
-}
-
-describe("template sources", () => {
+describe("template table provider", () => {
   it("looks up records and maps by the exact requested title", async () => {
-    const fromRecord = await expandWikitext("{{Box}}/{{Missing}}", {
+    const fromRecord = await compileWikitext("{{Box}}/{{Missing}}", {
       templates: { "Template:Box": "box" },
     });
     expect(fromRecord.snapshot.source).toBe("box/{{Missing}}");
-    expect(fromRecord.expansion.status).toBe("partial");
-    expect(fromRecord.expansion.diagnostics[0]).toMatchObject({
+    expect(fromRecord.status).toBe("partial");
+    expect(fromRecord.snapshot.diagnostics[0]).toMatchObject({
       code: "TEMPLATE_NOT_FOUND",
       templateTitle: "Template:Missing",
     });
-
-    const fromMap = await expandWikitext("{{Box}}", {
+    const fromMap = await compileWikitext("{{Box}}", {
       templates: new Map([["Template:Box", "map"]]),
     });
     expect(fromMap.snapshot.source).toBe("map");
-    expect(fromMap.expansion.status).toBe("complete");
-
-    const empty = await expandWikitext("{{Box}}", { templates: {} });
-    expect(empty.snapshot.source).toBe("{{Box}}");
-    expect(empty.expansion.status).toBe("partial");
+    expect(fromMap.status).toBe("complete");
   });
 
   it("does not fall back to short or differently cased keys", async () => {
-    const result = await expandWikitext("{{Box}}", {
+    const result = await compileWikitext("{{Box}}", {
       templates: { Box: "short", "template:box": "lower" },
     });
     expect(result.snapshot.source).toBe("{{Box}}");
-    expect(result.expansion.diagnostics[0]).toMatchObject({
+    expect(result.snapshot.diagnostics[0]).toMatchObject({
       code: "TEMPLATE_NOT_FOUND",
       templateTitle: "Template:Box",
     });
   });
 
-  it("prefers local entries and treats an empty string as a hit", async () => {
-    const resolveTemplate = vi.fn((_request: WikitextTemplateRequest) => "remote");
-    const result = await expandWikitext("{{Box}}{{Empty}}{{Other}}", {
-      templates: { "Template:Box": "local", "Template:Empty": "" },
-      resolveTemplate,
-    });
-    expect(result.snapshot.source).toBe("localremote");
-    expect(resolveTemplate).toHaveBeenCalledTimes(1);
-    expect(resolveTemplate.mock.calls[0]?.[0]).toMatchObject({ title: "Template:Other" });
-  });
-
-  it("does not fall back when a local template fails to parse", async () => {
-    const resolveTemplate = vi.fn(() => "remote");
-    const result = await expandWikitext("{{Box}}", {
-      templates: { "Template:Box": "BROKEN" },
-      resolveTemplate,
-      parser: parserThrowingOn("BROKEN"),
-    });
-    expect(result.snapshot.source).toBe("{{Box}}");
-    expect(result.expansion.diagnostics[0]?.code).toBe("TEMPLATE_PARSE_FAILED");
-    expect(resolveTemplate).not.toHaveBeenCalled();
-
-    await expect(
-      expandWikitext("{{Box}}", {
-        templates: { "Template:Box": "BROKEN" },
-        resolveTemplate,
-        parser: parserThrowingOn("BROKEN"),
-        strict: true,
-      }),
-    ).rejects.toMatchObject({ code: "TEMPLATE_PARSE_FAILED", templateTitle: "Template:Box" });
-  });
-
-  it("uses the callback when the table is empty", async () => {
-    const resolveTemplate = vi.fn((_request: WikitextTemplateRequest) => "remote");
-    const result = await expandWikitext("{{Box}}", { templates: {}, resolveTemplate });
-    expect(result.snapshot.source).toBe("remote");
-    expect(resolveTemplate).toHaveBeenCalledTimes(1);
-  });
-
-  it("copies the table when the call starts", async () => {
-    const templates: Record<string, string> = { "Template:A": "first" };
-    let release: (() => void) | undefined;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const pending = expandWikitext("{{A}}{{B}}", {
-      templates,
-      resolveTemplate: async () => {
-        await gate;
-        return "remote";
-      },
-    });
-    templates["Template:A"] = "second";
-    templates["Template:B"] = "late";
-    release?.();
-    const result = await pending;
-    expect(result.snapshot.source).toBe("firstremote");
-
-    const next = await expandWikitext("{{A}}{{B}}", { templates });
-    expect(next.snapshot.source).toBe("secondlate");
-  });
-
-  it("resolves nested templates across mixed sources and caches by title", async () => {
-    const resolveTemplate = vi.fn(({ title }: { title: string }) =>
-      title === "Template:Middle" ? "{{Inner}}" : null,
-    );
-    const result = await expandWikitext("{{Outer}}{{Outer}}", {
-      templates: { "Template:Outer": "[{{Middle}}]", "Template:Inner": "inner" },
-      resolveTemplate,
-    });
-    expect(result.snapshot.source).toBe("[inner][inner]");
-    expect(result.expansion.status).toBe("complete");
-    expect(resolveTemplate).toHaveBeenCalledTimes(1);
-
-    const missing = vi.fn(() => null);
-    const cachedMissing = await expandWikitext("{{Nope}}{{Nope}}", {
-      resolveTemplate: missing,
-    });
-    expect(missing).toHaveBeenCalledTimes(1);
-    expect(cachedMissing.expansion.diagnostics.map((entry) => entry.code)).toEqual([
-      "TEMPLATE_NOT_FOUND",
-      "TEMPLATE_NOT_FOUND",
-    ]);
-
-    const failing = vi.fn(() => {
-      throw new Error("boom");
-    });
-    const cachedFailure = await expandWikitext("{{Nope}}{{Nope}}", {
-      resolveTemplate: failing,
-    });
-    expect(failing).toHaveBeenCalledTimes(1);
-    expect(cachedFailure.expansion.diagnostics.map((entry) => entry.code)).toEqual([
-      "TEMPLATE_RESOLVE_FAILED",
-      "TEMPLATE_RESOLVE_FAILED",
-    ]);
-  });
-});
-
-describe("template table normalization", () => {
   it("copies only own enumerable entries", () => {
     const table = Object.create({ "Template:Inherited": "inherited" }) as Record<string, string>;
     table["Template:Own"] = "own";
@@ -180,8 +63,7 @@ describe("template table normalization", () => {
   });
 
   it("keeps prototype-ish keys as plain data", () => {
-    const table = { ["__proto__"]: "proto", toString: "stringified" } as Record<string, string>;
-    const snapshot = snapshotOf(table);
+    const snapshot = snapshotOf({ ["__proto__"]: "proto", toString: "stringified" });
     expect(snapshot.get("__proto__", request)).toMatchObject({ source: "proto" });
     expect(snapshot.get("toString", request)).toMatchObject({ source: "stringified" });
     expect(snapshot.get("constructor", request)).toBeNull();
@@ -194,12 +76,13 @@ describe("template table normalization", () => {
     expect(snapshotOf(table).get("Template:Box", request)).toMatchObject({ source: "bare" });
   });
 
-  it("iterates maps through entries", () => {
-    const table = new Map<string, string>([
-      ["Template:A", "a"],
-      ["Template:B", ""],
-    ]);
-    const snapshot = snapshotOf(table);
+  it("preserves empty templates and missing entries in maps", () => {
+    const snapshot = snapshotOf(
+      new Map([
+        ["Template:A", "a"],
+        ["Template:B", ""],
+      ]),
+    );
     expect(snapshot.get("Template:A", request)).toMatchObject({ source: "a" });
     expect(snapshot.get("Template:B", request)).toMatchObject({ source: "" });
     expect(snapshot.get("Template:C", request)).toBeNull();
@@ -212,8 +95,15 @@ describe("template table normalization", () => {
     expect(snapshotOf(map).get("Template:Box", request)).toMatchObject({ source: "map" });
   });
 
-  it("rejects exotic containers and iterables without pairs", () => {
-    const exotic: readonly unknown[] = [
+  it("rejects invalid tables at provider construction", () => {
+    const invalid: readonly unknown[] = [
+      undefined,
+      null,
+      "templates",
+      [],
+      { "Template:A": 1 },
+      new Map([[1, "x"]]),
+      new Map([["Template:A", 1]]),
       new Set([["Template:A", "a"]]),
       new WeakMap(),
       new String("Template:A"),
@@ -223,75 +113,84 @@ describe("template table normalization", () => {
         [Symbol.iterator]: () => ["Template:A"][Symbol.iterator](),
       },
     ];
-    expect(exotic).toHaveLength(4);
-    for (const table of exotic) {
-      expectInvalid("Expected INVALID_PROVIDER.", "INVALID_PROVIDER", () =>
-        snapshotOf(asTable(table)),
+    for (const table of invalid) {
+      expect(() =>
+        createTemplateTableProvider({ key: "test", revision: "v1", templates: table as never }),
+      ).toThrowError(
+        expect.objectContaining({ name: "WikitextExpandError", code: "INVALID_PROVIDER" }),
       );
     }
   });
+
+  it("copies the table when the provider is constructed", async () => {
+    const templates = { "Template:A": "first" };
+    const provider = createTemplateTableProvider({ key: "test", revision: "v1", templates });
+    templates["Template:A"] = "second";
+    const compiler = createWikitextCompiler({ parser: createWikiparser(), provider });
+    try {
+      const first = await compiler.compile({ key: "page", revision: "1", text: "{{A}}" });
+      expect(first.snapshot.source).toBe("first");
+      templates["Template:A"] = "third";
+      const next = await compiler.compile({ key: "page", revision: "2", text: "[{{A}}]" });
+      expect(next.snapshot.source).toBe("[first]");
+    } finally {
+      await compiler.dispose();
+    }
+    const updated = createTemplateTableProvider({ key: "test", revision: "v2", templates });
+    const result = await compileWikitext("{{A}}", { provider: updated });
+    expect(result.snapshot.source).toBe("third");
+  });
 });
 
-describe("option validation", () => {
-  it("rejects invalid tables and resolvers before parsing", async () => {
-    const parse = vi.fn();
-    const parser = { name: "trace", version: "1.0.0", parse } as unknown as WikitextParser;
-    const invalid: readonly (TestExpandOptions | null)[] = [
-      null,
-      [] as unknown as TestExpandOptions,
-      { parser, templates: asTable("templates") },
-      { parser, templates: asTable(null) },
-      { parser, templates: asTable([]) },
-      { parser, templates: asTable({ "Template:A": 1 }) },
-      { parser, templates: asTable(new Map([[1, "x"]])) },
-      { parser, templates: asTable(new Map([["Template:A", 1]])) },
-      { parser, resolveTemplate: 1 as never },
-    ];
-    await Promise.all(
-      invalid.map(async (options) => {
-        // 选项本身非法与模板表非法分别使用 INVALID_EXPAND_OPTIONS / INVALID_PROVIDER。
-        await expect(
-          expandWikitext("x", options as unknown as TestExpandOptions),
-        ).rejects.toMatchObject({
-          name: "WikitextExpandError",
-          code: expect.stringMatching(/^INVALID_(?:EXPAND_OPTIONS|PROVIDER)$/u),
-        });
-      }),
-    );
-    expect(parse).not.toHaveBeenCalled();
+describe("provider validation and caching", () => {
+  it("rejects invalid providers with an otherwise valid parser", () => {
+    const base = createWikiparser();
+    const compile = vi.fn(base.compile);
+    const parser = { ...base, compile };
+    for (const provider of [undefined, null, {}, { key: "test", open: 1 }]) {
+      expect(() => createWikitextCompiler({ parser, provider: provider as never })).toThrowError(
+        expect.objectContaining({ name: "WikitextExpandError", code: "INVALID_EXPAND_OPTIONS" }),
+      );
+    }
+    expect(compile).not.toHaveBeenCalled();
   });
 
-  it("accepts omitted options and omitted sources", async () => {
-    await expect(expandWikitext("text")).resolves.toMatchObject({
-      expansion: { status: "complete" },
-    });
-    const undefinedOptions = await expandWikitext("text", undefined);
-    expect(undefinedOptions.snapshot.source).toBe("text");
-    const noSources = await expandWikitext("{{Box}}", {
-      templates: undefined,
-      resolveTemplate: undefined,
-    });
-    expect(noSources.snapshot.source).toBe("{{Box}}");
-    expect(noSources.expansion.status).toBe("partial");
-  });
+  it("caches nested template lookups, missing results and failures by title", async () => {
+    const templates: Record<string, string> = {
+      "Template:Outer": "[{{Middle}}]",
+      "Template:Middle": "{{Inner}}",
+      "Template:Inner": "inner",
+    };
+    const get = vi.fn((title: string) => ({ title, source: templates[title]! }));
+    const result = await compileWikitext("{{Outer}}{{Outer}}", { provider: templateProvider(get) });
+    expect(result.snapshot.source).toBe("[inner][inner]");
+    expect(result.status).toBe("complete");
+    expect(get.mock.calls.map(([title]) => title)).toEqual([
+      "Template:Outer",
+      "Template:Middle",
+      "Template:Inner",
+    ]);
 
-  it("expands pure functions without any template source", async () => {
-    const result = await expandWikitext("{{#if:1|ok|no}}");
-    expect(result.snapshot.source).toBe("ok");
-    expect(result.expansion.status).toBe("complete");
-  });
-
-  it("treats unsourced templates as missing, or throws in strict mode", async () => {
-    const result = await expandWikitext("{{Box}}");
-    expect(result.expansion.records[0]).toMatchObject({
-      name: "Template:Box",
-      status: "preserved",
+    const missing = vi.fn(() => null);
+    const cachedMissing = await compileWikitext("{{Nope}}{{Nope}}", {
+      provider: templateProvider(missing),
     });
-    expect(result.expansion.diagnostics[0]?.code).toBe("TEMPLATE_NOT_FOUND");
+    expect(missing).toHaveBeenCalledTimes(1);
+    expect(cachedMissing.snapshot.diagnostics.map((entry) => entry.code)).toEqual([
+      "TEMPLATE_NOT_FOUND",
+      "TEMPLATE_NOT_FOUND",
+    ]);
 
-    await expect(expandWikitext("{{Box}}", { strict: true })).rejects.toMatchObject({
-      code: "TEMPLATE_NOT_FOUND",
-      templateTitle: "Template:Box",
+    const failing = vi.fn(() => {
+      throw new Error("boom");
     });
+    const cachedFailure = await compileWikitext("{{Nope}}{{Nope}}", {
+      provider: templateProvider(failing),
+    });
+    expect(failing).toHaveBeenCalledTimes(1);
+    expect(cachedFailure.snapshot.diagnostics.map((entry) => entry.code)).toEqual([
+      "TEMPLATE_RESOLVE_FAILED",
+      "TEMPLATE_RESOLVE_FAILED",
+    ]);
   });
 });

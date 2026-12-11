@@ -28,6 +28,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     include: ["tests/**/*.test.{ts,tsx}"],
+    tags: [{ name: "slow", description: "大规模解析与渲染预算测试" }],
     testTimeout: 20_000,
   },
 });
