@@ -1,4 +1,3 @@
-import { existsSync, readFileSync } from "node:fs";
 import type { Config } from "release-it";
 
 export default {
@@ -8,20 +7,7 @@ export default {
     tagAnnotation: "chore: release v${version}",
   },
   github: {
-    release: true,
-    releaseName: "v${version}",
-    tokenRef: "GH_TOKEN",
-    // release-it 会传入上下文，但公开类型把回调声明成无参数函数。
-    releaseNotes: (context?: { version: string; changelog: string }) => {
-      if (!context) {
-        throw new Error("release-it did not provide its release context.");
-      }
-      const { version, changelog } = context;
-      const notes = new URL(`./.github/releases/v${version}.md`, import.meta.url);
-      return existsSync(notes)
-        ? `${readFileSync(notes, "utf8").trim()}\n\n${changelog}`
-        : changelog;
-    },
+    release: false,
   },
   npm: {
     // 只跳过 npm publish；npm 插件同时负责写入 package.json 版本号，整体禁用会丢失 bump
