@@ -1,6 +1,6 @@
 ---
 title: 状态与兼容性
-description: 文档与发布版本的区别、0.6.0 与 0.6.1 升级说明、运行时兼容矩阵、固定上游与结构版本。
+description: 文档与发布版本的区别、版本升级说明、运行时兼容矩阵、固定上游与结构版本。
 ---
 
 # 状态与兼容性
@@ -22,11 +22,15 @@ description: 文档与发布版本的区别、0.6.0 与 0.6.1 升级说明、运
 本站描述主分支，可能包含尚未发布的变化。通过 `npm view react-wikitext version engines dependencies` 查看 npm 默认安装版本及其运行时要求；已安装项目以锁文件和对应版本的包元数据为准。旧版本的文档源码可以在 GitHub 对应的版本 tag 下查看。
 :::
 
-## 主分支未发布变更
+## 从 0.6.x 升级到 0.7.0
 
-预览调度修复手动执行、防抖、同步异常与 Strict Mode 首次执行；Worker transport 支持共享执行器的请求隔离、故障通知与完整错误位置。快照结构版本保持不变。
+0.7.0 调整自定义 Worker 适配器的事件接口，并修复预览调度与渲染行为，因此作为新的次版本发布。Node 与 React 支持范围、默认解析器和各 schema 版本保持不变。
 
-原生浏览器 `Worker` 的接法保持不变。自定义 `WikitextWorkerLike` 适配器需要支持 `message`、`error` 与 `messageerror` 事件；这一接口要求涉及兼容性，应随下一次次版本发布。每个 Worker 使用一个 transport，由创建 Worker 的宿主统一释放；详见[实时预览](../api/preview.mdx#worker-transport)。
+- **Worker 适配器**：自定义 `WikitextWorkerLike` 需要支持 `message`、`error` 与 `messageerror` 事件；如果实现了 `removeEventListener`，也需支持移除这些事件的监听。原生浏览器 `Worker` 可直接使用。每个 Worker 创建一个 transport，多个预览可共享其 executor，由创建 Worker 的宿主统一释放；详见[实时预览](../api/preview.mdx#worker-transport)。
+- **预览与故障处理**：`run()` 跳过防抖等待，后续编辑仍按配置防抖；Strict Mode 下首次执行保持立即调度。executor 同步异常与 Promise 拒绝均进入错误状态，并保留最近成功的快照。共享 transport 的请求互不覆盖，编译错误保留 `name`、`code` 与 `location`（有值时）。Worker 的 `error` 或 `messageerror` 会使全部等待中的请求失败，并拒绝新请求；宿主应释放该 transport，重建 Worker 与 transport。
+- **标题锚点**：对齐 MediaWiki 的 HTML5 主锚点与 legacy 备用锚点，修正标点、空白、大小写冲突和目录跳转。生成的标题 id 可能变化；请检查应用中保存的章节链接及依赖标题 id 的逻辑。
+- **正文渲染**：修正 HTML 容器边界分段、分类移除后的换行、空白裁剪、自链接、`poem` 的换行与缩进，以及空表格和表格中非单元格内容的输出。
+- **快照与缓存**：将包版本纳入缓存键，并从原始源码重新解析、编译和准备快照，以应用本次渲染修复；不要只根据 schema 版本判断缓存是否可复用。服务端与客户端应使用相同包版本和渲染输入，并在应用中重新验证 SSR 与 hydration。
 
 ## 从 0.5.x 升级到 0.6.0
 

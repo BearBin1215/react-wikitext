@@ -1,6 +1,6 @@
 ---
 title: Status and Compatibility
-description: Documentation versus published versions, 0.6.0 and 0.6.1 upgrade notes, runtime compatibility, pinned upstream, and schema versions.
+description: Documentation versus published versions, upgrade notes, runtime compatibility, pinned upstream, and schema versions.
 ---
 
 # Status and Compatibility
@@ -22,11 +22,15 @@ Installation is covered in [Quick start](../guide/quick-start.mdx).
 This site describes the main branch and may include unreleased changes. Run `npm view react-wikitext version engines dependencies` to check the version installed by default from npm and its runtime requirements. For an existing project, use its lockfile and the metadata of the installed package. Documentation sources for older versions are available under the corresponding GitHub version tags.
 :::
 
-## Unreleased main-branch changes
+## Upgrading from 0.6.x to 0.7.0
 
-Preview scheduling fixes manual execution, debouncing, synchronous exceptions and the first run under Strict Mode. The Worker transport isolates requests from shared executors, handles Worker failures and preserves error locations. Snapshot schema versions remain unchanged.
+0.7.0 changes the event interface required of custom Worker adapters and fixes preview scheduling and rendering behavior, so it belongs to a new minor series. Node and React support, the default parser, and all schema versions remain unchanged.
 
-Native browser `Worker` integration is unchanged. Custom `WikitextWorkerLike` adapters must support `message`, `error` and `messageerror` events. This interface requirement affects compatibility and belongs in the next minor release. Use one transport per Worker, disposed by the host that owns the Worker; see [Realtime preview](../api/preview.mdx#worker-transport).
+- **Worker adapters**: custom `WikitextWorkerLike` adapters must support `message`, `error`, and `messageerror` events. If they implement `removeEventListener`, it must also remove listeners for those events. Native browser `Worker` instances work directly. Create one transport per Worker; multiple previews can share its executor, and the host that owns the Worker disposes it. See [Realtime preview](../api/preview.mdx#worker-transport).
+- **Preview and failure handling**: `run()` skips the debounce delay, while later edits still use the configured debounce. The first run remains immediate under Strict Mode. Both synchronous executor exceptions and rejected promises set the error state while retaining the last successful snapshot. Requests sharing a transport no longer replace each other, and compilation errors preserve `name`, `code`, and `location` when present. A Worker `error` or `messageerror` rejects all pending and future requests; the host should dispose that transport and create a new Worker and transport.
+- **Heading anchors**: aligns HTML5 primary anchors and legacy fallback anchors with MediaWiki, correcting punctuation, whitespace, case collisions, and TOC navigation. Generated heading ids may change; check saved section links and application logic that depends on heading ids.
+- **Body rendering**: fixes paragraph boundaries in HTML containers, line breaks after category removal, whitespace trimming, self-links, line breaks and indentation in `poem`, and output for empty tables and content outside table cells.
+- **Snapshots and caches**: include the package version in cache keys and rebuild parsed, compiled, and render snapshots from the original source to apply these rendering fixes. Matching schema versions alone do not make an old cache reusable. Use the same package version and rendering inputs on the server and client, and revalidate SSR and hydration in your application.
 
 ## Upgrading from 0.5.x to 0.6.0
 
