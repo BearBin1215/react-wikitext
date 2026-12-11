@@ -25,15 +25,15 @@ With `/expand`, resolvers, `handlers`, or component overrides, output changes. R
 
 ## Lists and tables
 
-| Construct                               | Status  | Default output                        | Notes                                                                          |
-| --------------------------------------- | ------- | ------------------------------------- | ------------------------------------------------------------------------------ |
-| `*`, `#`                                | Render  | Nested `<ul>` / `<ol>`                |                                                                                |
-| `;`, `:`                                | Render  | `<dl>` / `<dt>` / `<dd>`              | Supports `; term : definition` and compact forms                               |
-| `{\| … \|}`                             | Render  | `<table><caption>…</caption><tbody>…` | Cells use `<th>` / `<td>`                                                      |
-| Table, row, cell attributes             | Render  | Allowlisted attributes                | `style` keeps a safe subset; event attributes and `id` are dropped             |
-| `colspan`, `rowspan`                    | Render  | Logical grid plus filler cells        | Clamped to the table; fillers carry compat classes                             |
-| Unmatched nested wikitext table markers | Degrade | Source card                           | The whole table degrades; matched nested tables and nested HTML `<table>` work |
-| `data-*` on tables                      | Render  | Safe values kept                      | Reserved names such as `data-node-id` are rejected                             |
+| Construct                               | Status  | Default output                        | Notes                                                                            |
+| --------------------------------------- | ------- | ------------------------------------- | -------------------------------------------------------------------------------- |
+| `*`, `#`                                | Render  | Nested `<ul>` / `<ol>`                |                                                                                  |
+| `;`, `:`                                | Render  | `<dl>` / `<dt>` / `<dd>`              | Supports `; term : definition` and compact forms                                 |
+| `{\| … \|}`                             | Render  | `<table><caption>…</caption><tbody>…` | Cells use `<th>` / `<td>`                                                        |
+| Table, row, cell attributes             | Render  | Allowlisted attributes                | `style` keeps a safe subset; event attributes and `id` are dropped               |
+| `colspan`, `rowspan`                    | Render  | Logical grid plus filler cells        | Row spans in wikitext tables do not cross captions; fillers carry compat classes |
+| Unmatched nested wikitext table markers | Degrade | Source card                           | The whole table degrades; matched nested tables and nested HTML `<table>` work   |
+| `data-*` on tables                      | Render  | Safe values kept                      | Reserved names such as `data-node-id` are rejected                               |
 
 ## Links and media
 

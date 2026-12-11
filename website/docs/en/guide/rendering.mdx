@@ -57,6 +57,8 @@ The default pipeline handles common constructs as follows. See [Syntax support](
 | Internal, external, and bare links      | Internal links are not navigable by default; external links validate protocols; `javascript:` becomes readable text     | [Links and images](./links-and-images.mdx)                              |
 | Templates, parser functions, arguments  | Not evaluated; emitted as placeholders. `/expand` expands the supported subset                                          | [Templates and functions](./syntax-support.mdx#templates-and-functions) |
 
+Table captions (`|+`) can appear after cells. A caption ends the current row, and subsequent cells start a new row. All captions are preserved, and references and automatically numbered external links follow source order. Row spans do not cross captions.
+
 When the final HAST node count exceeds the budget, empty trailing fillers in short rows of semantic wiki tables are omitted and a `TABLE_FILLER_BUDGET_EXCEEDED` warning is recorded; real cells, HTML tables, and plugin content are unaffected.
 
 ## Files and images

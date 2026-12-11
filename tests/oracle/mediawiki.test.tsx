@@ -46,13 +46,7 @@ describe.each([fixtures, htmlFixtures])("$generator ($lang) 渲染对照", (suit
     view.normalize();
     expect(structure(view)).toEqual(structure(expected.content));
     expect(paragraphAndHeadingText(view)).toEqual(paragraphAndHeadingText(expected.content));
-    if (
-      id.startsWith("references-") ||
-      id === "table-orphan-references" ||
-      id.includes("paragraph-references")
-    ) {
-      expect(referenceNavigation(view)).toEqual(referenceNavigation(expected.content));
-    }
+    expect(referenceNavigation(view)).toEqual(referenceNavigation(expected.content));
     if (id.startsWith("heading")) {
       expect(headingAnchorIds(view)).toEqual(headingAnchorIds(expected.content));
     }

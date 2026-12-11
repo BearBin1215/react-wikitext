@@ -77,6 +77,7 @@ async function expectRootDom(page: Page): Promise<void> {
   await expect(page.locator("table td").first()).toHaveText("a");
   await expect(page.locator("table td").nth(1)).toHaveText("b");
   await expectOptionalHtml(page);
+  await expectTableCaptions(page);
 }
 
 async function expectOptionalHtml(page: Page): Promise<void> {
@@ -90,6 +91,27 @@ async function expectOptionalHtml(page: Page): Promise<void> {
   await expect(page.locator(".optional-table th")).toHaveText(["One", "Two"]);
   await expect(page.locator(".optional-table td")).toHaveText(["First", "Second"]);
   await expect(page.locator(".optional-table-lines td > p")).toHaveText("Middle");
+}
+
+async function expectTableCaptions(page: Page): Promise<void> {
+  const table = page.locator(".caption-order");
+  expect(
+    await table.locator(":scope > *").evaluateAll((nodes) => nodes.map((node) => node.localName)),
+  ).toEqual(["tbody", "caption", "tbody", "caption", "tbody"]);
+  await expect(table.locator("tr")).toHaveCount(3);
+  await expect(table.locator(".caption-before")).toHaveCount(1);
+  await expect(table.locator("sup.reference")).toHaveText([
+    "[caption 1]",
+    "[caption 2]",
+    "[caption 1]",
+    "[caption 3]",
+  ]);
+  await expect(table.locator("a.autonumber")).toHaveText(["[1]", "[2]", "[3]"]);
+  await expect(page.locator(".reference-text")).toHaveText([
+    "Before source",
+    "Caption source",
+    "Second caption source",
+  ]);
 }
 
 function parserInitialized(page: Page): Promise<boolean> {
@@ -161,6 +183,7 @@ test.describe("@consumer view", () => {
     await expect(page.locator("h2")).toHaveText("Head");
     await expect(page.locator(".wikitext-link").first()).toHaveText("label");
     await expectOptionalHtml(page);
+    await expectTableCaptions(page);
     expect(await parserInitialized(page)).toBe(false);
     expect(errors).toEqual([]);
   });
@@ -171,6 +194,7 @@ test.describe("@consumer view", () => {
     await expect(page.locator("h2")).toHaveText("Head");
     await expect(page.locator(".wikitext-link").first()).toHaveText("label");
     await expectOptionalHtml(page);
+    await expectTableCaptions(page);
     expect(await parserInitialized(page)).toBe(false);
     expect(errors).toEqual([]);
   });

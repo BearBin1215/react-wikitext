@@ -63,35 +63,22 @@ export function normalizeHtmlBlock(
   const open = nodes[index]!;
   const tag = htmlTagName(open);
   const kind = classifyHtmlTag(tag);
+  const selfClosing = isSelfClosingHtml(open);
   const source = context.source;
-  const inner: WikitextSyntaxNode[] = [];
+  let inner: readonly WikitextSyntaxNode[] = [];
   let close: WikitextSyntaxNode | undefined;
   let implicitEnd: number | undefined;
 
-  if (!isSelfClosingHtml(open) && kind !== "void") {
+  if (!selfClosing && kind !== "void") {
     const boundary = findHtmlBoundary(nodes, index, limit);
-    if (boundary) {
-      const end = nodes[boundary.index]!;
-      if (boundary.implicit) {
-        implicitEnd = end.range[0];
-      } else {
-        close = end;
-      }
-    }
-    for (let cursor = index + 1; cursor < nodes.length; cursor++) {
-      const candidate = nodes[cursor]!;
-      if (candidate.range[0] >= limit || cursor === boundary?.index) {
-        break;
-      }
-      inner.push(candidate);
+    inner = nodes.slice(index + 1, boundary.index);
+    if (boundary.kind === "implicit") {
+      implicitEnd = nodes[boundary.index]!.range[0];
+    } else if (boundary.kind === "explicit") {
+      close = nodes[boundary.index]!;
     }
   }
-  if (
-    !isSelfClosingHtml(open) &&
-    !close &&
-    implicitEnd === undefined &&
-    OPTIONAL_END_TAGS.has(tag)
-  ) {
+  if (!selfClosing && !close && implicitEnd === undefined && OPTIONAL_END_TAGS.has(tag)) {
     implicitEnd = parentClosingBoundary;
   }
 
@@ -104,8 +91,7 @@ export function normalizeHtmlBlock(
         : open.range[1]);
   const contentLimit = close ? close.range[0] : endOffset;
 
-  const closed =
-    close !== undefined || implicitEnd !== undefined || isSelfClosingHtml(open) || kind === "void";
+  const closed = close !== undefined || implicitEnd !== undefined || selfClosing || kind === "void";
 
   if (kind === "banned") {
     return {
@@ -142,7 +128,7 @@ export function normalizeHtmlBlock(
         id: "",
         tag,
         attributes: syntaxAttributes(open),
-        selfClosing: isSelfClosingHtml(open),
+        selfClosing,
         block: true,
         children: normalizeInlinePieces(
           context,
@@ -208,7 +194,7 @@ export function normalizeHtmlBlock(
       id: "",
       tag,
       attributes: syntaxAttributes(open),
-      selfClosing: isSelfClosingHtml(open),
+      selfClosing,
       block: true,
       children,
       ...nodeLocation(context, { syntax: open }),

@@ -17,6 +17,8 @@ interface CellLayout {
   readonly rowSpan: number;
 }
 
+type RowCells = readonly CellLayout[];
+
 interface RowLayout {
   readonly cells: readonly CellLayout[];
   fillers: number;
@@ -51,45 +53,47 @@ function isCell(node: ElementContent): node is Element {
   return node.type === "element" && (node.tagName === "td" || node.tagName === "th");
 }
 
-function computeLayout(rows: readonly (readonly CellLayout[])[]): RowLayout[] {
-  const rowCount = rows.length;
-  let active: ActiveSpan[] = [];
+function computeLayout(rowGroups: readonly (readonly RowCells[])[]): RowLayout[] {
   const covered: number[] = [];
   const layouts: RowLayout[] = [];
   let width = 0;
 
-  for (let rowIndex = 0; rowIndex < rowCount; rowIndex++) {
-    const live = active.filter((span) => span.endRow > rowIndex);
-    // oxlint-disable-next-line unicorn/no-array-sort -- ES2022 target has no toSorted
-    live.sort((a, b) => a.start - b.start);
-    const added: ActiveSpan[] = [];
-    let cursor = 0;
-    let occupied = 0;
-    const cells: CellLayout[] = [];
-    for (const cell of rows[rowIndex]!) {
-      const slot = nextFree(cursor, live);
-      const colSpan = Math.min(spanValue(cell.colSpan), slot.available);
-      const rowSpan = Math.min(spanValue(cell.rowSpan), rowCount - rowIndex);
-      cells.push({ colSpan, rowSpan });
-      occupied += colSpan;
-      if (rowSpan > 1) {
-        added.push({
-          start: slot.column,
-          end: slot.column + colSpan,
-          endRow: rowIndex + rowSpan,
-        });
+  for (const rows of rowGroups) {
+    const rowCount = rows.length;
+    let active: ActiveSpan[] = [];
+    for (let rowIndex = 0; rowIndex < rowCount; rowIndex++) {
+      const live = active.filter((span) => span.endRow > rowIndex);
+      // oxlint-disable-next-line unicorn/no-array-sort -- ES2022 target has no toSorted
+      live.sort((a, b) => a.start - b.start);
+      const added: ActiveSpan[] = [];
+      let cursor = 0;
+      let occupied = 0;
+      const cells: CellLayout[] = [];
+      for (const cell of rows[rowIndex]!) {
+        const slot = nextFree(cursor, live);
+        const colSpan = Math.min(spanValue(cell.colSpan), slot.available);
+        const rowSpan = Math.min(spanValue(cell.rowSpan), rowCount - rowIndex);
+        cells.push({ colSpan, rowSpan });
+        occupied += colSpan;
+        if (rowSpan > 1) {
+          added.push({
+            start: slot.column,
+            end: slot.column + colSpan,
+            endRow: rowIndex + rowSpan,
+          });
+        }
+        cursor = slot.column + colSpan;
       }
-      cursor = slot.column + colSpan;
+      let end = cursor;
+      for (const span of live) {
+        end = Math.max(end, span.end);
+        occupied += span.end - span.start;
+      }
+      covered.push(occupied);
+      width = Math.max(width, end);
+      layouts.push({ cells, fillers: 0 });
+      active = [...live, ...added];
     }
-    let end = cursor;
-    for (const span of live) {
-      end = Math.max(end, span.end);
-      occupied += span.end - span.start;
-    }
-    covered.push(occupied);
-    width = Math.max(width, end);
-    layouts.push({ cells, fillers: 0 });
-    active = [...live, ...added];
   }
 
   if (width === 0 || width > MAX_FILLER_COLUMNS) {
@@ -108,21 +112,29 @@ function computeLayout(rows: readonly (readonly CellLayout[])[]): RowLayout[] {
 
 /**
  * 为表格行补全逻辑网格：按 rowspan/colspan 计算单元格占位，
- * 把跨行限制在当前表格内、把跨列限制在空闲区间内，并在行尾缺口补空单元格。
- * @param rows 直接构成表格行的 `<tr>` 元素，按源码顺序排列。
+ * 把跨行限制在当前行组内、把跨列限制在空闲区间内，并在行尾缺口补空单元格。
+ * 所有行组共用表格列宽与补位预算。
+ * @param rowGroups 按源码顺序排列的行组，每组包含直接的 `<tr>` 元素。
  * @param createFiller 创建空单元格元素。
  */
-export function applyTableLayout(rows: readonly Element[], createFiller: () => Element): void {
+export function applyTableLayout(
+  rowGroups: readonly (readonly Element[])[],
+  createFiller: () => Element,
+): void {
+  const rows = rowGroups.flat();
   if (rows.length === 0) {
     return;
   }
-  const rowCells = rows.map((row) => row.children.filter(isCell));
+  const groupCells = rowGroups.map((group) => group.map((row) => row.children.filter(isCell)));
+  const rowCells = groupCells.flat();
   const layouts = computeLayout(
-    rowCells.map((cells) =>
-      cells.map((cell) => ({
-        colSpan: numeric(cell.properties.colSpan) ?? 1,
-        rowSpan: numeric(cell.properties.rowSpan) ?? 1,
-      })),
+    groupCells.map((group) =>
+      group.map((cells) =>
+        cells.map((cell) => ({
+          colSpan: numeric(cell.properties.colSpan) ?? 1,
+          rowSpan: numeric(cell.properties.rowSpan) ?? 1,
+        })),
+      ),
     ),
   );
 

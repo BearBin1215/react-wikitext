@@ -1,5 +1,3 @@
-import { act } from "@testing-library/react";
-import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ParserConfig } from "@/configs";
@@ -7,6 +5,8 @@ import { restoreWikitextRenderSnapshot, serializeWikitextRenderSnapshot } from "
 import { WikitextView } from "@/view";
 import { flattenNodes, getSourceText } from "@/ast";
 import { configWithHtmlTags } from "../helpers/configs";
+import { expectStableHydration } from "../helpers/hydration";
+import fixtures from "../fixtures/mediawiki/cases.json";
 import {
   parse,
   prepare,
@@ -111,63 +111,27 @@ describe("block HTML pairing", () => {
   });
 
   it.each([
-    ["paragraphs", "<div><p>First<p>Second</div>", "p", ["First", "Second"]],
+    ["html-optional-paragraph-container", "p", ["First", "Second"]],
+    ["html-optional-paragraph-references-filled", "p", ["Before[1]", "After"]],
     [
-      "paragraph references",
-      "<p>Before<ref>Note</ref><references/>After",
-      "p",
-      ["Before[1]", "After"],
-    ],
-    [
-      "nested lists",
-      "<ul><li>Outer<ul><li>Inner one<li>Inner two</ul><li>Last</ul>",
+      "html-optional-list-nested",
       "li",
       ["OuterInner oneInner two", "Inner one", "Inner two", "Last"],
     ],
-    [
-      "definitions",
-      "<dl><dt>Term<dd>Meaning<dt>Next<dd>Other</dl>",
-      "dt, dd",
-      ["Term", "Meaning", "Next", "Other"],
-    ],
-    [
-      "table rows and cells",
-      "<table><tr><th>One<th>Two<tr><td>First<td>Second</table>",
-      "th, td",
-      ["One", "Two", "First", "Second"],
-    ],
-    [
-      "multiline cells closed by the table",
-      "<table><tr><td>First\nMiddle\nLast</table>",
-      "td > p",
-      ["Middle"],
-    ],
+    ["html-optional-definitions", "dt, dd", ["Term", "Meaning", "Next", "Other"]],
+    ["html-optional-table-rows", "th, td", ["One", "Two", "First", "Second"]],
+    ["html-optional-table-parent-close", "td > p", ["Middle"]],
   ] as const)(
-    "hydrates restored %s with omitted end tags without replacing server nodes",
-    async (_name, source, selector, texts) => {
-      const snapshot = prepare(source);
+    "hydrates restored %s without replacing server nodes",
+    async (id, selector, texts) => {
+      const snapshot = prepare(fixtures.cases[id]);
       const container = document.createElement("div");
       container.innerHTML = renderToString(<WikitextView snapshot={snapshot} />);
-      const serverNodes = Array.from(container.querySelectorAll(selector));
-      expect(serverNodes.map((node) => node.textContent)).toEqual(texts);
+      expect(Array.from(container.querySelectorAll(selector), (node) => node.textContent)).toEqual(
+        texts,
+      );
       const restored = restoreWikitextRenderSnapshot(serializeWikitextRenderSnapshot(snapshot));
-      const errors: unknown[] = [];
-      let root: ReturnType<typeof hydrateRoot> | undefined;
-      try {
-        await act(async () => {
-          root = hydrateRoot(container, <WikitextView snapshot={restored} />, {
-            onRecoverableError: (error) => errors.push(error),
-          });
-        });
-        expect(errors).toEqual([]);
-        const clientNodes = Array.from(container.querySelectorAll(selector));
-        expect(clientNodes).toHaveLength(serverNodes.length);
-        clientNodes.forEach((node, index) => expect(node).toBe(serverNodes[index]));
-      } finally {
-        if (root) {
-          await act(async () => root?.unmount());
-        }
-      }
+      await expectStableHydration(container, <WikitextView snapshot={restored} />, selector);
     },
   );
 
@@ -240,19 +204,7 @@ describe("block HTML pairing", () => {
       "CAPTION",
       "TBODY",
     ]);
-    const errors: unknown[] = [];
-    let root: ReturnType<typeof hydrateRoot> | undefined;
-    try {
-      await act(async () => {
-        root = hydrateRoot(container, view, { onRecoverableError: (error) => errors.push(error) });
-      });
-      expect(errors).toEqual([]);
-      expect(container.querySelector("table")).toBe(table);
-    } finally {
-      if (root) {
-        await act(async () => root?.unmount());
-      }
-    }
+    await expectStableHydration(container, view, "table, tbody, tr, td");
   });
 
   it("hydrates restored HTML paragraphs without replacing the server nodes", async () => {
@@ -261,26 +213,12 @@ describe("block HTML pairing", () => {
     );
     const container = document.createElement("div");
     container.innerHTML = renderToString(<WikitextView snapshot={snapshot} />);
-    const paragraphs = Array.from(container.querySelectorAll("p"));
-    expect(paragraphs.map((node) => node.textContent)).toEqual(["second", "b"]);
+    expect(Array.from(container.querySelectorAll("p"), (node) => node.textContent)).toEqual([
+      "second",
+      "b",
+    ]);
     const restored = restoreWikitextRenderSnapshot(serializeWikitextRenderSnapshot(snapshot));
-    const errors: unknown[] = [];
-    let root: ReturnType<typeof hydrateRoot> | undefined;
-    try {
-      await act(async () => {
-        root = hydrateRoot(container, <WikitextView snapshot={restored} />, {
-          onRecoverableError: (error) => errors.push(error),
-        });
-      });
-      expect(errors).toEqual([]);
-      Array.from(container.querySelectorAll("p")).forEach((node, index) => {
-        expect(node).toBe(paragraphs[index]);
-      });
-    } finally {
-      if (root) {
-        await act(async () => root?.unmount());
-      }
-    }
+    await expectStableHydration(container, <WikitextView snapshot={restored} />, "p");
   });
 
   it.each(["text", "one\n\ntwo"])("keeps an unclosed container through EOF: %s", (content) => {

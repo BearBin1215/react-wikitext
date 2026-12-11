@@ -5,8 +5,7 @@ import { needsBlockNormalization } from "./block-policy";
 
 interface HtmlBoundary {
   readonly index: number;
-  /** 后续开标签隐式结束当前元素；该标签仍由父容器处理。 */
-  readonly implicit: boolean;
+  readonly kind: "explicit" | "implicit" | "unclosed";
 }
 
 /** 查找可隐式闭合的元素；嵌套列表、定义列表和表格分别构成独立作用域。 */
@@ -67,9 +66,10 @@ export function findHtmlBoundary(
   nodes: readonly WikitextSyntaxNode[],
   index: number,
   limit: number,
-): HtmlBoundary | undefined {
+): HtmlBoundary {
   const stack = [htmlTagName(nodes[index]!)];
-  for (let cursor = index + 1; cursor < nodes.length; cursor++) {
+  let cursor = index + 1;
+  for (; cursor < nodes.length; cursor++) {
     const candidate = nodes[cursor]!;
     if (candidate.range[0] >= limit) {
       break;
@@ -88,7 +88,7 @@ export function findHtmlBoundary(
     if (candidate.type === "html" && isClosingHtml(candidate)) {
       const match = stack.lastIndexOf(tag);
       if (match === 0) {
-        return { index: cursor, implicit: false };
+        return { index: cursor, kind: "explicit" };
       }
       if (match > 0) {
         stack.length = match;
@@ -103,7 +103,7 @@ export function findHtmlBoundary(
     if (!opaque && closesParagraph) {
       const paragraph = paragraphEnd(stack);
       if (paragraph === 0) {
-        return { index: cursor, implicit: true };
+        return { index: cursor, kind: "implicit" };
       }
       if (paragraph > 0) {
         stack.length = paragraph;
@@ -116,7 +116,7 @@ export function findHtmlBoundary(
       // 行开标签同时结束当前单元格与行，因此需要依次关闭作用域内的元素。
       for (let match = impliedEnd(stack, tag); match >= 0; match = impliedEnd(stack, tag)) {
         if (match === 0) {
-          return { index: cursor, implicit: true };
+          return { index: cursor, kind: "implicit" };
         }
         stack.length = match;
       }
@@ -125,5 +125,5 @@ export function findHtmlBoundary(
       stack.push(tag);
     }
   }
-  return undefined;
+  return { index: cursor, kind: "unclosed" };
 }

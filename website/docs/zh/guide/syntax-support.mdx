@@ -31,7 +31,7 @@ description: 常见 wikitext 构造在默认管线中的输出与状态速查。
 | `;`、`:`                       | 渲染 | `<dl>` / `<dt>` / `<dd>`              | 支持 `; term : definition` 与紧凑写法                        |
 | `{\| … \|}`                    | 渲染 | `<table><caption>…</caption><tbody>…` | 单元格使用 `<th>` / `<td>`                                   |
 | 表格、行、单元格属性           | 渲染 | 白名单属性                            | `style` 仅保留安全子集；事件属性、`id` 丢弃                  |
-| `colspan`、`rowspan`           | 渲染 | 逻辑网格 + 填充单元格                 | 范围限制在表格内；填充单元格带兼容类名                       |
+| `colspan`、`rowspan`           | 渲染 | 逻辑网格 + 填充单元格                 | wikitext 表格的跨行范围不越过表题；填充单元格带兼容类名      |
 | 标记不配对的 wikitext 嵌套表格 | 降级 | 源码卡片                              | 整表降级；标记配对完整的嵌套表格与 HTML `<table>` 嵌套可渲染 |
 | 表格内 `data-*`                | 渲染 | 保留安全值                            | 拒绝库保留的 `data-node-id` 等名称                           |
 

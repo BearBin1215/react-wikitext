@@ -255,13 +255,12 @@ function paragraphElement(
   return before ? [placeholder, ...paragraphs] : [...paragraphs, placeholder];
 }
 
-/** wiki 段落与源码 p 共用引用列表分段，避免浏览器重建无效的段落嵌套。 */
+/** 在非空引用列表处分段，保留段落属性与来源，避免生成 <p><div>。 */
 function splitParagraphContent(
   converted: readonly ElementContent[],
   node: WikitextNode,
   properties: Properties,
 ): ElementContent[] {
-  // 空引用列表直接消失；有输出时才在标记处拆分段落，避免生成 <p><div>。
   const paragraphs: ElementContent[] = [];
   let inline: ElementContent[] = [];
   const flush = (): void => {
@@ -971,28 +970,34 @@ function tableElement(
   node: Extract<WikitextNode, { type: "table" }>,
 ): ElementContent[] {
   const properties = sourceProperties(context, node, "table");
-  const caption = node.children.find((child) => child.type === "tableCaption");
-  const captionElement = caption
-    ? element(
-        "caption",
-        withClassName(sourceProperties(context, caption, "caption"), "wikitext-table__caption"),
-        convertChildren(context, caption.children),
-        caption,
-      )
-    : undefined;
-
   const before: ElementContent[] = [];
-  const rowElements: Element[] = [];
+  const children: Element[] = [];
+  const rowGroups: Element[][] = [];
+  let rows: Element[] | undefined;
   for (const row of node.children) {
     if (row.type === "tableCaption") {
+      children.push(
+        element(
+          "caption",
+          withClassName(sourceProperties(context, row, "caption"), "wikitext-table__caption"),
+          convertChildren(context, row.children),
+          row,
+        ),
+      );
+      rows = undefined;
       continue;
     }
     if (row.type !== "tableRow") {
       before.push(...convertChildren(context, [row]));
       continue;
     }
+    if (!rows) {
+      rows = [];
+      rowGroups.push(rows);
+      children.push(element("tbody", { className: ["wikitext-table__body"] }, rows));
+    }
     const rowProperties = sourceProperties(context, row, "tr");
-    rowElements.push(
+    rows.push(
       element(
         "tr",
         withClassName(rowProperties, "wikitext-table__row"),
@@ -1016,7 +1021,7 @@ function tableElement(
       ),
     );
   }
-  applyTableLayout(rowElements, () =>
+  applyTableLayout(rowGroups, () =>
     element("td", { className: ["wikitext-table__cell", "wikitext-table__cell--filler"] }, []),
   );
 
@@ -1025,12 +1030,7 @@ function tableElement(
     element(
       "table",
       { ...withClassName(properties, "wikitext-table"), dataNodeId: node.id },
-      [
-        ...(captionElement ? [captionElement] : []),
-        ...(rowElements.length > 0
-          ? [element("tbody", { className: ["wikitext-table__body"] }, rowElements)]
-          : []),
-      ],
+      children,
       node,
     ),
   ];
@@ -1086,7 +1086,7 @@ function htmlElement(
       const rows = children.filter(
         (child): child is Element => child.type === "element" && child.tagName === "tr",
       );
-      applyTableLayout(rows, () =>
+      applyTableLayout([rows], () =>
         element("td", { className: ["wikitext-table__cell--filler"] }, []),
       );
     }

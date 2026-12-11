@@ -2,8 +2,11 @@ import { writeFileSync } from "node:fs";
 import { prepareWikitext, serializeWikitextRenderSnapshot } from "react-wikitext/hast";
 import { parseWikitext } from "react-wikitext/parse";
 import { OPTIONAL_HTML_SOURCE } from "../optional-html.mjs";
+import { TABLE_CAPTIONS_SOURCE } from "../table-captions.mjs";
 
-const document = parseWikitext("== Head ==\n[[A|label]]" + OPTIONAL_HTML_SOURCE);
+const document = parseWikitext(
+  "== Head ==\n[[A|label]]" + OPTIONAL_HTML_SOURCE + TABLE_CAPTIONS_SOURCE,
+);
 const prepared = prepareWikitext(document, {
   resolveLink: () => ({ href: "/wiki/A" }),
 });

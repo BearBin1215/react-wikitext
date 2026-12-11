@@ -58,16 +58,16 @@ function buildRow(
   buildBlocks: NormalizeBlockBuilder,
   depth: number,
 ): WikitextNode {
-  const range: readonly [number, number] =
-    cells.length > 0 ? [cells[0]!.range[0], cells[cells.length - 1]!.range[1]] : [0, 0];
+  const range: readonly [number, number] = [
+    row?.range[0] ?? cells[0]!.range[0],
+    cells[cells.length - 1]!.range[1],
+  ];
   return {
     type: "tableRow",
     id: "",
     attributes: row ? syntaxAttributes(row) : [],
     children: cells.map((cell) => buildCell(context, cell, buildBlocks, depth)),
-    ...(row
-      ? nodeLocation(context, { syntax: row })
-      : nodeLocation(context, { origin: { range } })),
+    ...nodeLocation(context, { origin: { range, ...(row ? { syntaxId: row.id } : {}) } }),
   };
 }
 
@@ -133,9 +133,9 @@ export function normalizeTable(
     };
   }
 
-  let caption: WikitextNode | undefined;
   const children: WikitextNode[] = [];
-  let implicit: WikitextSyntaxNode[] = [];
+  let cells: WikitextSyntaxNode[] = [];
+  let rowSyntax: WikitextSyntaxNode | undefined;
   let explicitRow = false;
 
   // 散落正文保留在原行位置；HAST 按此顺序分配引用和外链编号后再移到表格之前。
@@ -148,51 +148,44 @@ export function normalizeTable(
     );
   };
 
-  const flushImplicit = (): void => {
-    if (implicit.length > 0) {
-      children.push(buildRow(context, undefined, implicit, buildBlocks, depth));
-      implicit = [];
+  const flushRow = (): void => {
+    if (cells.length > 0) {
+      children.push(buildRow(context, rowSyntax, cells, buildBlocks, depth));
+      cells = [];
+      rowSyntax = undefined;
+    }
+  };
+
+  const collect = (child: WikitextSyntaxNode): void => {
+    if (child.type === "table-inter") {
+      flushRow();
+      collectInterstitial(child);
+    } else if (child.type === "td") {
+      if (child.props.subtype === "caption") {
+        // 表题结束已有单元格的行；尚未开始的显式行仍保留其属性。
+        flushRow();
+        children.push(buildCaption(context, child));
+      } else {
+        cells.push(child);
+      }
     }
   };
 
   for (const child of node.children) {
-    if (child.type === "table-inter") {
-      flushImplicit();
-      collectInterstitial(child);
-      continue;
-    }
-    if (child.type === "td" && child.props.subtype === "caption") {
-      caption ??= buildCaption(context, child);
-      continue;
-    }
-    if (child.type === "td") {
-      implicit.push(child);
-      continue;
-    }
     if (child.type === "tr") {
       explicitRow = true;
-      flushImplicit();
-      const cells: WikitextSyntaxNode[] = [];
+      flushRow();
+      rowSyntax = child;
       for (const cell of child.children) {
-        if (cell.type === "table-inter") {
-          collectInterstitial(cell);
-          continue;
-        }
-        if (cell.type !== "td") {
-          continue;
-        }
-        if (cell.props.subtype === "caption") {
-          caption ??= buildCaption(context, cell);
-          continue;
-        }
-        cells.push(cell);
+        collect(cell);
       }
-      if (cells.length > 0) {
-        children.push(buildRow(context, child, cells, buildBlocks, depth));
-      }
+      flushRow();
+      rowSyntax = undefined;
+    } else {
+      collect(child);
     }
   }
-  flushImplicit();
+  flushRow();
   if (!explicitRow && !children.some((child) => child.type === "tableRow")) {
     // 没有任何行标记的空表格（含只有 caption 的表格）生成一个空单元格。
     children.push({
@@ -207,7 +200,7 @@ export function normalizeTable(
     type: "table",
     id: "",
     attributes: syntaxAttributes(node),
-    children: [...(caption ? [caption] : []), ...children],
+    children,
     ...nodeLocation(context, { syntax: node }),
   };
 }

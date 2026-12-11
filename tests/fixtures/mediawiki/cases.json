@@ -84,6 +84,18 @@
     "html-paragraph-references-empty": "<p>Before<references/>After</p>",
     "html-optional-table-row-close": "<table><tr><td>First\nMiddle\nLast</tr></table>",
     "html-optional-table-parent-close": "<table><tr><td>First\nMiddle\nLast</table>",
-    "html-optional-table-eof": "<table><tr><td>First\nMiddle\nLast"
+    "html-optional-table-eof": "<table><tr><td>First\nMiddle\nLast",
+    "table-caption-after-cell": "{|\n| a<ref>A</ref>\n|+ cap<ref>C</ref>\n| b<ref>B</ref>\n|}\n<references/>",
+    "table-caption-inside-row": "{|\n|- class=before\n| a<ref>A</ref>\n|+ cap<ref>C</ref>\n| b<ref>B</ref>\n|}\n<references/>",
+    "table-caption-before-row-cells": "{|\n|- class=before\n|+ cap<ref>C</ref>\n| b<ref>B</ref>\n|}\n<references/>",
+    "table-caption-after-orphan": "{|\nintro<ref>I</ref>\n|+ cap<ref>C</ref>\n| a<ref>A</ref>\n|}\n<references/>",
+    "table-caption-between-rows": "{|\n| a<ref>A</ref>\n|- class=next\nintro<ref>I</ref>\n|+ cap<ref>C</ref>\n| b<ref>B</ref>\n|}\n<references/>",
+    "table-caption-multiple": "{|\n| a<ref>A</ref>\n|+ first<ref>C</ref>\n| b<ref>B</ref>\n|+ second<ref>D</ref>\n| c<ref>E</ref>\n|}\n<references/>",
+    "table-caption-consecutive-only": "{|\n|+ first<ref>A</ref>\n|+ second<ref>B</ref>\n|}\n<references/>",
+    "table-caption-after-last-cell": "{|\n| a<ref>A</ref>\n|+ cap<ref>C</ref>\n|}\n<references/>",
+    "table-caption-autonumber": "{|\n| [https://example.org/a]\n|+ [https://example.org/c]\n| [https://example.org/b]\n|}",
+    "table-caption-named-references": "{|\n| a<ref name=x>first</ref>\n|+ cap<ref name=x/>\n| b<ref>second</ref>\n|}\n<references/>",
+    "table-caption-nested": "{|\n| outer<ref>outer</ref>\n{|\n| inner<ref>inner</ref>\n|+ inner caption<ref>inner caption</ref>\n| after inner<ref>after inner</ref>\n|}\n|+ outer caption<ref>outer caption</ref>\n| after outer<ref>after outer</ref>\n|}\n<references/>",
+    "table-caption-empty-rows": "{|\n|-\n|+ cap<ref>C</ref>\n|-\n| b<ref>B</ref>\n|}\n<references/>"
   }
 }

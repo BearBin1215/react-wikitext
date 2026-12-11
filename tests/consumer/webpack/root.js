@@ -5,9 +5,12 @@ import { Wikitext } from "react-wikitext";
 import "react-wikitext/styles.css";
 import { SOURCE } from "./fixture.js";
 import { OPTIONAL_HTML_SOURCE } from "../optional-html.mjs";
+import { TABLE_CAPTIONS_SOURCE } from "../table-captions.mjs";
 
 const root = globalThis.document.getElementById("root");
 if (!root) {
   throw new Error("missing root");
 }
-createRoot(root).render(createElement(Wikitext, { source: SOURCE + OPTIONAL_HTML_SOURCE }));
+createRoot(root).render(
+  createElement(Wikitext, { source: SOURCE + OPTIONAL_HTML_SOURCE + TABLE_CAPTIONS_SOURCE }),
+);
