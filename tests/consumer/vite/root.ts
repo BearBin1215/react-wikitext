@@ -6,6 +6,7 @@ import "react-wikitext/styles.css";
 import { SOURCE } from "./fixture";
 import { OPTIONAL_HTML_SOURCE } from "../optional-html.mjs";
 import { TABLE_CAPTIONS_SOURCE } from "../table-captions.mjs";
+import { REFERENCE_SPACING_SOURCE } from "../reference-spacing.mjs";
 
 const root = globalThis.document.getElementById("root");
 if (!root) {
@@ -14,6 +15,6 @@ if (!root) {
 createRoot(root).render(
   createElement(Wikitext, {
     className: "wikitext-theme",
-    source: SOURCE + OPTIONAL_HTML_SOURCE + TABLE_CAPTIONS_SOURCE,
+    source: SOURCE + OPTIONAL_HTML_SOURCE + TABLE_CAPTIONS_SOURCE + REFERENCE_SPACING_SOURCE,
   }),
 );

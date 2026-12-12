@@ -10,6 +10,7 @@ import { WikitextFragment, WikitextView } from "@/view";
 import { restoreWikitextSnapshot, serializeWikitextSnapshot } from "@/ast";
 import { ZH_CONFIG } from "../helpers/configs";
 import { parse, renderedParagraphs, renderViewWithConfig } from "../helpers/parse";
+import { expectStableHydration } from "../helpers/hydration";
 
 function render(
   source: string,
@@ -445,6 +446,13 @@ describe("references", () => {
     ["a\n<references/>\n text", ["a"]],
     ["a\n<references/>\n__NOTOC__\n\n\nb", ["a", "<br/>", "<br/>b"]],
     ["a\n<references/>\n[[Category:C]]\n\nb", ["a", "<br/>b"]],
+    ["== Heading ==\n\n<references/>\n\nText", ["<br/>Text"]],
+    ["== Heading ==\n<references/>\nText", ["Text"]],
+    ["== Heading ==\n<references/>\n\n\nText", ["<br/>", "Text"]],
+    ["== Heading ==\n\n<references/>\n\n<references/>\nText", ["<br/>", "Text"]],
+    ["----\n<references/>\n\nText", ["<br/>Text"]],
+    ["* Item\n<references/>\n\nText", ["<br/>Text"]],
+    ["<div>Block</div>\n<references/>\n\nText", ["<br/>Text"]],
   ])("counts standalone empty lists as blank lines in %j", (source, expected) => {
     expect(renderedParagraphs(source)).toEqual(expected);
   });
@@ -463,19 +471,25 @@ describe("references", () => {
     expect(next).toContain("<p><br/>b</p>");
   });
 
-  it("preserves empty-list spacing through parse and render snapshot round trips", () => {
-    const parsed = parse("a\n<references/>\n\nb", { retainSyntax: false });
-    const restored = restoreWikitextSnapshot(
-      JSON.parse(JSON.stringify(serializeWikitextSnapshot(parsed))),
-    );
-    const prepared = prepareWikitext(restored);
-    expect(prepared.ast).toEqual(restored.ast);
-    const snapshot = restoreWikitextRenderSnapshot(
-      JSON.parse(JSON.stringify(serializeWikitextRenderSnapshot(prepared))),
-    );
-    const html = renderToStaticMarkup(<WikitextView snapshot={snapshot} />);
-    expect(html).toContain("<p><br/>b</p>");
-  });
+  it.each(["a\n<references/>\n\nb", "== Heading ==\n\n<references/>\n\nb"])(
+    "preserves empty-list spacing through snapshot round trips and hydration in %j",
+    async (source) => {
+      const parsed = parse(source, { retainSyntax: false });
+      const restored = restoreWikitextSnapshot(
+        JSON.parse(JSON.stringify(serializeWikitextSnapshot(parsed))),
+      );
+      const prepared = prepareWikitext(restored);
+      expect(prepared.ast).toEqual(restored.ast);
+      const snapshot = restoreWikitextRenderSnapshot(
+        JSON.parse(JSON.stringify(serializeWikitextRenderSnapshot(prepared))),
+      );
+      const html = renderToStaticMarkup(<WikitextView snapshot={snapshot} />);
+      expect(html).toContain("<p><br/>b</p>");
+      const container = document.createElement("div");
+      container.innerHTML = html;
+      await expectStableHydration(container, <WikitextView snapshot={snapshot} />, "p, br");
+    },
+  );
 
   it("reports conflicting directions even when the first use has no content", () => {
     const root = new JSDOM(

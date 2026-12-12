@@ -841,7 +841,8 @@ export function normalizeBlocks(
         // 块级结构本身跨过首行，单元格首行到此结束。
         endCellFirstLine();
       }
-      line = lineState(source[blockEnd - 1] !== "\n", true);
+      // 标题的 heading-trail 只吸收末尾分隔换行之前的空行，下一换行仍结束标题所在行。
+      line = lineState(node.type === "heading" || source[blockEnd - 1] !== "\n", true);
       if (line.visible && (wasDetached || !banned)) {
         // 块级结构之后的同行文字进入散落文字状态；禁止标签不会清除已有的散落文字状态。
         line.detached = true;
