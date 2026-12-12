@@ -39,6 +39,11 @@ const sourceAliases = [
   { find: /^react-wikitext\/configs$/u, replacement: librarySource("configs/index.ts") },
   { find: /^react-wikitext\/devtools$/u, replacement: librarySource("devtools/index.ts") },
   { find: /^react-wikitext\/styles\.css$/u, replacement: librarySource("styles/view.css") },
+  {
+    find: /^react-wikitext\/components\.css$/u,
+    replacement: librarySource("styles/components.css"),
+  },
+  { find: /^react-wikitext\/tokens\.css$/u, replacement: librarySource("styles/tokens.css") },
   { find: /^react-wikitext\/devtools\.css$/u, replacement: librarySource("styles/devtools.css") },
 ];
 
@@ -55,6 +60,8 @@ const distAliases = [
   { find: /^react-wikitext\/configs$/u, replacement: libraryDist("configs.js") },
   { find: /^react-wikitext\/devtools$/u, replacement: libraryDist("devtools.js") },
   { find: /^react-wikitext\/styles\.css$/u, replacement: libraryDist("styles.css") },
+  { find: /^react-wikitext\/components\.css$/u, replacement: libraryDist("components.css") },
+  { find: /^react-wikitext\/tokens\.css$/u, replacement: libraryDist("tokens.css") },
   { find: /^react-wikitext\/devtools\.css$/u, replacement: libraryDist("devtools.css") },
 ];
 

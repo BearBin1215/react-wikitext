@@ -181,7 +181,7 @@ test.describe("@consumer view", () => {
     const errors = collectErrors(page);
     await page.goto("/view-vite/");
     await expect(page.locator("h2")).toHaveText("Head");
-    await expect(page.locator(".wikitext-link").first()).toHaveText("label");
+    await expect(page.locator('a[href="/wiki/A"]').first()).toHaveText("label");
     await expectOptionalHtml(page);
     await expectTableCaptions(page);
     expect(await parserInitialized(page)).toBe(false);
@@ -192,7 +192,7 @@ test.describe("@consumer view", () => {
     const errors = collectErrors(page);
     await page.goto("/view-webpack/");
     await expect(page.locator("h2")).toHaveText("Head");
-    await expect(page.locator(".wikitext-link").first()).toHaveText("label");
+    await expect(page.locator('a[href="/wiki/A"]').first()).toHaveText("label");
     await expectOptionalHtml(page);
     await expectTableCaptions(page);
     expect(await parserInitialized(page)).toBe(false);

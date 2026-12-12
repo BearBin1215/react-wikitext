@@ -276,7 +276,7 @@ export function App() {
                         <p>{prepareError.message}</p>
                       </div>
                     ) : prepared ? (
-                      <WikitextView snapshot={prepared} {...viewProps} />
+                      <WikitextView className="wikitext-theme" snapshot={prepared} {...viewProps} />
                     ) : parseError ? (
                       <div className="pg-preview-error" role="alert">
                         <strong>{parseError.code ?? parseError.name}</strong>

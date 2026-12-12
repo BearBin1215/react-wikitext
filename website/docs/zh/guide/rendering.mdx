@@ -39,7 +39,7 @@ const source = `== 第一节 ==
 [[Category:示例分类]]`;
 
 export default function Demo() {
-  return <Wikitext source={source} lang="zh-CN" />;
+  return <Wikitext className="wikitext-theme" source={source} lang="zh-CN" />;
 }
 ```
 
@@ -66,13 +66,13 @@ export default function Demo() {
 文件节点默认输出占位结构：
 
 ```html
-<figure class="wikitext-file wikitext-file--block mw-default-size" typeof="mw:File/Thumb">
+<figure class="wikitext-file wikitext-file--placeholder mw-default-size" typeof="mw:File/Thumb">
   <span class="wikitext-file__label">File: Example.png</span>
-  <figcaption class="wikitext-file__caption">说明文字</figcaption>
+  <figcaption>说明文字</figcaption>
 </figure>
 ```
 
-- 缩略图、framed 与带水平对齐的文件用块级 `<figure>`；普通行内文件用 `<span class="wikitext-file">`，即使单独成行也不会升级为块级。缩略图默认右浮动（RTL 左浮动），`mw-halign-*` 可覆盖。
+- 缩略图、framed 与带水平对齐的文件用块级 `<figure>`；普通行内文件用 `<span>`，即使单独成行也不会升级为块级。缩略图默认右浮动（RTL 左浮动），`mw-halign-*` 可覆盖。
 - 行内文件不显示说明文字；块级始终输出 `figcaption`（可为空）。说明文字来自真实子树，内部链接与模板占位会递归渲染。
 - 没有可用 `link=` 时，`resolveLink` 命中 `File:{name}` 会把图片包在 `a.mw-file-description` 中。
 - 只有 `resolveImage` 返回 `src` 且通过 `http:` / `https:` 校验时才生成 `<img loading="lazy" decoding="async">`；宽高限制在 1–4096。
@@ -97,7 +97,7 @@ export default function Demo() {
 
 ## 分类与重定向
 
-- 分类不进入正文，按源码顺序汇总到文末 `div#catlinks.catlinks.wikitext-categories`；分类名去掉命名空间前缀，下划线显示为空格，排序键不显示。分类标题与条目在 `resolveLink` 命中时输出链接。
+- 分类不进入正文，按源码顺序汇总到文末 `div#catlinks.catlinks`；分类名去掉命名空间前缀，下划线显示为空格，排序键不显示。分类标题与条目在 `resolveLink` 命中时输出链接。
 - 首行 `#REDIRECT` 渲染为重定向横幅并跳过后续正文，不自动加载目标页。
 
 ## HTML

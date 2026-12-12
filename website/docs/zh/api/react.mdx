@@ -17,7 +17,7 @@ description: 根入口的源码组件 Wikitext、属性与错误处理。
 import { Wikitext } from "react-wikitext";
 import "react-wikitext/styles.css";
 
-<Wikitext source={source} lang="zh-CN" />;
+<Wikitext className="wikitext-theme" source={source} lang="zh-CN" />;
 ```
 
 源码组件在内部完成解析、准备与渲染，只支持同步管线。
@@ -61,6 +61,7 @@ interface WikitextProps extends Omit<WikitextViewProps, "snapshot"> {
 
 ```tsx
 <Wikitext
+  className="wikitext-theme"
   source={source}
   onRenderError={(error, { node }) => {
     reportError(error, { nodeType: node.type, nodeId: node.id });
@@ -72,6 +73,7 @@ interface WikitextProps extends Omit<WikitextViewProps, "snapshot"> {
 
 ```tsx
 <Wikitext
+  className="wikitext-theme"
   source={source}
   onError={(error, info) => console.error(info.stage, error.code)}
   fallback={<p>内容加载失败</p>}

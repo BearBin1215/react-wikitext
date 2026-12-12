@@ -175,6 +175,7 @@ interface WikitextDiagnostic {
 
 ```tsx
 <Wikitext
+  className="wikitext-theme"
   source={source}
   onPrepared={(snapshot) => {
     for (const diagnostic of snapshot.diagnostics) {

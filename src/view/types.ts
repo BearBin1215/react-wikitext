@@ -164,7 +164,7 @@ export interface WikitextViewProps {
   readonly dir?: "ltr" | "rtl";
   /** 标题 id 的前缀；未传时由 React 生成的实例 id 提供，保证多实例不冲突。 */
   readonly idPrefix?: string;
-  /** 追加到容器根元素的类名；与 `containerProps.className` 合并。 */
+  /** 追加到容器根元素的类名；与 `containerProps.className` 合并。`wikitext-theme` 启用完整主题，`wikitext-ui` 仅启用专有界面；需导入对应 CSS。 */
   readonly className?: string;
   /** 传给容器元素的其他属性；`children` 会被组件替换，`className` 会并入根元素类名。 */
   readonly containerProps?: Omit<HTMLAttributes<HTMLDivElement>, "dangerouslySetInnerHTML">;

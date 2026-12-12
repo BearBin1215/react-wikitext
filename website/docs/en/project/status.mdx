@@ -22,6 +22,19 @@ Installation is covered in [Quick start](../guide/quick-start.mdx).
 This site describes the main branch and may include unreleased changes. Run `npm view react-wikitext version engines dependencies` to check the version installed by default from npm and its runtime requirements. For an existing project, use its lockfile and the metadata of the installed package. Documentation sources for older versions are available under the corresponding GitHub version tags.
 :::
 
+## Unreleased: body DOM and optional theme
+
+Body output now uses semantic HTML and MediaWiki classes, and the library theme requires an explicit class. This is a breaking change and requires a new minor release during 0.x.
+
+- **Enable the theme**: pages using `styles.css` must add `wikitext-theme` to `Wikitext`, `WikitextView`, or an ancestor. The root class `wikitext-view` no longer enables the theme. MediaWiki gadgets can use site styles directly.
+- **Enable library interfaces only**: import `react-wikitext/components.css` and add `wikitext-ui` to style library-specific templates, placeholders, galleries, and errors while keeping host control of body content. The full theme includes these rules, and both entries include theme variables.
+- **Adjust style priority**: body and library interface selectors use `:where()` to lower specificity, so consumers can override them with simple container selectors. Use CSS `@import … layer(...)` to opt into cascade layers when ordering reset, library, and application styles.
+- **Update selectors**: paragraphs, lists, tables, and source HTML no longer receive generic `wikitext-*` classes. References use `.reference`, `.references`, and `.mw-cite-backlink`; the TOC uses `.toc`, categories use `.catlinks`, and resolved images use compatibility classes such as `.mw-file-element`. Library-specific placeholders, errors, and galleries keep their prefixes.
+- **Heading structure**: headings use `.mw-heading > h1`–`h6`, with the primary anchor on the heading element and legacy fallback anchors in empty spans inside it. Update code that relies on `.mw-headline` or direct child relationships.
+- **Rebuild snapshots**: `RENDER_SCHEMA_VERSION` increases from `4` to `5`; old render snapshots cannot be restored. Prepare them again from parsed snapshots and update cache keys. Use the same package version on the server and client. AST and compilation schema versions are unchanged.
+
+See [Styling and components](../guide/customization.mdx#styles) for examples and host styling guidance.
+
 ## Upgrading from 0.6.x to 0.7.0
 
 0.7.0 changes the event interface required of custom Worker adapters and fixes preview scheduling and rendering behavior, so it belongs to a new minor series. Node and React support, the default parser, and all schema versions remain unchanged.
@@ -87,7 +100,7 @@ Upgrading the parser changes AST shape, source ranges, and the rendering baselin
 | ---------------------------- | ----- | ------------------ |
 | `AST_SCHEMA_VERSION`         | `3`   | Semantic AST       |
 | `SYNTAX_SCHEMA_VERSION`      | `2`   | Source syntax tree |
-| `RENDER_SCHEMA_VERSION`      | `4`   | Render snapshot    |
+| `RENDER_SCHEMA_VERSION`      | `5`   | Render snapshot    |
 | `COMPILATION_SCHEMA_VERSION` | `1`   | Compilation        |
 | `SOURCE_GRAPH_VERSION`       | `1`   | Source graph       |
 

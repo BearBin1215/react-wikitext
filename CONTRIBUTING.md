@@ -33,7 +33,7 @@ pnpm install
 
 ## 样式
 
-库样式源码在 `src/styles/`，使用原生 CSS 嵌套，构建时由 lightningcss 展开为平铺规则。只使用标准嵌套（`&`、后代/子代、规则内 `@media`），不要使用 Sass 的 `&--` / `&__` 拼接；playground 与文档示例会让浏览器直接解析源码。模块顺序与规则内声明顺序见[开发约定](.agents/docs/development.md)。
+库样式源码在 `src/styles/`，使用原生 CSS 嵌套，构建时由 lightningcss 打包依赖并展开为平铺规则。`content.css`、`components.css` 分别维护正文主题和专有界面；`view.css` 组合二者并发布为完整主题。只使用标准嵌套（`&`、后代/子代、规则内 `@media`），不要使用 Sass 的 `&--` / `&__` 拼接；playground 与文档示例会让浏览器直接解析源码。模块顺序与规则内声明顺序见[开发约定](.agents/docs/development.md)。
 
 ## 文档
 

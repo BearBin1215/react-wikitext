@@ -84,7 +84,7 @@ describe("table captions", () => {
     );
     const html = renderView(["{|", ...groups, "|}"].join("\n"));
     expect(html).not.toContain("wikitext-table__cell--filler");
-    expect(html.match(/<caption /gu)).toHaveLength(12);
-    expect(html.match(/<td /gu)).toHaveLength(1212);
+    expect(html.match(/<caption\b/gu)).toHaveLength(12);
+    expect(html.match(/<td\b/gu)).toHaveLength(1212);
   });
 });

@@ -30,6 +30,10 @@ React is a peer dependency, `>=18.2 <20`. Import the stylesheet once:
 import "react-wikitext/styles.css";
 ```
 
+Add `className="wikitext-theme"` to containers that need the library theme. When using a MediaWiki site's styles, you can omit both the theme class and stylesheet import.
+
+To preserve host body styles while styling library interfaces such as template placeholders, galleries, and errors, use `react-wikitext/components.css` with `className="wikitext-ui"`. The full theme includes these rules, so import only one. Both entries provide low-specificity defaults and support CSS `@import … layer(...)` for host cascade ordering; see [Styling and components](./website/docs/en/guide/customization.mdx).
+
 ## Quick start
 
 The `Wikitext` component from the root entry handles parsing, preparation, and rendering with the default parser and configuration:
@@ -39,7 +43,7 @@ import { Wikitext } from "react-wikitext";
 import "react-wikitext/styles.css";
 
 export function Article() {
-  return <Wikitext source={source} parseOptions={{ pageName: "Example" }} lang="zh-CN" />;
+  return <Wikitext className="wikitext-theme" source={source} parseOptions={{ pageName: "Example" }} lang="zh-CN" />;
 }
 ```
 
@@ -60,7 +64,7 @@ const parsed = parser.parse(source, { pageName: "Example" });
 const prepared = prepareWikitext(parsed);
 
 export function Article() {
-  return <WikitextView snapshot={prepared} lang="zh-CN" />;
+  return <WikitextView className="wikitext-theme" snapshot={prepared} lang="zh-CN" />;
 }
 ```
 

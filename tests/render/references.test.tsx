@@ -20,7 +20,7 @@ function render(
 }
 
 function listPart(html: string): string {
-  const index = html.indexOf('class="mw-references-wrap wikitext-references');
+  const index = html.indexOf('class="mw-references-wrap');
   return index === -1 ? "" : html.slice(index);
 }
 
@@ -103,19 +103,17 @@ describe("references", () => {
     expect(textOf(html)).toContain("[2]");
     expect(list).toContain('id="cite_note-1"');
     expect(list).toContain('id="cite_note-2"');
-    expect(list).toContain('class="references wikitext-references__list"');
+    expect(list).toContain('class="references"');
     expect(html).toContain('id="cite_ref-1"');
-    expect(html).toContain('class="reference wikitext-ref"');
+    expect(html).toContain('class="reference"');
     expect(list).toContain('role="doc-endnotes"');
-    expect(list).toContain('class="mw-references-wrap wikitext-references"');
+    expect(list).toContain('class="mw-references-wrap"');
     expect(list).toContain('class="mw-cite-backlink"');
     expect(list).toContain('class="reference-text"');
     expect(list.indexOf("first")).toBeLessThan(list.indexOf("second"));
     expect(list).toContain('href="/wiki/L"');
     expect(list).toContain("Template not expanded: T");
-    expect(html.indexOf('class="mw-references-wrap wikitext-references')).toBeGreaterThan(
-      html.indexOf("second"),
-    );
+    expect(html.indexOf('class="mw-references-wrap')).toBeGreaterThan(html.indexOf("second"));
   });
 
   it("reuses named refs and renders groups separately", () => {
@@ -123,9 +121,9 @@ describe("references", () => {
       '<ref name="a">x</ref><ref name="a"/><ref name="a">y</ref><ref group="g">z</ref>',
     );
     const dom = new JSDOM(html);
-    expect(html.match(/class="wikitext-references__item"/gu)).toHaveLength(2);
-    expect(dom.window.document.querySelectorAll(".wikitext-references")).toHaveLength(2);
-    expect(html).toContain('data-wikitext-references="g"');
+    expect(html.match(/class="references"/gu)).toHaveLength(2);
+    expect(dom.window.document.querySelectorAll("[role='doc-endnotes']")).toHaveLength(2);
+    expect(html).not.toContain("data-wikitext-references");
     expect(textOf(html)).toContain("[1]");
     expect(textOf(html)).toContain("[g 1]");
     expect(html.match(/href="#cite_note-a-1"/gu)).toHaveLength(3);
@@ -177,8 +175,9 @@ describe("references", () => {
   it("renders block content inside reference notes", () => {
     const html = render("<ref>\n* a\n* b\n</ref>");
     const list = listPart(html);
-    expect(list).toContain('class="wikitext-list wikitext-list--ul"');
-    expect(list.match(/<li[^>]*class="wikitext-list__item"/gu)).toHaveLength(2);
+    const container = document.createElement("div");
+    container.innerHTML = list;
+    expect(container.querySelectorAll(".reference-text > ul > li")).toHaveLength(2);
     expect(html).not.toContain("Unsupported node");
   });
 
@@ -196,9 +195,7 @@ describe("references", () => {
   });
 
   it("ignores classes from source HTML when identifying reference structures", () => {
-    const html = render(
-      'a<ref>x</ref>\n<ol class="references wikitext-references__list"><li class="wikitext-references__item">fake</li></ol>',
-    );
+    const html = render('a<ref>x</ref>\n<ol class="references"><li>fake</li></ol>');
     expect(html.match(/id="cite_note-1"/gu)).toHaveLength(1);
   });
 
@@ -243,9 +240,10 @@ describe("references", () => {
       ["refs-cite_ref-x_2-0", "[1]"],
       ["refs-cite_ref-x_2-1", "[1]"],
     ]);
-    expect([...root.querySelectorAll(".wikitext-references__item")].map((node) => node.id)).toEqual(
-      ["refs-cite_note-x-1", "refs-cite_note-x-2"],
-    );
+    expect([...root.querySelectorAll("ol.references > li")].map((node) => node.id)).toEqual([
+      "refs-cite_note-x-1",
+      "refs-cite_note-x-2",
+    ]);
     expect(
       [...root.querySelectorAll(".mw-cite-backlink a")].map((node) => node.getAttribute("href")),
     ).toEqual([
@@ -294,7 +292,7 @@ describe("references", () => {
     const root = new JSDOM(
       render('<ref name="x"/><references/><ref name="x">later</ref><references/>'),
     ).window.document;
-    expect(root.querySelectorAll(".wikitext-references")).toHaveLength(2);
+    expect(root.querySelectorAll("[role='doc-endnotes']")).toHaveLength(2);
     expect(root.querySelector("#cite_note-x-1 .mw-ext-cite-error")).not.toBeNull();
     expect(root.querySelector("#cite_note-x-2 .reference-text")?.textContent).toBe("later");
   });
@@ -335,7 +333,7 @@ describe("references", () => {
       render('<ref name="x">note</ref><references name="bad"/><ref name="x"/><references/>'),
     ).window.document;
     expect(root.querySelectorAll(".mw-ext-cite-error")).toHaveLength(1);
-    expect(root.querySelectorAll(".wikitext-references")).toHaveLength(1);
+    expect(root.querySelectorAll("[role='doc-endnotes']")).toHaveLength(1);
     expect(root.querySelectorAll(".mw-cite-backlink a")).toHaveLength(2);
   });
 
@@ -415,9 +413,10 @@ describe("references", () => {
   it("keeps anchors distinct for names with the same normalized spelling", () => {
     const root = new JSDOM(render('<ref name="x__ y">A</ref><ref name="x_ y">B</ref><references/>'))
       .window.document;
-    expect([...root.querySelectorAll(".wikitext-references__item")].map((node) => node.id)).toEqual(
-      ["cite_note-x_y-1", "cite_note-x_y-2"],
-    );
+    expect([...root.querySelectorAll("ol.references > li")].map((node) => node.id)).toEqual([
+      "cite_note-x_y-1",
+      "cite_note-x_y-2",
+    ]);
     expect(
       [...root.querySelectorAll("sup.reference a")].map((node) => node.getAttribute("href")),
     ).toEqual(["#cite_note-x_y-1", "#cite_note-x_y-2"]);
@@ -426,7 +425,7 @@ describe("references", () => {
   it("removes an empty inline list without splitting the surrounding paragraph", () => {
     const root = new JSDOM(render("abc<references/>def<ref>later</ref>")).window.document;
     expect([...root.querySelectorAll("p")].map((node) => node.textContent)).toEqual(["abcdef[1]"]);
-    expect(root.querySelectorAll(".wikitext-references")).toHaveLength(1);
+    expect(root.querySelectorAll("[role='doc-endnotes']")).toHaveLength(1);
   });
 
   it.each<[string, string[]]>([
@@ -452,16 +451,16 @@ describe("references", () => {
 
   it("counts an unmatched group's empty list without consuming other notes", () => {
     const html = render('a<ref>source</ref>\n<references group="g"/>\n\nb');
-    expect(html).toContain('<p class="wikitext-paragraph"><br/>b</p>');
+    expect(html).toContain("<p><br/>b</p>");
     expect(html).toContain('id="cite_note-1"');
   });
 
   it("resets blank-line counting when the list has content", () => {
     const html = render("a<ref>source</ref>\n<references/>\n\nb");
-    expect(html).toContain('<p class="wikitext-paragraph">b</p>');
+    expect(html).toContain("<p>b</p>");
     expect(html).not.toContain("<br/>");
     const next = render("a<ref>source</ref>\n<references/>\n<references/>\n\nb");
-    expect(next).toContain('<p class="wikitext-paragraph"><br/>b</p>');
+    expect(next).toContain("<p><br/>b</p>");
   });
 
   it("preserves empty-list spacing through parse and render snapshot round trips", () => {
@@ -475,7 +474,7 @@ describe("references", () => {
       JSON.parse(JSON.stringify(serializeWikitextRenderSnapshot(prepared))),
     );
     const html = renderToStaticMarkup(<WikitextView snapshot={snapshot} />);
-    expect(html).toContain('<p class="wikitext-paragraph"><br/>b</p>');
+    expect(html).toContain("<p><br/>b</p>");
   });
 
   it("reports conflicting directions even when the first use has no content", () => {
@@ -483,9 +482,9 @@ describe("references", () => {
       render('<ref name="x" dir="rtl"/><ref name="x" dir="ltr">body</ref><references/>'),
     ).window.document;
     expect(root.querySelectorAll(".mw-ext-cite-error")).toHaveLength(1);
-    expect(
-      root.querySelector(".wikitext-references__item")?.classList.contains("mw-cite-dir-ltr"),
-    ).toBe(true);
+    expect(root.querySelector("ol.references > li")?.classList.contains("mw-cite-dir-ltr")).toBe(
+      true,
+    );
   });
 
   it("normalizes underscores across the name and occurrence separator", () => {

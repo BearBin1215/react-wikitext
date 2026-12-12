@@ -114,14 +114,6 @@ export function classNames(...names: string[]): string[] {
   return names.flatMap((name) => name.split(/\s+/u)).filter(Boolean);
 }
 
-/** 合并 class 名，保留已有顺序。 */
-export function withClassName(properties: Properties, ...names: string[]): Properties {
-  return {
-    ...properties,
-    className: classNames(...names, ...((properties.className as string[] | undefined) ?? [])),
-  };
-}
-
 /** 读取节点在所属文本源中的源码。 */
 export function sourceOf(context: BuildContext, node: WikitextNode): string {
   return getSourceText(context.document, node);

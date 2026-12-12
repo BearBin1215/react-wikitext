@@ -5,19 +5,83 @@ description: Theme variables, labels, heading anchors, plugins, and component ov
 
 # Styling and Components
 
-The library emits stable `wikitext-*` classes and a set of CSS variables. Page structure, labels, heading anchors, and component appearance can all be adjusted without patching the library.
+The library renders body content with semantic HTML and MediaWiki classes, with an optional theme, CSS variables, and component overrides.
 
 ## Styles
 
-Import the page stylesheet once:
+Choose a stylesheet for the host:
+
+| Entry                           | Opt-in class     | Purpose                                                     |
+| ------------------------------- | ---------------- | ----------------------------------------------------------- |
+| `react-wikitext/styles.css`     | `wikitext-theme` | Full body theme, including library interfaces and variables |
+| `react-wikitext/components.css` | `wikitext-ui`    | Library interfaces and variables; keeps host body styles    |
+| `react-wikitext/tokens.css`     | None             | Theme variables only                                        |
+
+Import the full theme and add `wikitext-theme` to the container:
 
 ```tsx
 import "react-wikitext/styles.css";
+
+<Wikitext source={source} className="wikitext-theme" />;
 ```
 
-- The library sets no global element styles; page typography inherits from the host.
-- The root container is `div.wikitext-view`; library classes start with `wikitext-` and some MediaWiki compatibility classes are preserved.
+- `wikitext-theme` enables body typography and library interfaces; `wikitext-ui` enables only library interfaces. `styles.css` includes the rules from `components.css`, so import only one. Both entries include variables and work as standalone stylesheets.
+- Importing CSS alone does not enable typography or interface styles. `data-wikitext-theme="dark"` only changes variables and still requires the relevant opt-in class. The full theme inherits the host font family; the interfaces-only entry also preserves host body font size and line height.
+- The root always has `wikitext-view`, which identifies the view without enabling styles. You can also place the theme class on an ancestor containing multiple views.
+- Paragraphs, lists, tables, and source HTML use native tags and preserve allowed source classes. Headings use `.mw-heading > h1`–`h6`, with the primary anchor on the heading element. External links, references, the TOC, categories, and resolved images use MediaWiki classes such as `external`, `reference`, `references`, `toc`, `catlinks`, and `mw-file-element`.
+- Library-specific interfaces such as unexpanded templates, file placeholders, unknown nodes, render errors, and custom galleries keep `wikitext-*` classes. To customize body content, use tags or the corresponding MediaWiki classes under your container.
 - Apart from the fixed `display:none` on the TOC toggle checkbox, inline styles keep only whitelisted layout and appearance declarations; unsafe values are dropped whole. Under strict CSP, allow `style-src` as needed.
+
+### Using a MediaWiki site's styles
+
+When rendering inside an existing `.mw-parser-output` container, use the skin and site styles directly:
+
+```tsx
+<Wikitext source={source} lang="en" />
+```
+
+For a mount outside the article, add the content classes required by the site, such as `mw-parser-output`, to the host element. Appearance depends on the skin, extensions, and loaded style modules; matching classes do not load MediaWiki modules automatically. For library-specific placeholders and galleries, use the standalone entry below or replace them through `semanticComponents`:
+
+```tsx
+import "react-wikitext/components.css";
+
+<Wikitext source={source} className="wikitext-ui" lang="en" />;
+```
+
+This entry styles unexpanded templates, file placeholders, custom galleries, extension source panels, unknown nodes, render errors, and library-generated structural helpers. It does not change the base appearance of regular paragraphs, headings, lists, tables, or MediaWiki media, references, TOCs, and categories.
+
+To use this library's theme in one gadget region, import `styles.css` and add `wikitext-theme` only to that region. Its styles can coexist with the host article.
+
+### Override priority
+
+Internal selectors for body and library interface styles use `:where()`, retaining only the opt-in class specificity of `0-1-0`; pseudo-element rules have `0-1-1`. Base, state, and modifier rules override each other in source order. Application styles can usually override them with a container class and a tag, or a single class selector, without repeating a full library selector:
+
+```css
+/* After the library styles; later declarations win at equal specificity. */
+.article td {
+  padding: 0.5em;
+}
+
+.article .wikitext-template {
+  border-radius: 0;
+}
+```
+
+Default styles do not use a named layer. To order resets, library styles, and application styles with cascade layers, import the entry from your application CSS and remove direct JavaScript imports of the same library entry:
+
+```css
+@layer reset, wikitext, app;
+@import "./reset.css" layer(reset);
+@import "react-wikitext/components.css" layer(wikitext);
+
+@layer app {
+  .wikitext-template {
+    border-radius: 0;
+  }
+}
+```
+
+For the full theme, change the import to `react-wikitext/styles.css`. For normal declarations, later layers take priority over earlier ones, and unlayered rules take priority over all named layers. Place resets in a layer too when they need to follow this order. This does not change the priority of source inline styles. The TOC toggle checkbox retains the necessary `!important` to override its fixed inline `display:none`.
 
 ### CSS variables
 
@@ -34,7 +98,7 @@ import "react-wikitext/styles.css";
 | `--wikitext-danger`         | Errors and blocked content |
 | `--wikitext-font-mono`      | Monospace text             |
 
-Variables are defined on `:root` and can be overridden on any ancestor:
+Default variables use the zero-specificity selector `:where(:root)`, and the dark preset also uses zero specificity. Override them on the root or any ancestor:
 
 ```css
 .article-theme {
@@ -46,7 +110,7 @@ Variables are defined on `:root` and can be overridden on any ancestor:
 
 Dark themes can override the same variables through `[data-wikitext-theme="dark"]` or the host's own selector.
 
-Variables are published separately in `react-wikitext/tokens.css`. When you need to inject them into another scope, or already load the full stylesheet elsewhere, import only that file instead of duplicating `styles.css`:
+Variables are published separately in `react-wikitext/tokens.css`. Import it when you only need variables. The full theme, library interface stylesheet, and devtools stylesheet already include them:
 
 ```tsx
 import "react-wikitext/tokens.css"; // variables only
@@ -60,7 +124,7 @@ import "react-wikitext/tokens.css"; // variables only
   source={source}
   lang="en"
   dir="ltr"
-  className="article"
+  className="wikitext-theme article"
   containerProps={{ "data-page": "example" }}
 />
 ```
@@ -73,6 +137,7 @@ All user-visible placeholders and notices come from `labels`. Prepare options ac
 
 ```tsx
 <Wikitext
+  className="wikitext-theme"
   source={source}
   prepareOptions={{
     labels: {
@@ -130,6 +195,7 @@ export default function Demo() {
   return (
     <div className="labels-theme">
       <Wikitext
+        className="wikitext-theme"
         source={source}
         lang="en"
         prepareOptions={{
@@ -184,6 +250,7 @@ Overrides have the following precedence:
 
 ```tsx
 <WikitextView
+  className="wikitext-theme"
   snapshot={prepared}
   components={{
     blockquote: ({ children, className }) => (
@@ -211,7 +278,11 @@ function TemplateCard({ displayName, node }: WikitextTemplateComponentProps) {
   );
 }
 
-<WikitextView snapshot={prepared} semanticComponents={{ template: TemplateCard }} />;
+<WikitextView
+  className="wikitext-theme"
+  snapshot={prepared}
+  semanticComponents={{ template: TemplateCard }}
+/>;
 ```
 
 Available semantic types and their extra props are in the [`/view` API](../api/view.mdx#component-overrides).
@@ -250,6 +321,7 @@ Custom nodes require extending `WikitextNodeMap` and registering a HAST converte
 
 ```tsx
 <Wikitext
+  className="wikitext-theme"
   source={source}
   prepareOptions={{
     wikitextPlugins: [

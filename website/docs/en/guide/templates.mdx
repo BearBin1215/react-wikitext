@@ -32,7 +32,7 @@ const compilation = await compiler.compile(
 );
 
 const prepared = prepareWikitext(compilation.snapshot);
-const view = <WikitextView snapshot={prepared} lang="en" />;
+const view = <WikitextView className="wikitext-theme" snapshot={prepared} lang="en" />;
 ```
 
 The preview below compares the default pipeline with the expanded result: the left side shows template placeholders, the right side the same source expanded by the compiler and prepared again.
@@ -102,11 +102,11 @@ export default function Demo() {
     <div style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
       <section style={pane}>
         <p style={label}>Default pipeline: placeholders</p>
-        <WikitextView snapshot={before} lang="en" />
+        <WikitextView className="wikitext-theme" snapshot={before} lang="en" />
       </section>
       <section style={pane}>
         <p style={label}>{error ? error : after ? `Expanded: ${status}` : "Expanding…"}</p>
-        {after ? <WikitextView snapshot={after} lang="en" /> : null}
+        {after ? <WikitextView className="wikitext-theme" snapshot={after} lang="en" /> : null}
       </section>
     </div>
   );

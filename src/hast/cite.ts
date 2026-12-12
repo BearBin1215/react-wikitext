@@ -16,9 +16,6 @@ import {
 } from "./primitives";
 import {
   REFERENCE_COLUMNS_CLASS,
-  REFERENCE_GROUP_PROPERTY,
-  REFERENCE_LIST_CLASS,
-  REFERENCE_SECTION_CLASS,
   REFERENCE_TEXT_CLASS,
   REFERENCE_WRAP_CLASS,
   referenceGroupName,
@@ -64,7 +61,7 @@ function message(
 function errorElement(context: BuildContext, text: string, node?: CiteNode): Element {
   return element(
     "span",
-    { className: ["error", "mw-ext-cite-error", "wikitext-reference-error"] },
+    { className: ["error", "mw-ext-cite-error"] },
     [textNode(context.labels.referenceError + ": " + text)],
     node,
   );
@@ -134,27 +131,26 @@ function referenceSup(
   node: WikitextReference,
 ): Element {
   const label = entry.group ? entry.group + " " + entry.number : String(entry.number);
+  const link = element(
+    "a",
+    {
+      href: "#" + referenceNoteId(entry),
+      ariaLabel: context.labels.reference + " " + label,
+    },
+    [
+      element("span", { className: ["cite-bracket"] }, [textNode("[")]),
+      textNode(label),
+      element("span", { className: ["cite-bracket"] }, [textNode("]")]),
+    ],
+  );
+  link.data = { wikitextReferenceLink: true };
   const sup = element(
     "sup",
     {
-      className: ["reference", "wikitext-ref"],
+      className: ["reference"],
       dataNodeId: node.id,
     },
-    [
-      element(
-        "a",
-        {
-          className: ["wikitext-ref__link"],
-          href: "#" + referenceNoteId(entry),
-          ariaLabel: context.labels.reference + " " + label,
-        },
-        [
-          element("span", { className: ["cite-bracket"] }, [textNode("[")]),
-          textNode(label),
-          element("span", { className: ["cite-bracket"] }, [textNode("]")]),
-        ],
-      ),
-    ],
+    [link],
   );
   sup.data = {
     wikitext: {
@@ -304,10 +300,7 @@ function renderSection(
         "li",
         {
           ...(group.orphans.length > 0 ? { value: String(entry.number) } : {}),
-          className: classNames(
-            "wikitext-references__item",
-            ...(entry.direction ? ["mw-cite-dir-" + entry.direction] : []),
-          ),
+          ...(entry.direction ? { className: ["mw-cite-dir-" + entry.direction] } : {}),
         },
         content,
       );
@@ -328,37 +321,33 @@ function renderSection(
     const list = element(
       "ol",
       {
-        className: classNames(
-          "references",
-          REFERENCE_LIST_CLASS,
-          ...(!responsive ? [REFERENCE_SECTION_CLASS] : []),
-        ),
+        className: ["references"],
         ...(!responsive
           ? {
               role: "doc-endnotes",
-              [REFERENCE_GROUP_PROPERTY]: group.name,
             }
           : {}),
       },
       items,
     );
-    return responsive
-      ? element(
-          "div",
-          {
-            className: classNames(
-              REFERENCE_WRAP_CLASS,
-              REFERENCE_SECTION_CLASS,
-              ...(group.entries.length + group.orphans.length > 10
-                ? [REFERENCE_COLUMNS_CLASS]
-                : []),
-            ),
-            role: "doc-endnotes",
-            [REFERENCE_GROUP_PROPERTY]: group.name,
-          },
-          [list],
-        )
-      : list;
+    list.data = {
+      wikitextReferenceList: true,
+      ...(!responsive ? { wikitextReferences: group.name } : {}),
+    };
+    if (!responsive) return list;
+    const section = element(
+      "div",
+      {
+        className: classNames(
+          REFERENCE_WRAP_CLASS,
+          ...(group.entries.length + group.orphans.length > 10 ? [REFERENCE_COLUMNS_CLASS] : []),
+        ),
+        role: "doc-endnotes",
+      },
+      [list],
+    );
+    section.data = { wikitextReferences: group.name };
+    return section;
   } finally {
     state.buildingList = false;
   }
@@ -418,7 +407,7 @@ export function referenceList(context: BuildContext, list: WikitextExtension): E
       }
       children.push(error);
     }
-    output.push(element("p", { className: ["wikitext-paragraph"] }, children));
+    output.push(element("p", {}, children));
   }
   return output;
 }

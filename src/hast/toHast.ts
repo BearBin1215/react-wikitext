@@ -21,7 +21,6 @@ import {
   textNode,
   TOC_STATE,
   unknownElement,
-  withClassName,
   type BuildContext,
   type LinkState,
   type ReferenceState,
@@ -29,9 +28,8 @@ import {
 import { extensionElement } from "./extensions";
 import { referenceElement, referenceList, remainingReferences } from "./cite";
 import { fragmentHref, headingAnchors } from "./anchors";
-import { REFERENCE_GROUP_PROPERTY } from "./references";
+import { isReferenceSection } from "./references";
 import { applyTableLayout } from "./tableLayout";
-import { TOC_DATA_PROPERTY, TOC_PLACEHOLDER_CLASS } from "./toc";
 import { clampDimension, sanitizeHref, sanitizeImageUrl } from "./sanitize";
 import { isExternalHref } from "../shared/url";
 import { isBlankAscii } from "../shared/whitespace";
@@ -97,14 +95,7 @@ function isTocSwitch(node: WikitextNode): boolean {
 
 /** 显式 `__TOC__` 的占位；放置位置与阈值由 finalize 统一决定。 */
 function tocPlaceholder(): Element {
-  return element(
-    "div",
-    {
-      className: [TOC_PLACEHOLDER_CLASS],
-      [TOC_DATA_PROPERTY]: "explicit",
-    },
-    [],
-  );
+  return { ...element("div", {}, []), data: { wikitextToc: { marker: "explicit" } } };
 }
 
 function isIgnorableInline(node: WikitextNode): boolean {
@@ -165,7 +156,6 @@ function categoriesFooter(
   const label = element(
     labelHref ? "a" : "span",
     {
-      className: ["wikitext-categories__label"],
       title: "Special:Categories",
       ...(labelHref ? { href: labelHref } : {}),
     },
@@ -175,7 +165,7 @@ function categoriesFooter(
     "div",
     {
       id: "catlinks",
-      className: ["catlinks", "wikitext-categories"],
+      className: ["catlinks"],
       role: "navigation",
       dataMw: "interface",
     },
@@ -184,22 +174,21 @@ function categoriesFooter(
         "div",
         {
           id: "mw-normal-catlinks",
-          className: ["mw-normal-catlinks", "wikitext-categories__inner"],
+          className: ["mw-normal-catlinks"],
         },
         [
           label,
           textNode(": "),
           element(
             "ul",
-            { className: ["wikitext-categories__list"], role: "list" },
+            { role: "list" },
             categories.map((category) => {
               const target = categoryTitle(category.target);
               const href = resolveInternalHref(context, category, target, target);
-              return element("li", { className: ["wikitext-categories__item"] }, [
+              return element("li", {}, [
                 element(
                   href ? "a" : "span",
                   {
-                    className: ["wikitext-link", "wikitext-categories__link"],
                     title: titleText(target),
                     ...(href ? { href } : {}),
                   },
@@ -243,7 +232,7 @@ function paragraphElement(
     });
   }
   const converted = [...(leadingBlank ?? []), ...convertChildren(context, content)];
-  const paragraphs = splitParagraphContent(converted, node, { className: ["wikitext-paragraph"] });
+  const paragraphs = splitParagraphContent(converted, node, {});
   if (markerIndex < 0) {
     return paragraphs;
   }
@@ -285,8 +274,7 @@ function splitParagraphContent(
 function containsReferenceList(node: ElementContent): boolean {
   return (
     node.type === "element" &&
-    (node.properties[REFERENCE_GROUP_PROPERTY] !== undefined ||
-      node.children.some(containsReferenceList))
+    (isReferenceSection(node) || node.children.some(containsReferenceList))
   );
 }
 
@@ -296,7 +284,7 @@ function convertChildren(context: BuildContext, nodes: readonly WikitextNode[]):
   let blank: ElementContent[] = [];
   const flushBlank = (): void => {
     if (blank.length > 0) {
-      result.push(element("p", { className: ["wikitext-paragraph"] }, blank));
+      result.push(element("p", {}, blank));
       blank = [];
     }
   };
@@ -542,15 +530,14 @@ function linkElement(
   if (href !== null) {
     const className =
       node.kind === "internal"
-        ? classNames("wikitext-link", "wikitext-link--resolved", ...(missing ? ["new"] : []))
+        ? classNames(...(missing ? ["new"] : []))
         : classNames(
-            "wikitext-ext-link",
             "external",
             autonumber ? "autonumber" : node.kind === "bareExternal" ? "free" : "text",
           );
     // rel 与默认 target 由 finalize 统一处理；这里只保留 resolver 明确要求的打开方式。
     const properties: Properties = {
-      className,
+      ...(className.length > 0 ? { className } : {}),
       href,
       dataNodeId: node.id,
       ...(node.kind === "internal" ? { title: internalTitle } : {}),
@@ -652,9 +639,7 @@ function fileLinkElement(anchor: FileLinkAnchor, body: ElementContent): Element 
   return element(
     "a",
     {
-      className: anchor.description
-        ? ["mw-file-description", "wikitext-file__link"]
-        : ["wikitext-file__link"],
+      ...(anchor.description ? { className: ["mw-file-description"] } : {}),
       href: anchor.href,
       ...(anchor.title === undefined ? {} : { title: anchor.title }),
       ...(anchor.target === undefined ? {} : { target: anchor.target }),
@@ -750,7 +735,7 @@ function imageElement(context: BuildContext, node: WikitextFile): Element {
     const image = element(
       "img",
       {
-        className: ["wikitext-file__image", "mw-file-element"],
+        className: ["mw-file-element"],
         src,
         alt,
         ...(width === undefined ? {} : { width }),
@@ -786,7 +771,7 @@ function imageElement(context: BuildContext, node: WikitextFile): Element {
 
   // 行内图片也需转换说明内容，登记其中的引用并推进匿名外链编号。
   const caption = convertChildren(context, node.children);
-  const stateClass = src ? "wikitext-file--media" : "wikitext-file--placeholder";
+  const placeholderClasses = src ? [] : ["wikitext-file", "wikitext-file--placeholder"];
   // MediaWiki 按源码是否写了有效宽度决定 mw-default-size；resolver 返回的最终宽度不参与。
   const explicitWidth = parameters.width !== undefined;
   const mwClasses = [
@@ -796,23 +781,25 @@ function imageElement(context: BuildContext, node: WikitextFile): Element {
     ...(parameters.border ? ["mw-image-border"] : []),
     ...(parameters.className ? [parameters.className] : []),
   ];
+  const className = classNames(...placeholderClasses, ...mwClasses);
+  const classProperties = className.length > 0 ? { className } : {};
   const type = fileTypeof(parameters.format);
   if (blockLayout) {
     return element(
       "figure",
       {
-        className: classNames("wikitext-file", "wikitext-file--block", stateClass, ...mwClasses),
+        ...classProperties,
         typeof: type,
         dataNodeId: node.id,
       },
-      [body, element("figcaption", { className: ["wikitext-file__caption"] }, caption)],
+      [body, element("figcaption", {}, caption)],
       node,
     );
   }
   return element(
     "span",
     {
-      className: classNames("wikitext-file", "wikitext-file--inline", stateClass, ...mwClasses),
+      ...classProperties,
       typeof: type,
       dataNodeId: node.id,
     },
@@ -921,48 +908,18 @@ function listElement(
   >,
 ): Element {
   if (node.type === "definitionList") {
-    return element(
-      "dl",
-      { className: classNames("wikitext-list", "wikitext-list--dl") },
-      convertChildren(context, node.children),
-      node,
-    );
+    return element("dl", {}, convertChildren(context, node.children), node);
   }
   if (node.type === "listItem") {
-    return element(
-      "li",
-      { className: ["wikitext-list__item"] },
-      convertChildren(context, node.children),
-      node,
-    );
+    return element("li", {}, convertChildren(context, node.children), node);
   }
   if (node.type === "definitionTerm") {
-    return element(
-      "dt",
-      { className: ["wikitext-list__item"] },
-      convertChildren(context, node.children),
-      node,
-    );
+    return element("dt", {}, convertChildren(context, node.children), node);
   }
   if (node.type === "definitionDescription") {
-    return element(
-      "dd",
-      { className: ["wikitext-list__item"] },
-      convertChildren(context, node.children),
-      node,
-    );
+    return element("dd", {}, convertChildren(context, node.children), node);
   }
-  return element(
-    node.ordered ? "ol" : "ul",
-    {
-      className: classNames(
-        "wikitext-list",
-        node.ordered ? "wikitext-list--ol" : "wikitext-list--ul",
-      ),
-    },
-    convertChildren(context, node.children),
-    node,
-  );
+  return element(node.ordered ? "ol" : "ul", {}, convertChildren(context, node.children), node);
 }
 
 function tableElement(
@@ -979,7 +936,7 @@ function tableElement(
       children.push(
         element(
           "caption",
-          withClassName(sourceProperties(context, row, "caption"), "wikitext-table__caption"),
+          sourceProperties(context, row, "caption"),
           convertChildren(context, row.children),
           row,
         ),
@@ -994,19 +951,18 @@ function tableElement(
     if (!rows) {
       rows = [];
       rowGroups.push(rows);
-      children.push(element("tbody", { className: ["wikitext-table__body"] }, rows));
+      children.push(element("tbody", {}, rows));
     }
     const rowProperties = sourceProperties(context, row, "tr");
     rows.push(
       element(
         "tr",
-        withClassName(rowProperties, "wikitext-table__row"),
+        rowProperties,
         row.children.map((cell) => {
           if (cell.type !== "tableCell") {
             return textNode("");
           }
-          const cellProperties = sourceProperties(context, cell, cell.kind);
-          const cellNames = withClassName(cellProperties, "wikitext-table__cell");
+          const cellNames = sourceProperties(context, cell, cell.kind);
           if (cell.kind === "th" && cellNames.scope === undefined) {
             cellNames.scope = "col";
           }
@@ -1022,18 +978,10 @@ function tableElement(
     );
   }
   applyTableLayout(rowGroups, () =>
-    element("td", { className: ["wikitext-table__cell", "wikitext-table__cell--filler"] }, []),
+    element("td", { className: ["wikitext-table__cell--filler"] }, []),
   );
 
-  return [
-    ...before,
-    element(
-      "table",
-      { ...withClassName(properties, "wikitext-table"), dataNodeId: node.id },
-      children,
-      node,
-    ),
-  ];
+  return [...before, element("table", { ...properties, dataNodeId: node.id }, children, node)];
 }
 
 function htmlElement(
@@ -1069,12 +1017,7 @@ function htmlElement(
   const attributes = sourceProperties(context, node, node.tag);
   if (node.block) {
     const properties = {
-      ...withClassName(
-        attributes,
-        "wikitext-html-block",
-        `wikitext-html-${node.tag}`,
-        /^h[1-6]$/u.test(node.tag) ? "wikitext-heading" : "",
-      ),
+      ...attributes,
       dataNodeId: node.id,
     };
     const children = convertChildren(context, node.children);
@@ -1116,17 +1059,14 @@ function redirectElement(
   const href = resolveInternalHref(context, node, node.target, node.page, node.fragment);
   return element(
     "div",
-    { className: ["redirectMsg", "wikitext-redirect"], role: "note", dataNodeId: node.id },
+    { className: ["redirectMsg"], role: "note", dataNodeId: node.id },
     [
-      element("p", { className: ["wikitext-redirect__label"] }, [
-        textNode(`${context.labels.redirectTo}:`),
-      ]),
-      element("ul", { className: ["redirectText", "wikitext-redirect__list"] }, [
+      element("p", {}, [textNode(`${context.labels.redirectTo}:`)]),
+      element("ul", { className: ["redirectText"] }, [
         element("li", {}, [
           element(
             href ? "a" : "span",
             {
-              className: ["wikitext-redirect__target"],
               title,
               ...(href ? { href } : {}),
             },
@@ -1160,27 +1100,17 @@ function convert(
     case "text":
       return textNode(node.value, mark(node));
     case "heading":
-      return element(
-        `h${node.level}`,
-        { className: ["wikitext-heading"] },
-        convertChildren(context, node.children),
-        node,
-      );
+      return element(`h${node.level}`, {}, convertChildren(context, node.children), node);
     case "strong":
       return element("b", {}, convertChildren(context, node.children), node);
     case "emphasis":
       return element("i", {}, convertChildren(context, node.children), node);
     case "thematicBreak":
-      return element("hr", { className: ["wikitext-hr"], dataNodeId: node.id }, [], node);
+      return element("hr", { dataNodeId: node.id }, [], node);
     case "lineBreak":
       return element("br", {}, [], node);
     case "preformatted":
-      return element(
-        "pre",
-        { className: ["wikitext-pre"], dataNodeId: node.id },
-        convertChildren(context, node.children),
-        node,
-      );
+      return element("pre", { dataNodeId: node.id }, convertChildren(context, node.children), node);
     case "link":
       return linkElement(context, node);
     case "file":

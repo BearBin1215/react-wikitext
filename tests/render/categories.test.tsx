@@ -6,7 +6,7 @@ import { WikitextView } from "@/view";
 import { prepare, renderView } from "../helpers/parse";
 
 function categoryFooter(html: string): string {
-  const start = html.indexOf('class="catlinks wikitext-categories"');
+  const start = html.indexOf('class="catlinks"');
   return start < 0 ? "" : html.slice(start);
 }
 
@@ -29,10 +29,10 @@ describe("category footer", () => {
     expect(footer).toContain(">Beta<");
     expect(footer).toContain(">中文<");
     expect(footer).not.toContain("Sort key");
-    const paragraph = dom.window.document.querySelector("p.wikitext-paragraph");
+    const paragraph = dom.window.document.querySelector("p");
     expect(paragraph?.textContent).toContain("before");
     expect(paragraph?.textContent).toContain("after");
-    expect(dom.window.document.querySelectorAll(".wikitext-categories__item")).toHaveLength(3);
+    expect(dom.window.document.querySelectorAll(".catlinks li")).toHaveLength(3);
   });
 
   it("does not render categories from unexpanded template parameters", () => {
@@ -51,12 +51,8 @@ describe("category footer", () => {
       {},
       { resolveLink: (request) => ({ href: `/wiki/${request.target}` }) },
     );
-    expect(html).toContain(
-      '<a class="wikitext-categories__label" title="Special:Categories" href="/wiki/Special:Categories">',
-    );
-    expect(html).toContain(
-      '<a class="wikitext-link wikitext-categories__link" title="Category:Alpha" href="/wiki/Category:Alpha">',
-    );
+    expect(html).toContain('<a title="Special:Categories" href="/wiki/Special:Categories">');
+    expect(html).toContain('<a title="Category:Alpha" href="/wiki/Category:Alpha">');
   });
 
   it("normalizes category titles and labels", () => {
@@ -82,11 +78,13 @@ describe("category footer", () => {
   it("strips the newlines before a category link without breaking surrounding structures", () => {
     // MediaWiki 删除分类链接左侧的 `\n\s*`：列表不被打断，缩进行也不进入预格式化。
     const list = renderView("* a\n[[Category:X]]\n* b");
-    expect(list.match(/class="wikitext-list wikitext-list--ul"/gu)).toHaveLength(1);
-    expect(list.match(/class="wikitext-list__item"/gu)).toHaveLength(2);
+    expect(list.match(/<ul>/gu)).toHaveLength(1);
+    const container = document.createElement("div");
+    container.innerHTML = list;
+    expect(container.querySelectorAll(".wikitext-view > ul > li")).toHaveLength(2);
 
     const indented = renderView("a\n   [[Category:X]]\nb");
-    expect(indented).not.toContain("wikitext-pre");
+    expect(indented).not.toContain("<pre");
     expect(indented).toContain("a b");
   });
 });

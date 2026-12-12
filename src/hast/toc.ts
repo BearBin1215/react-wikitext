@@ -2,16 +2,20 @@ import type { Element, ElementContent, Properties } from "hast";
 import type { WikitextLabels } from "../ast/labels";
 import type { WikitextHeadingInfo } from "../ast/model";
 import { fragmentHref } from "./anchors";
+import { renderData } from "./metadata";
 
-/** 生成目录的 class；同时保留 MediaWiki 的 `toc` class 便于宿主样式复用。 */
-const TOC_CLASS = "wikitext-toc";
-/** 目录占位节点的 class；最终整理阶段替换为真实目录。 */
-export const TOC_PLACEHOLDER_CLASS = "wikitext-toc-placeholder";
 /** MediaWiki 默认在标题数达到该值时自动生成目录。 */
 export const TOC_AUTO_MIN_HEADINGS = 4;
 
-/** HAST 属性上的目录标记；源码 HTML 无法通过属性清洗写入该值。 */
-export const TOC_DATA_PROPERTY = "dataWikitextToc";
+/** 目录标记与列数只存入 HAST 元数据，不输出 DOM 属性。 */
+export interface TocData {
+  readonly marker: TocMarker | "toc";
+  readonly columns?: 1 | 2 | 3;
+}
+
+export function tocData(node: Element): TocData | undefined {
+  return renderData(node).wikitextToc;
+}
 export type TocMarker = "auto" | "explicit";
 
 interface TocEntry {
@@ -58,24 +62,18 @@ function tocEntryElement(entry: TocEntry, section: { value: number }): Element {
   section.value++;
   const depth = entry.number.split(".").length;
   const label: ElementContent[] = [
-    element("span", { className: ["tocnumber", "wikitext-toc__number"] }, [textNode(entry.number)]),
+    element("span", { className: ["tocnumber"] }, [textNode(entry.number)]),
     textNode(" "),
-    element("span", { className: ["toctext", "wikitext-toc__text"] }, [
-      textNode(entry.heading.text),
-    ]),
+    element("span", { className: ["toctext"] }, [textNode(entry.heading.text)]),
   ];
   const link: ElementContent =
     entry.heading.id === undefined
-      ? element("span", { className: ["wikitext-toc__link"] }, label)
-      : element(
-          "a",
-          { className: ["wikitext-toc__link"], href: fragmentHref(entry.heading.id) },
-          label,
-        );
+      ? element("span", {}, label)
+      : element("a", { href: fragmentHref(entry.heading.id) }, label);
   return element(
     "li",
     {
-      className: [`toclevel-${depth}`, `tocsection-${section.value}`, "wikitext-toc__item"],
+      className: [`toclevel-${depth}`, `tocsection-${section.value}`],
     },
     [
       link,
@@ -83,7 +81,7 @@ function tocEntryElement(entry: TocEntry, section: { value: number }): Element {
         ? [
             element(
               "ul",
-              { className: ["wikitext-toc__list"], role: "list" },
+              { role: "list" },
               entry.children.map((child) => tocEntryElement(child, section)),
             ),
           ]
@@ -112,14 +110,13 @@ export function buildToc(
   const entries = buildEntries(headings);
   assignNumbers(entries, "");
   const section = { value: 0 };
-  return element(
+  const toc = element(
     "div",
     {
       id: TOC_ID,
-      className: ["toc", TOC_CLASS, ...(columns > 1 ? [`wikitext-toc--columns-${columns}`] : [])],
+      className: ["toc", ...(columns > 1 ? [`wikitext-toc--columns-${columns}`] : [])],
       role: "navigation",
       ariaLabelledBy: [TOC_HEADING_ID],
-      [TOC_DATA_PROPERTY]: "toc",
     },
     [
       element(
@@ -134,7 +131,7 @@ export function buildToc(
         },
         [],
       ),
-      element("div", { className: ["toctitle", "wikitext-toc__title"] }, [
+      element("div", { className: ["toctitle"] }, [
         element("h2", { id: TOC_HEADING_ID }, [textNode(labels.toc)]),
         element("span", { className: ["toctogglespan"] }, [
           element(
@@ -151,9 +148,11 @@ export function buildToc(
       ]),
       element(
         "ul",
-        { className: ["wikitext-toc__list"], role: "list" },
+        { role: "list" },
         entries.map((entry) => tocEntryElement(entry, section)),
       ),
     ],
   );
+  toc.data = { wikitextToc: { marker: "toc", columns } satisfies TocData };
+  return toc;
 }

@@ -103,7 +103,7 @@ describe("block HTML pairing", () => {
   it("keeps self-closing elements from consuming the rest of their parent", () => {
     const root = document.createElement("div");
     root.innerHTML = render("<div><p/>After</div><table><tr><td/><td>Cell</td></tr></table>");
-    expect(root.querySelector(".wikitext-html-div")?.textContent).toBe("After");
+    expect(root.querySelector(".wikitext-view > div")?.textContent).toBe("After");
     expect(Array.from(root.querySelectorAll("td"), (node) => node.textContent)).toEqual([
       "",
       "Cell",
@@ -165,23 +165,23 @@ describe("block HTML pairing", () => {
 
   it("wraps blockquote text content in a paragraph like MediaWiki", () => {
     const html = render("<blockquote>quoted</blockquote>");
-    expect(html).toContain('<blockquote class="wikitext-html-block wikitext-html-blockquote"');
-    expect(html).toContain('<p class="wikitext-paragraph">quoted</p></blockquote>');
+    expect(html).toContain("<blockquote ");
+    expect(html).toContain("<p>quoted</p></blockquote>");
   });
   it("renders block div and nested paragraph without wrapping paragraphs twice", () => {
     const html = render('<div class="box"><p>para <b>b</b></p></div>');
-    expect(html).toContain('<div class="wikitext-html-block wikitext-html-div box"');
-    expect(html).toContain('<p class="wikitext-html-block wikitext-html-p"');
+    expect(html).toContain('<div class="box"');
+    expect(html).toContain("<p ");
     expect(html).toContain("<b>b</b>");
     expect(html.match(/<p /gu)).toHaveLength(1);
   });
 
   it("renders block tables with rows and cells", () => {
     const html = render('<table><tr><td class="c">a</td><td>b</td></tr></table>');
-    expect(html).toContain('<table class="wikitext-html-block wikitext-html-table"');
-    expect(html).toContain('<tr class="wikitext-html-block wikitext-html-tr"');
-    expect(html).toContain('<td class="wikitext-html-block wikitext-html-td c"');
-    expect(html.match(/<td /gu)).toHaveLength(2);
+    expect(html).toContain("<table ");
+    expect(html).toContain("<tr ");
+    expect(html).toContain('<td class="c"');
+    expect(html.match(/<td\b/gu)).toHaveLength(2);
   });
 
   it("hydrates native tables with implicit row groups without replacing the server nodes", async () => {
@@ -225,14 +225,14 @@ describe("block HTML pairing", () => {
     const root = document.createElement("div");
     root.innerHTML = render(`before\n<div>${content}`);
     expect(root.querySelector(".wikitext-view")?.lastElementChild?.tagName).toBe("DIV");
-    expect(root.querySelector(".wikitext-html-div")?.textContent?.replace(/\s+/gu, " ")).toBe(
+    expect(root.querySelector(".wikitext-view > div")?.textContent?.replace(/\s+/gu, " ")).toBe(
       content.replace(/\s+/gu, " "),
     );
-    expect(root.querySelectorAll(".wikitext-view > .wikitext-paragraph")).toHaveLength(1);
+    expect(root.querySelectorAll(".wikitext-view > p")).toHaveLength(1);
   });
 
   it.each([
-    ["heading", "== h ==", "h2"],
+    ["heading", "== h ==", ".mw-heading > h2"],
     ["list", "* a\n* b", "ul"],
     ["definition list", "; term : definition", "dl"],
     ["table", "{|\n|a||b\n|}", "table"],
@@ -242,7 +242,7 @@ describe("block HTML pairing", () => {
     root.innerHTML = render(`<div class="box">\n${content}\n</div>\nafter`);
     expect(root.querySelector(`.box > ${selector}`)).not.toBeNull();
     expect(root.querySelector(".wikitext-unknown")).toBeNull();
-    expect(root.querySelector(".wikitext-view > .wikitext-paragraph")?.textContent).toBe("after");
+    expect(root.querySelector(".wikitext-view > p")?.textContent).toBe("after");
   });
 
   it("pairs nested containers across wiki structures", () => {
@@ -250,7 +250,7 @@ describe("block HTML pairing", () => {
     root.innerHTML = render(
       '<div class="outer">\n== H ==\n<div class="inner">\n* item\n</div>\n----\n</div>',
     );
-    expect(root.querySelector(".outer > h2")).not.toBeNull();
+    expect(root.querySelector(".outer > .mw-heading > h2")).not.toBeNull();
     expect(root.querySelector(".outer > .inner > ul > li")?.textContent).toBe("item");
     expect(root.querySelector(".outer > hr")).not.toBeNull();
     expect(root.querySelector(".wikitext-unknown")).toBeNull();
@@ -277,22 +277,22 @@ describe("block HTML pairing", () => {
 
   it("keeps block HTML out of paragraphs", () => {
     const html = render("before\n<div>inside</div>\nafter");
-    expect(html).toContain('<p class="wikitext-paragraph">before</p>');
-    expect(html).toContain('<p class="wikitext-paragraph">after</p>');
+    expect(html).toContain("<p>before</p>");
+    expect(html).toContain("<p>after</p>");
     expect(html).not.toMatch(/<p[^>]*><div/gu);
   });
 
   it("keeps text around a nested block bare in a block container", () => {
     const html = render("<div>\na\nb <div>x</div> c\nd\n</div>");
-    expect(html).toContain('<p class="wikitext-paragraph">a</p>');
-    expect(html).toContain('b<div class="wikitext-html-block wikitext-html-div"');
-    expect(html).toContain('>x</div>c<p class="wikitext-paragraph">d</p>');
+    expect(html).toContain("<p>a</p>");
+    expect(html).toContain("b<div ");
+    expect(html).toContain(">x</div>c<p>d</p>");
   });
 
   it("keeps paragraphs around nested blocks inside blockquote", () => {
     const html = render("<blockquote>\na\nb <div>x</div> c\nd\n</blockquote>");
-    expect(html).toContain('<p class="wikitext-paragraph">b</p>');
-    expect(html).toContain('<p class="wikitext-paragraph">c</p>');
+    expect(html).toContain("<p>b</p>");
+    expect(html).toContain("<p>c</p>");
   });
 
   it("drops banned tags as a pair when configured", () => {
@@ -309,9 +309,7 @@ describe("block HTML pairing", () => {
 describe("line-based paragraph breaks around block HTML", () => {
   it("breaks the paragraph at the start of the line containing the block tag", () => {
     expect(renderedParagraphs("上一段文字\n前文<div>块</div>")).toEqual(["上一段文字", "前文"]);
-    expect(render("上一段文字\n前文<div>块</div>")).toContain(
-      '<p class="wikitext-paragraph">前文</p><div class="wikitext-html-block wikitext-html-div"',
-    );
+    expect(render("上一段文字\n前文<div>块</div>")).toContain("<p>前文</p><div ");
   });
 
   it("keeps text after the block in its own paragraph and restarts the next line", () => {
@@ -340,9 +338,9 @@ describe("line-based paragraph breaks around block HTML", () => {
 
   it("breaks before a stray block closing tag and restarts the next line", () => {
     const html = render("上一段文字\n前文</div>后文\n接着");
-    expect(html).toContain('<p class="wikitext-paragraph">上一段文字</p>');
-    expect(html).toContain('<p class="wikitext-paragraph">接着</p>');
-    expect(html.match(/<p class="wikitext-paragraph">/gu)).toHaveLength(3);
+    expect(html).toContain("<p>上一段文字</p>");
+    expect(html).toContain("<p>接着</p>");
+    expect(html.match(/<p>/gu)).toHaveLength(3);
   });
 
   it("continues bare text into a following line that also contains a block", () => {
@@ -354,9 +352,7 @@ describe("line-based paragraph breaks around block HTML", () => {
       "前文",
       "后文 再前文",
     ]);
-    expect(render("前文<div>x</div>后文\n再前文<div>y</div>")).toContain(
-      '<p class="wikitext-paragraph">后文 再前文</p><div class="wikitext-html-block wikitext-html-div"',
-    );
+    expect(render("前文<div>x</div>后文\n再前文<div>y</div>")).toContain("<p>后文 再前文</p><div ");
   });
 
   it("ends bare text before two blank lines or a plain line", () => {
@@ -372,13 +368,13 @@ describe("line-based paragraph breaks around block HTML", () => {
   it("continues bare text across a following stray closing tag", () => {
     const html = render("前文<div>x</div>后文\n再前文</div>后文2");
     // 未配对的闭合标签渲染为源码卡片；它不会断开所在段落。
-    expect(html.match(/<p class="wikitext-paragraph">/gu)).toHaveLength(2);
-    expect(html).toMatch(/<p class="wikitext-paragraph">后文[\s\S]*再前文[\s\S]*后文2<\/p>/u);
+    expect(html.match(/<p>/gu)).toHaveLength(2);
+    expect(html).toMatch(/<p>后文[\s\S]*再前文[\s\S]*后文2<\/p>/u);
   });
 
   it("does not wrap a lone unclosed inline tag in an empty paragraph", () => {
     expect(renderedParagraphs("<u><div>x</div></u>")).toEqual([]);
     expect(renderedParagraphs("文字\n\n<u><div>x</div></u>")).toEqual(["文字"]);
-    expect(render("<u><div>x</div></u>")).toContain('<div class="wikitext-html-block');
+    expect(render("<u><div>x</div></u>")).toContain('<div data-node-id="0.1">x</div>');
   });
 });

@@ -34,6 +34,8 @@
       "react-wikitext/configs": ["./src/configs/index.ts"],
       "react-wikitext/devtools": ["./src/devtools/index.ts"],
       "react-wikitext/styles.css": ["./src/styles/view.css"],
+      "react-wikitext/components.css": ["./src/styles/components.css"],
+      "react-wikitext/tokens.css": ["./src/styles/tokens.css"],
       "react-wikitext/devtools.css": ["./src/styles/devtools.css"]
     }
   },

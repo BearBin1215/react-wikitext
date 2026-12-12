@@ -25,7 +25,9 @@ function referenceNavigation(root: ParentNode): (string | null)[][] {
 
 function headingAnchorIds(root: ParentNode): string[] {
   return Array.from(
-    root.querySelectorAll(":is(h1, h2, h3, h4, h5, h6) > span[id]"),
+    root.querySelectorAll(
+      ":is(h1, h2, h3, h4, h5, h6)[id], :is(h1, h2, h3, h4, h5, h6) > span[id]",
+    ),
     (node) => node.id,
   );
 }

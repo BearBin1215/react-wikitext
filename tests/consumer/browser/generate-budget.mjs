@@ -35,20 +35,17 @@ if (diagnostics.length !== 45) {
   throw new Error(`Expected 45 filler diagnostics, received ${diagnostics.length}.`);
 }
 
-const html = renderToStaticMarkup(createElement(WikitextView, { snapshot: document }));
-const tokens = readFileSync(resolve("dist/tokens.css"), "utf8");
-const styles = readFileSync(resolve("dist/styles.css"), "utf8").replace(
-  /@import\s+["']\.\/tokens\.css["'];?/u,
-  "",
+const html = renderToStaticMarkup(
+  createElement(WikitextView, { snapshot: document, className: "wikitext-theme" }),
 );
+const styles = readFileSync(resolve("dist/styles.css"), "utf8");
 const page = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Budget regression</title>
-<style>${tokens}
-${styles}</style>
+<style>${styles}</style>
 <style>
 html, body { margin: 0; padding: 0; }
 body { padding: 16px; font-family: system-ui, sans-serif; }

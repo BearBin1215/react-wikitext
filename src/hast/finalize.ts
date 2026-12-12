@@ -9,19 +9,17 @@ import type {
 import { hasHastClass } from "../shared/hast";
 import { isExternalHref, isRelativeHref } from "../shared/url";
 import { headingAnchors } from "./anchors";
+import { renderData } from "./metadata";
 import { trimEndAscii, trimStartAscii } from "../shared/whitespace";
 import { resolveSafeRel } from "./rel";
 import {
-  REFERENCE_BACKLINK_CLASS,
-  REFERENCE_GROUP_PROPERTY,
-  REFERENCE_LIST_CLASS,
   REFERENCE_MW_BACKLINK_CLASS,
-  REFERENCE_SECTION_CLASS,
   REFERENCE_TEXT_CLASS,
+  isReferenceSection,
   referenceNoteId,
   referenceSupId,
 } from "./references";
-import { buildToc, TOC_DATA_PROPERTY, type TocMarker } from "./toc";
+import { buildToc, tocData, type TocMarker } from "./toc";
 import type { WikitextTocMode } from "./types";
 
 interface FinalizeOptions {
@@ -241,16 +239,8 @@ function referenceMeta(node: Element): ReferenceMeta | undefined {
 }
 
 function referenceGroupOf(node: Element): string {
-  const value = node.properties?.[REFERENCE_GROUP_PROPERTY];
+  const value = renderData(node).wikitextReferences;
   return typeof value === "string" ? value : "";
-}
-
-/** 只有库生成的引用节点才带内部 data 标记；源码 HTML 无法写入该保留属性。 */
-function isReferenceSection(node: Element): boolean {
-  return (
-    hasHastClass(node, REFERENCE_SECTION_CLASS) &&
-    typeof node.properties[REFERENCE_GROUP_PROPERTY] === "string"
-  );
 }
 
 function referenceKey(group: string, key: number): string {
@@ -267,10 +257,7 @@ function isReferenceBacklink(node: ElementContent): boolean {
   if (node.type !== "element") {
     return false;
   }
-  return (
-    hasHastClass(node, REFERENCE_MW_BACKLINK_CLASS) ||
-    (node.tagName === "a" && hasHastClass(node, REFERENCE_BACKLINK_CLASS))
-  );
+  return renderData(node).wikitextReferenceBacklink === true;
 }
 
 function referenceHref(node: Element): string | undefined {
@@ -296,7 +283,6 @@ function backlinkSpan(
       type: "element",
       tagName: "a",
       properties: {
-        className: [REFERENCE_BACKLINK_CLASS],
         href,
         role: "doc-backlink",
         ariaLabel:
@@ -311,6 +297,7 @@ function backlinkSpan(
       tagName: "span",
       properties: { className: [REFERENCE_MW_BACKLINK_CLASS] },
       children: [links[0]],
+      data: { wikitextReferenceBacklink: true },
     };
   }
   const children: ElementContent[] = [{ type: "text", value: "↑ " }];
@@ -331,6 +318,7 @@ function backlinkSpan(
     tagName: "span",
     properties: { className: [REFERENCE_MW_BACKLINK_CLASS] },
     children,
+    data: { wikitextReferenceBacklink: true },
   };
 }
 
@@ -356,7 +344,7 @@ function finalizeReferences(root: Root, labels: FinalizeOptions["labels"]): void
         (child): child is Element =>
           child.type === "element" &&
           child.tagName === "a" &&
-          hasHastClass(child, "wikitext-ref__link"),
+          renderData(child).wikitextReferenceLink === true,
       );
       if (link) {
         link.properties = { ...link.properties, href: `#${referenceNoteId(anchor)}` };
@@ -391,14 +379,17 @@ function finalizeReferences(root: Root, labels: FinalizeOptions["labels"]): void
     if (
       (inReferenceSection || section) &&
       node.tagName === "ol" &&
-      hasHastClass(node, REFERENCE_LIST_CLASS)
+      renderData(node).wikitextReferenceList === true
     ) {
       let note = 0;
       for (const child of node.children) {
         if (child.type !== "element" || child.tagName !== "li") {
           continue;
         }
-        if (hasHastClass(child, "wikitext-references__continuation")) {
+        if (
+          (child.data as { wikitext?: { type?: string } } | undefined)?.wikitext?.type ===
+          "reference-continuation"
+        ) {
           const metadata = child.data as { wikitext?: { name?: string } } | undefined;
           if (metadata?.wikitext?.name) {
             child.properties.id = referenceNoteId({ name: metadata.wikitext.name });
@@ -460,25 +451,18 @@ function finalizeReferences(root: Root, labels: FinalizeOptions["labels"]): void
 }
 
 function tocMarker(node: Element): TocMarker | undefined {
-  const value = node.properties?.[TOC_DATA_PROPERTY];
+  const value = tocData(node)?.marker;
   // `"toc"` 是已生成目录的标记，不是占位；恢复快照时保留原目录与列样式。
   return value === "auto" || value === "explicit" ? value : undefined;
 }
 
 function isBuiltToc(node: Element): boolean {
-  return node.properties?.[TOC_DATA_PROPERTY] === "toc";
+  return tocData(node)?.marker === "toc";
 }
 
 function tocColumns(node: Element): 1 | 2 | 3 {
-  const classes = node.properties?.className;
-  const list = Array.isArray(classes) ? classes : [];
-  for (const value of list) {
-    const match = /^wikitext-toc--columns-([123])$/u.exec(String(value));
-    if (match) {
-      return Number(match[1]) as 1 | 2 | 3;
-    }
-  }
-  return 1;
+  const columns = tocData(node)?.columns;
+  return columns === 2 || columns === 3 ? columns : 1;
 }
 
 /** 恢复快照时重建已生成的目录，恢复被清洗掉的 id、折叠控件与标题。 */
@@ -576,7 +560,7 @@ function insertAutoToc(
   root.children.splice(index, 0, toc);
 }
 
-function headlineSpan(node: Element): Element {
+function clearHeadingAnchors(node: Element): void {
   // 恢复快照时先移除上一轮生成的备用锚点，再按当前标题重建。
   node.children = node.children.filter(
     (child) =>
@@ -587,21 +571,6 @@ function headlineSpan(node: Element): Element {
   if (node.properties) {
     delete node.properties.id;
   }
-  const existing = node.children.find(
-    (child): child is Element =>
-      child.type === "element" && child.tagName === "span" && hasHastClass(child, "mw-headline"),
-  );
-  if (existing) {
-    return existing;
-  }
-  const span: Element = {
-    type: "element",
-    tagName: "span",
-    properties: { className: ["mw-headline"] },
-    children: node.children,
-  };
-  node.children = [span];
-  return span;
 }
 
 function collectHeadings(root: Root, strategy: WikitextHeadingIdStrategy): WikitextHeadingInfo[] {
@@ -641,15 +610,14 @@ function collectHeadings(root: Root, strategy: WikitextHeadingIdStrategy): Wikit
       section++;
       const meta = (node.data as { wikitext?: { id?: string } } | undefined)?.wikitext;
       const nodeId = meta?.id ?? `heading-${section}`;
+      clearHeadingAnchors(node);
       const text = trimEndAscii(trimStartAscii(textContent(node)));
-      const headline = headlineSpan(node);
       if (strategy === "none") {
-        delete headline.properties.id;
         headings.push({ nodeId, level, text });
       } else {
         const anchors = headingAnchors(text);
         const id = uniqueId(anchors.id || `section-${section}`);
-        headline.properties = { ...headline.properties, id };
+        node.properties = { ...node.properties, id };
         if (anchors.fallback !== undefined) {
           node.children.unshift({
             type: "element",
@@ -672,6 +640,33 @@ function collectHeadings(root: Root, strategy: WikitextHeadingIdStrategy): Wikit
   return headings;
 }
 
+/** 标题容器只在最终整理时生成，恢复快照时复用同一层包装。 */
+function wrapHeadings(root: Root): void {
+  const wrap = (children: RootContent[]): RootContent[] =>
+    children.map((node) => {
+      if (node.type !== "element" || isBuiltToc(node)) return node;
+      const wrapped = renderData(node).wikitextHeadingWrapper === true;
+      if (wrapped) {
+        for (const child of node.children) {
+          if (child.type === "element") child.children = wrap(child.children) as ElementContent[];
+        }
+        return node;
+      }
+      node.children = wrap(node.children) as ElementContent[];
+      const level = headingLevel(node);
+      return level === undefined
+        ? node
+        : {
+            type: "element",
+            tagName: "div",
+            properties: { className: ["mw-heading", `mw-heading${level}`] },
+            children: [node],
+            data: { wikitextHeadingWrapper: true },
+          };
+    });
+  root.children = wrap(root.children);
+}
+
 /** 分类底栏的 id 在清洗后写入；`data-mw` 是源码无法注入的内部标记。 */
 function finalizeCategories(root: Root): void {
   const visit = (node: RootContent): void => {
@@ -688,7 +683,7 @@ function finalizeCategories(root: Root): void {
         (child): child is Element =>
           child.type === "element" &&
           child.tagName === "div" &&
-          hasHastClass(child, "wikitext-categories__inner"),
+          hasHastClass(child, "mw-normal-catlinks"),
       );
       if (inner) {
         inner.properties = { ...inner.properties, id: "mw-normal-catlinks" };
@@ -712,6 +707,7 @@ export function finalizeHast(root: Root, options: FinalizeOptions): FinalizeResu
   finalizeReferences(root, options.labels);
   finalizeCategories(root);
   const headings = collectHeadings(root, options.headingIdStrategy);
+  wrapHeadings(root);
   rebuildBuiltTocs(root, headings, options.labels);
   const placed = replaceTocMarkers(root, headings, options);
   if (!placed && options.toc !== "none") {

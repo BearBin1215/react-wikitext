@@ -28,7 +28,7 @@ const source = `[javascript:alert(1) 危险链接]
 <div onclick="alert(1)">事件属性会被移除</div>`;
 
 export default function Demo() {
-  return <Wikitext source={source} lang="zh-CN" />;
+  return <Wikitext className="wikitext-theme" source={source} lang="zh-CN" />;
 }
 ```
 

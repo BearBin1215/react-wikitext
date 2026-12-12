@@ -30,7 +30,7 @@ import "react-wikitext/styles.css";
 
 ## 最小示例
 
-根入口的 `Wikitext` 组件一次完成解析、准备与渲染。引入一次样式文件即可：
+根入口的 `Wikitext` 组件一次完成解析、准备与渲染。引入样式文件并添加 `wikitext-theme` 即可启用主题：
 
 ```tsx preview
 import { Wikitext } from "react-wikitext";
@@ -43,11 +43,11 @@ const source = `== 你好，wikitext ==
 * 第二项`;
 
 export default function Article() {
-  return <Wikitext source={source} lang="zh-CN" />;
+  return <Wikitext className="wikitext-theme" source={source} lang="zh-CN" />;
 }
 ```
 
-`Wikitext` 渲染出的根节点是 `div.wikitext-view`。`lang` 与 `dir` 会写入容器属性，用于排版与辅助技术。
+`Wikitext` 渲染出的根节点是 `div.wikitext-view`。`wikitext-theme` 显式启用库主题；在 MediaWiki 站点中复用宿主样式时可省略。`lang` 与 `dir` 会写入容器属性，用于排版与辅助技术。
 
 :::warning 警告
 `Wikitext` 与 `WikitextView` 只能在客户端组件中运行；根入口与 `/view` 的产物带有 `"use client"` 指令。服务端渲染链路见[服务端准备 + 客户端渲染](./server-rendering.mdx)。

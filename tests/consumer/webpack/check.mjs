@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const dist = fileURLToPath(new URL("./dist/", import.meta.url));
 const files = readdirSync(dist);
-const pages = ["index.html", "parse.html", "worker-page.html"];
+const pages = ["index.html", "components.html", "layers.html", "parse.html", "worker-page.html"];
 for (const page of pages) {
   try {
     statSync(join(dist, page));
@@ -28,7 +28,7 @@ if (/require\(["']react["']\)/u.test(source) || /from\s+["']react["']/u.test(sou
 }
 
 const css = cssFiles.map((file) => readFileSync(join(dist, file), "utf8")).join("\n");
-if (!css.includes("wikitext-view")) {
+if (!css.includes("wikitext-theme")) {
   throw new Error("webpack consumer did not bundle the stylesheet entry.");
 }
 

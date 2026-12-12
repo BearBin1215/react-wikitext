@@ -1,0 +1,50 @@
+.rw-live-preview {
+  display: grid;
+  gap: 1rem;
+  margin: 1rem 0;
+  padding: 1rem;
+  border: 1px solid var(--border-color-base, #a2a9b1);
+  background: var(--background-color-base, #fff);
+  color: var(--color-base, #202122);
+}
+
+.rw-live-preview__editor {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.rw-live-preview__editor textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 14rem;
+  padding: 0.6rem;
+  border: 1px solid var(--border-color-base, #a2a9b1);
+  background: var(--background-color-base, #fff);
+  color: inherit;
+  font:
+    0.95em/1.5 ui-monospace,
+    Consolas,
+    monospace;
+  resize: vertical;
+}
+
+.rw-live-preview__editor output {
+  color: var(--color-subtle, #54595d);
+  font-size: 0.9em;
+}
+
+.rw-live-preview__output {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border-color-base, #a2a9b1);
+}
+
+/* Consumer override: the library default stays easy to override. */
+.rw-live-preview__output .wikitext-template {
+  border-radius: 0;
+}
+
+@media (max-width: 640px) {
+  .rw-live-preview {
+    padding: 0.75rem;
+  }
+}

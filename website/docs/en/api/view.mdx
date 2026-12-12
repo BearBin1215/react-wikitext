@@ -18,7 +18,7 @@ View components run only in Client Components; the `/view` output ships a `"use 
 ## WikitextView
 
 ```tsx
-<WikitextView snapshot={prepared} lang="en" />
+<WikitextView className="wikitext-theme" snapshot={prepared} lang="en" />
 ```
 
 `WikitextView` accepts only a prepared render snapshot. It never parses source, runs plugins, or calls resolvers while rendering. A lightweight runtime check rejects a parsed snapshot with `WikitextError("INVALID_DOCUMENT")` instead of silently rendering nothing.
@@ -38,6 +38,7 @@ View components run only in Client Components; the `/view` output ships a `"use 
 | `onRenderError`      | Block-level render error callback                                              |
 
 - The root is always `div.wikitext-view`.
+- The component does not add an opt-in style class automatically. Use `wikitext-theme` with `styles.css` for the full theme, or `wikitext-ui` with `components.css` for library interfaces only. Place either class on the view or an ancestor; see [Styles](../guide/customization.mdx#styles) for integration and overrides.
 - `idPrefix` is sanitized to `[A-Za-z0-9_-]` and truncated to 128 characters; an empty result falls back to `useId`. It affects heading ids, in-document `#fragment` links, and table `headers`.
 - Each top-level block is wrapped in an error boundary; one failing block does not affect the others.
 - The view builds semantic and HAST indexes for components and `WikitextFragment`.
@@ -144,7 +145,7 @@ Full examples live in [Styling and components](../guide/customization.mdx#semant
           {children}
         </a>
       ) : (
-        <span className="unresolved-link">{children}</span>
+        <span className="wikitext-theme unresolved-link">{children}</span>
       ),
   }}
 />

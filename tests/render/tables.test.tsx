@@ -34,17 +34,17 @@ describe("tables", () => {
 
   it("renders caption, implicit header row, and explicit rows", () => {
     const html = render('{| class="wikitable"\n|+ Caption\n! H1 !! H2\n|-\n| a || b\n|}');
-    expect(html).toContain('<table class="wikitext-table wikitable"');
-    expect(html).toContain('<caption class="wikitext-table__caption">Caption</caption>');
-    expect(html.match(/<tr class="wikitext-table__row">/gu)).toHaveLength(2);
-    expect(html).toContain('<th class="wikitext-table__cell" scope="col">H1</th>');
-    expect(html).toContain('<td class="wikitext-table__cell">a</td>');
+    expect(html).toContain('<table class="wikitable"');
+    expect(html).toContain("<caption>Caption</caption>");
+    expect(html.match(/<tr>/gu)).toHaveLength(2);
+    expect(html).toContain('<th scope="col">H1</th>');
+    expect(html).toContain("<td>a</td>");
   });
 
-  it("renders a bare table with a classed tbody", () => {
+  it("renders a bare table with a native tbody", () => {
     const html = render("{|\n| a\n|}");
-    expect(html).toContain('<table class="wikitext-table"');
-    expect(html).toContain('<tbody class="wikitext-table__body">');
+    expect(html).toContain("<table ");
+    expect(html).toContain("<tbody>");
   });
 
   it("sanitizes table and cell attributes", () => {
@@ -53,7 +53,7 @@ describe("tables", () => {
     );
     expect(html).toContain('scope="col"');
     expect(html).toMatch(/colspan="2"/iu);
-    expect(html).toContain('class="wikitext-table__cell cell"');
+    expect(html).toContain('class="cell"');
     expect(html).toContain("color:red");
   });
 
@@ -75,14 +75,14 @@ describe("tables", () => {
 
   it("renders inline content inside cells", () => {
     const html = render("{|\n|-\n| [[A|label]]\n|}");
-    expect(html).toContain('<td class="wikitext-table__cell">');
+    expect(html).toContain("<td>");
     expect(html).toContain('<span class="wikitext-link" title="A"');
     expect(html).toContain("label");
   });
 
   it("keeps multiple cells on one line separate", () => {
     const html = render("{|\n|-\n| a || b || c\n|}");
-    expect(html.match(/<td /gu)).toHaveLength(3);
+    expect(html.match(/<td\b/gu)).toHaveLength(3);
   });
 
   it("does not copy cell attributes onto implicit rows", () => {
@@ -93,145 +93,117 @@ describe("tables", () => {
 
   it("promotes captions found inside a row", () => {
     const html = render("{|\n|-\n| a\n|+ cap\n|}");
-    expect(html).toContain('<caption class="wikitext-table__caption">cap</caption>');
+    expect(html).toContain("<caption>cap</caption>");
     expect(html).not.toContain(">cap</td>");
   });
 
   it("renders block content inside cells", () => {
     const html = render("{|\n| cell\n* item\n* item2\n|}");
-    expect(html).toContain('<td class="wikitext-table__cell">cell <ul class="wikitext-list');
-    expect(html).toContain('<ul class="wikitext-list wikitext-list--ul">');
-    expect(html.match(/<li /gu)).toHaveLength(2);
+    expect(html).toContain("<td>cell <ul");
+    expect(html).toContain("<ul>");
+    expect(html.match(/<li\b/gu)).toHaveLength(2);
     expect(html).not.toContain("* item");
   });
 
   it("keeps the first cell line bare and wraps continuation lines in paragraphs", () => {
     const html = render("{|\n| 第一行\n续行一\n续行二\n|}");
-    expect(html).toContain(
-      '<td class="wikitext-table__cell">第一行 <p class="wikitext-paragraph">续行一 续行二</p></td>',
-    );
+    expect(html).toContain("<td>第一行 <p>续行一 续行二</p></td>");
   });
 
   it("splits cell continuation lines into paragraphs at blank lines", () => {
     const html = render("{|\n| a\nb\n\nc\n|}");
-    expect(html).toContain(
-      '<td class="wikitext-table__cell">a <p class="wikitext-paragraph">b</p><p class="wikitext-paragraph">c</p></td>',
-    );
+    expect(html).toContain("<td>a <p>b</p><p>c</p></td>");
   });
 
   it("wraps only continuation lines of a header cell", () => {
     const html = render("{|\n! 标题行\n续行\n|}");
-    expect(html).toContain(
-      '<th class="wikitext-table__cell" scope="col">标题行 <p class="wikitext-paragraph">续行</p></th>',
-    );
+    expect(html).toContain('<th scope="col">标题行 <p>续行</p></th>');
   });
 
   it("starts continuation paragraphs after a blank first line", () => {
     const html = render("{|\n|\n续行\n|}");
-    expect(html).toContain(
-      '<td class="wikitext-table__cell"><p class="wikitext-paragraph">续行</p></td>',
-    );
+    expect(html).toContain("<td><p>续行</p></td>");
   });
 
   it("keeps caption continuation inline without paragraphs", () => {
     const html = render("{|\n|+ 说明\n续行\n|-\n| a\n|}");
-    expect(html).toContain('<caption class="wikitext-table__caption">说明 续行</caption>');
-    expect(html).not.toContain('wikitext-table__caption"><p');
+    expect(html).toContain("<caption>说明 续行</caption>");
+    expect(html).not.toContain("<caption><p");
   });
 
   it("keeps '||' on a continuation line inside the same cell", () => {
     const html = render("{|\n| a\ncont || b\n|}");
-    expect(html.match(/<td /gu)).toHaveLength(1);
-    expect(html).toContain(
-      '<td class="wikitext-table__cell">a <p class="wikitext-paragraph">cont || b</p></td>',
-    );
+    expect(html.match(/<td\b/gu)).toHaveLength(1);
+    expect(html).toContain("<td>a <p>cont || b</p></td>");
   });
 
   it("keeps same-line text bare around a block on the cell first line", () => {
     const html = render("{|\n| 文字 <div>块</div> 后续\n|}");
-    expect(html).toContain(
-      '<td class="wikitext-table__cell">文字<div class="wikitext-html-block wikitext-html-div"',
-    );
+    expect(html).toContain("<td>文字<div ");
     expect(html).toContain(">块</div>后续</td>");
-    expect(html).not.toContain("wikitext-paragraph");
+    expect(html).not.toMatch(/<p\b/u);
   });
 
   it("keeps text around a block on a continuation line bare", () => {
     const html = render("{|\n| a\nb <div>x</div> c\n|}");
-    expect(html).toContain(
-      '<td class="wikitext-table__cell">a b<div class="wikitext-html-block wikitext-html-div"',
-    );
+    expect(html).toContain("<td>a b<div ");
     expect(html).toContain(">x</div>c</td>");
-    expect(html).not.toContain("wikitext-paragraph");
+    expect(html).not.toMatch(/<p\b/u);
   });
 
   it("wraps continuation lines after a block line in paragraphs", () => {
     const html = render("{|\n| a\nb <div>x</div> c\nd\n|}");
-    expect(html).toContain(
-      '<td class="wikitext-table__cell">a b<div class="wikitext-html-block wikitext-html-div"',
-    );
-    expect(html).toContain('>x</div>c<p class="wikitext-paragraph">d</p></td>');
+    expect(html).toContain("<td>a b<div ");
+    expect(html).toContain(">x</div>c<p>d</p></td>");
   });
 
   it("keeps surrounding text bare when a block follows a paragraph line", () => {
     const html = render("{|\n| a\nb\nc <div>x</div> d\ne\n|}");
-    expect(html).toContain(
-      '<td class="wikitext-table__cell">a <p class="wikitext-paragraph">b</p>c<div class="wikitext-html-block wikitext-html-div"',
-    );
-    expect(html).toContain('>x</div>d<p class="wikitext-paragraph">e</p></td>');
+    expect(html).toContain("<td>a <p>b</p>c<div ");
+    expect(html).toContain(">x</div>d<p>e</p></td>");
   });
 
   it("keeps bare runs merged across consecutive block lines", () => {
     const html = render("{|\n| a\nb <div>x</div> c\nd <div>y</div> e\nf\n|}");
-    expect(html).toContain(
-      '<td class="wikitext-table__cell">a b<div class="wikitext-html-block wikitext-html-div"',
-    );
-    expect(html).toContain('>x</div>c d<div class="wikitext-html-block wikitext-html-div"');
-    expect(html).toContain('>y</div>e<p class="wikitext-paragraph">f</p></td>');
+    expect(html).toContain("<td>a b<div ");
+    expect(html).toContain(">x</div>c d<div ");
+    expect(html).toContain(">y</div>e<p>f</p></td>");
   });
 
   it("keeps blockquote content in paragraphs on a bare cell line", () => {
     const html = render("{|\n| a\nb <blockquote>x</blockquote> c\nd\n|}");
-    expect(html).toContain(
-      '<td class="wikitext-table__cell">a b<blockquote class="wikitext-html-block wikitext-html-blockquote"',
-    );
-    expect(html).toContain(
-      '><p class="wikitext-paragraph">x</p></blockquote>c<p class="wikitext-paragraph">d</p></td>',
-    );
+    expect(html).toContain("<td>a b<blockquote ");
+    expect(html).toContain("><p>x</p></blockquote>c<p>d</p></td>");
   });
 
   it("keeps a blocked tag pair inline on the cell first line", () => {
     const html = render("{|\n| a<script>x</script>b\n|}");
-    expect(html).toContain(
-      '<td class="wikitext-table__cell">a&lt;script&gt;x&lt;/script&gt;b</td>',
-    );
-    expect(html).not.toContain("wikitext-paragraph");
+    expect(html).toContain("<td>a&lt;script&gt;x&lt;/script&gt;b</td>");
+    expect(html).not.toMatch(/<p\b/u);
   });
 
   it("does not let a cell list consume the next cell", () => {
     const html = render("{|\n| list\n* a\n| b\n|}");
-    expect(html.match(/<li /gu)).toHaveLength(1);
-    expect(html).toContain('<td class="wikitext-table__cell">b</td>');
+    expect(html.match(/<li\b/gu)).toHaveLength(1);
+    expect(html).toContain("<td>b</td>");
   });
 
   it("degrades parser-flattened nested tables without inventing structure", () => {
     const html = render("{|\n| a\n| {|\n| inner\n|}\n|}");
     expect(html).toContain("Nested table not supported");
-    expect(html).not.toContain('<table class="wikitext-table"');
+    expect(html).not.toContain("<table ");
     expect(html).toContain("| inner");
   });
 
   it("renders nested HTML tables", () => {
     const html = render("<table><tr><td><table><tr><td>inner</td></tr></table></td></tr></table>");
-    expect(html.match(/<table class="wikitext-html-block wikitext-html-table"/gu)).toHaveLength(2);
+    expect(html.match(/<table /gu)).toHaveLength(2);
     expect(html).toContain("inner");
   });
 
   it("pads ragged rows with filler cells", () => {
     const html = render("{|\n| A\n|-\n| B || C\n|}");
-    expect(html).toContain(
-      '<td class="wikitext-table__cell">A</td><td class="wikitext-table__cell wikitext-table__cell--filler"></td>',
-    );
+    expect(html).toContain('<td>A</td><td class="wikitext-table__cell--filler"></td>');
     expect(html.match(/wikitext-table__cell--filler/gu)).toHaveLength(1);
   });
 
@@ -263,9 +235,7 @@ describe("tables", () => {
 
   it("fills free columns around a rowspan from an earlier row", () => {
     const html = render('{|\n| A || X || rowspan="2" | B\n|-\n| C\n|}');
-    expect(html).toContain(
-      '<td class="wikitext-table__cell">C</td><td class="wikitext-table__cell wikitext-table__cell--filler"></td>',
-    );
+    expect(html).toContain('<td>C</td><td class="wikitext-table__cell--filler"></td>');
   });
 
   it("pads ragged HTML table rows", () => {

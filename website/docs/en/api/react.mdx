@@ -17,7 +17,7 @@ Components run only in Client Components; the root entry ships a `"use client"` 
 import { Wikitext } from "react-wikitext";
 import "react-wikitext/styles.css";
 
-<Wikitext source={source} lang="en" />;
+<Wikitext className="wikitext-theme" source={source} lang="en" />;
 ```
 
 The source component parses, prepares, and renders synchronously.
@@ -61,6 +61,7 @@ interface WikitextProps extends Omit<WikitextViewProps, "snapshot"> {
 
 ```tsx
 <Wikitext
+  className="wikitext-theme"
   source={source}
   onRenderError={(error, { node }) => {
     reportError(error, { nodeType: node.type, nodeId: node.id });
@@ -72,6 +73,7 @@ On parse or prepare failure, `fallback` takes over:
 
 ```tsx
 <Wikitext
+  className="wikitext-theme"
   source={source}
   onError={(error, info) => console.error(info.stage, error.code)}
   fallback={<p>Content failed to load</p>}

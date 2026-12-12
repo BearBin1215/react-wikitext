@@ -9,7 +9,7 @@ function textContent(html: string): string {
 describe("indent preformatted text", () => {
   it("renders a leading-space line as pre", () => {
     const html = renderView(" foo");
-    expect(html).toContain('<pre class="wikitext-pre"');
+    expect(html).toContain("<pre ");
     expect(textContent(html)).toContain("foo\n");
   });
 
@@ -27,7 +27,7 @@ describe("indent preformatted text", () => {
   it("does not treat tabs as preformatted", () => {
     const html = renderView("\tfoo");
     expect(html).not.toContain("<pre");
-    expect(html).toContain('<p class="wikitext-paragraph">foo</p>');
+    expect(html).toContain("<p>foo</p>");
   });
 
   it("separates pre blocks by blank lines but not by whitespace-only lines", () => {
@@ -46,31 +46,31 @@ describe("indent preformatted text", () => {
 
   it("applies the blank-line rules around pre blocks", () => {
     const html = renderView("a\n foo\nb");
-    expect(html.match(/<p class="wikitext-paragraph">/gu)).toHaveLength(2);
-    expect(html).toContain('<p class="wikitext-paragraph">a</p>');
-    expect(html).toContain('<p class="wikitext-paragraph">b</p>');
+    expect(html.match(/<p>/gu)).toHaveLength(2);
+    expect(html).toContain("<p>a</p>");
+    expect(html).toContain("<p>b</p>");
     expect(renderView(" foo\n\nbar")).not.toContain("<br/>");
     expect(renderView(" foo\n\n")).toContain("<br/>");
   });
 
   it("ends a list at a preformatted line", () => {
     const html = renderView("* item\n pre?\n* item2");
-    expect(html).toContain('<ul class="wikitext-list wikitext-list--ul">');
-    expect(html).toContain('<pre class="wikitext-pre"');
-    expect(html.match(/<ul /gu)).toHaveLength(2);
+    expect(html).toContain("<ul>");
+    expect(html).toContain("<pre ");
+    expect(html.match(/<ul\b/gu)).toHaveLength(2);
     expect(textContent(html)).toContain("pre?\n");
   });
 
   it("suppresses pre inside blockquote but keeps it inside div", () => {
     const quoted = renderView("<blockquote>\n foo\n</blockquote>");
     expect(quoted).not.toContain("<pre");
-    expect(quoted).toContain('<p class="wikitext-paragraph">foo</p>');
+    expect(quoted).toContain("<p>foo</p>");
 
     const nested = renderView("<blockquote><div>\n foo\n</div></blockquote>");
     expect(nested).not.toContain("<pre");
 
     const div = renderView("<div>\n foo\n</div>");
-    expect(div).toContain('<pre class="wikitext-pre"');
+    expect(div).toContain("<pre ");
   });
 
   it("keeps a line with a block-level HTML tag out of pre", () => {
@@ -80,7 +80,7 @@ describe("indent preformatted text", () => {
   });
 
   it("allows pre after a nested div changes an HTML list's block state", () => {
-    expect(renderView("<ul>\n<div>x</div>\n foo\n</ul>")).toContain('<pre class="wikitext-pre"');
+    expect(renderView("<ul>\n<div>x</div>\n foo\n</ul>")).toContain("<pre ");
   });
 
   it("treats unparsed inline tags like aside as pre content", () => {
@@ -92,12 +92,12 @@ describe("indent preformatted text", () => {
   it("does not enable pre inside inline-content HTML containers", () => {
     const html = renderView("<p>a\n b\n</p>");
     expect(html).not.toContain("<pre");
-    expect(html).not.toContain('<p class="wikitext-paragraph">');
+    expect(html).not.toContain("<p>");
   });
 
   it("renders pre inside table cells", () => {
     const html = renderView('{| class="wikitable"\n| a\n pre?\n|}');
-    expect(html).toContain('<pre class="wikitext-pre"');
+    expect(html).toContain("<pre ");
     expect(textContent(html)).toContain("pre?\n");
   });
 
@@ -113,17 +113,17 @@ describe("indent preformatted text", () => {
     expect(afterText).toContain("<table");
 
     const afterPre = renderView(" foo\n {| \n|b\n|}");
-    expect(afterPre).toContain('<pre class="wikitext-pre"');
+    expect(afterPre).toContain("<pre ");
     expect(afterPre).toContain("<table");
 
     const afterList = renderView("* a\n {| \n|b\n|}");
-    expect(afterList.match(/<ul /gu)).toHaveLength(1);
+    expect(afterList.match(/<ul\b/gu)).toHaveLength(1);
     expect(afterList).toContain("<table");
   });
 
   it("does not preformat the first line of a table cell", () => {
     const html = renderView('{| class="wikitable"\n |a\n pre?\n|}');
-    expect(html).toContain('<td class="wikitext-table__cell">a <pre class="wikitext-pre"');
+    expect(html).toContain("<td>a <pre ");
     expect(html.match(/<pre /gu)).toHaveLength(1);
     expect(textContent(html)).toContain("pre?\n");
 

@@ -21,7 +21,7 @@ describe("heading ids", () => {
 
     const view = document.createElement("div");
     view.innerHTML = renderView(source);
-    expect(Array.from(view.querySelectorAll(".mw-headline"), (node) => node.id)).toEqual(ids);
+    expect(Array.from(view.querySelectorAll(".mw-heading > h2"), (node) => node.id)).toEqual(ids);
     expect(
       Array.from(view.querySelectorAll(".toc a"), (link) => link.getAttribute("href")),
     ).toEqual(ids.map((id) => `#${id}`));
@@ -30,16 +30,16 @@ describe("heading ids", () => {
   it("collects raw HTML headings and renders them as headings", () => {
     expect(headingIds("<h2>HTML</h2>\n\n== Wiki ==")).toEqual(["HTML", "Wiki"]);
     const html = renderView("<h2>HTML</h2>");
-    expect(html).toContain('class="wikitext-html-block wikitext-html-h2 wikitext-heading"');
-    expect(html).toContain('<span class="mw-headline" id="HTML">HTML</span>');
+    expect(html).toContain('<div class="mw-heading mw-heading2"><h2');
+    expect(html).toContain('id="HTML">HTML</h2>');
   });
 
-  it("uses the MediaWiki 1.43 headline DOM", () => {
+  it("uses the modern MediaWiki heading DOM", () => {
     const html = renderView("== A heading ==");
     expect(html).toContain(
-      '<h2 class="wikitext-heading"><span class="mw-headline" id="A_heading">A heading</span></h2>',
+      '<div class="mw-heading mw-heading2"><h2 id="A_heading">A heading</h2></div>',
     );
-    expect(html).not.toContain('<h2 class="wikitext-heading" id=');
+    expect(html).not.toContain("mw-headline");
   });
 
   it("strips link and quote markup from ids", () => {
@@ -58,7 +58,7 @@ describe("heading ids", () => {
     expect(headings[0]?.level).toBe(2);
     const html = renderView(source, {}, { headingIdStrategy: "none" });
     expect(html).not.toContain(" id=");
-    expect(html).toContain('<span class="mw-headline">中文 &amp; %41</span>');
+    expect(html).toContain("<h2>中文 &amp; %41</h2>");
   });
 
   it("protects literal percent escapes in TOC and self links with instance prefixes", () => {
@@ -68,7 +68,7 @@ describe("heading ids", () => {
       { idPrefix: "article-" },
       { headingIdStrategy: "instance" },
     );
-    expect(view.querySelector(".mw-headline")?.id).toBe("article-%41");
+    expect(view.querySelector(".mw-heading > h2")?.id).toBe("article-%41");
     expect(view.querySelector("h2 > span")?.id).toBe("article-.2541");
     expect(
       Array.from(view.querySelectorAll(".toc a, .mw-selflink-fragment"), (link) =>

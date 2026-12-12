@@ -166,8 +166,8 @@ describe("security", () => {
     const prepared = prepare("[[File:X.png|link=mailto:file@example.com]]", {
       resolveImage: () => ({ src: "https://example.com/x.png" }),
     });
-    const fileLink = collectAnchors(prepared.hast).find((anchor) =>
-      (anchor.properties.className as string[] | undefined)?.includes("wikitext-file__link"),
+    const fileLink = collectAnchors(prepared.hast).find(
+      (anchor) => anchor.properties.href === "mailto:file@example.com",
     );
     expect(fileLink).toBeDefined();
     expect(new Set(fileLink?.properties.rel as string[])).toEqual(new Set(["nofollow"]));

@@ -19,6 +19,8 @@ export default {
   context: fileURLToPath(new URL(".", import.meta.url)),
   entry: {
     index: "./root.js",
+    components: "./components.js",
+    layers: "./layers.js",
     parse: "./parse.js",
     "worker-page": "./worker-page.js",
   },

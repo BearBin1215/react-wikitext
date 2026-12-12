@@ -68,7 +68,7 @@ describe("templates and parser functions", () => {
 describe("files", () => {
   it("renders a placeholder with file name and caption", () => {
     const html = render("[[File:X.png|thumb|9999px|Cap [[L]]]]");
-    expect(html).toContain("wikitext-file--block");
+    expect(html).toContain("<figure");
     expect(html).toContain("wikitext-file--placeholder");
     expect(html).toContain("File: X.png");
     expect(html).toContain("wikitext-link");
@@ -78,7 +78,7 @@ describe("files", () => {
 
   it("renders inline file placeholders inside paragraphs", () => {
     const html = render("before [[File:X.png]] after");
-    expect(html).toContain("wikitext-file--inline");
+    expect(html).toContain("<span");
     expect(html).toContain("before");
     expect(html).toContain("after");
   });
@@ -92,14 +92,10 @@ describe("files", () => {
         resolveLink: (request) => ({ href: `/wiki/${request.target}` }),
       },
     );
-    expect(html).toContain(
-      '<figure class="wikitext-file wikitext-file--block wikitext-file--media mw-halign-right" typeof="mw:File/Thumb"',
-    );
-    expect(html).toContain(
-      '<a class="mw-file-description wikitext-file__link" href="/wiki/File:X.png">',
-    );
-    expect(html).toContain('class="wikitext-file__image mw-file-element"');
-    expect(html).toContain('<figcaption class="wikitext-file__caption">Caption</figcaption>');
+    expect(html).toContain('<figure class="mw-halign-right" typeof="mw:File/Thumb"');
+    expect(html).toContain('<a class="mw-file-description" href="/wiki/File:X.png">');
+    expect(html).toContain('class="mw-file-element"');
+    expect(html).toContain("<figcaption>Caption</figcaption>");
   });
 
   it("treats inline thumbnails as block figures and keeps plain images inline", () => {
@@ -110,8 +106,8 @@ describe("files", () => {
         resolveImage: () => ({ src: "https://example.com/x.png" }),
       },
     );
-    expect(thumb).toContain('<p class="wikitext-paragraph">abc</p><figure');
-    expect(thumb).toContain('</figure><p class="wikitext-paragraph">def</p>');
+    expect(thumb).toContain("<p>abc</p><figure");
+    expect(thumb).toContain("</figure><p>def</p>");
     expect(thumb).toContain('typeof="mw:File/Thumb"');
 
     const plain = renderView(
@@ -121,9 +117,9 @@ describe("files", () => {
         resolveImage: () => ({ src: "https://example.com/x.png" }),
       },
     );
-    expect(plain).toContain('class="wikitext-file wikitext-file--inline wikitext-file--media"');
+    expect(plain).toContain('<span typeof="mw:File"');
     expect(plain).toContain('typeof="mw:File"');
-    expect(plain).not.toContain("wikitext-file__caption");
+    expect(plain).not.toContain("<figcaption");
   });
 
   it("breaks the paragraph at the line start before a mid-line thumbnail", () => {
@@ -134,8 +130,8 @@ describe("files", () => {
         resolveImage: () => ({ src: "https://example.com/x.png" }),
       },
     );
-    expect(html).toContain('<p class="wikitext-paragraph">上一段文字</p>');
-    expect(html).toContain('<p class="wikitext-paragraph">前文</p><figure');
+    expect(html).toContain("<p>上一段文字</p>");
+    expect(html).toContain("<p>前文</p><figure");
   });
 
   it("maps frame and frameless formats to MediaWiki types and wrappers", () => {
@@ -171,7 +167,7 @@ describe("files", () => {
     );
     expect(html).toContain("mw-image-border");
     expect(html).toContain("mw-valign-baseline");
-    expect(html).toContain("wikitext-file--media");
+    expect(html).toContain("mw-file-element");
   });
 
   it("uses a safe resolver image with lazy loading and clamped dimensions", () => {
@@ -183,7 +179,7 @@ describe("files", () => {
     expect(html).toContain('src="https://example.com/x.png"');
     expect(html).toContain('loading="lazy"');
     expect(html).toContain('decoding="async"');
-    expect(html).toContain('class="wikitext-file__image mw-file-element"');
+    expect(html).toContain('class="mw-file-element"');
     expect(html).toContain('width="4096"');
     expect(html).toContain('height="5"');
     expect(html).toContain('alt="Caption"');
@@ -193,10 +189,8 @@ describe("files", () => {
     const html = render("[[File:X.png|thumb|left|class=foo|Caption]]", () => ({
       src: "https://example.com/x.png",
     }));
-    expect(html).toContain(
-      'class="wikitext-file wikitext-file--block wikitext-file--media mw-default-size mw-halign-left foo"',
-    );
-    expect(html).toContain('class="wikitext-file__image mw-file-element"');
+    expect(html).toContain('class="mw-default-size mw-halign-left foo"');
+    expect(html).toContain('class="mw-file-element"');
   });
 
   it("keeps mw-default-size when only the resolver provides a width", () => {
@@ -238,8 +232,8 @@ describe("files", () => {
   it("renders block content in template parameter values", () => {
     const html = render("{{T\n|1=\n* a\n* b\n}}");
     expect(html).toContain('class="wikitext-template wikitext-template--block"');
-    expect(html).toContain('class="wikitext-list wikitext-list--ul"');
-    expect(html.match(/class="wikitext-list__item"/gu)).toHaveLength(2);
+    expect(html).toContain("<ul>");
+    expect(html.match(/<li>/gu)).toHaveLength(2);
     expect(html).not.toContain("Unsupported node");
   });
 
@@ -272,7 +266,7 @@ describe("files", () => {
         resolveLink: (request) => ({ href: `/wiki/${request.target}` }),
       },
     );
-    expect(html).toContain('<a class="wikitext-file__link" href="/wiki/Target" title="Target">');
+    expect(html).toContain('<a href="/wiki/Target" title="Target">');
     expect(html).not.toContain("mw-file-description");
   });
 
@@ -291,7 +285,7 @@ describe("files", () => {
   it("registers references in an inline image caption", () => {
     const html = renderView("[[File:X.png|<ref>caption note</ref>]]");
     expect(html).not.toContain("<figcaption");
-    expect(html).toContain("wikitext-references__item");
+    expect(html).toContain('class="references"');
     expect(html).toContain("caption note");
   });
 
@@ -300,11 +294,9 @@ describe("files", () => {
     const html = render(`[[File:X.png|thumb|<center>Caption<ref>${citation}</ref></center>]]`);
     const root = document.createElement("div");
     root.innerHTML = html;
-    expect(root.querySelector(".wikitext-file__caption center")?.firstChild?.textContent).toBe(
-      "Caption",
-    );
+    expect(root.querySelector("figcaption center")?.firstChild?.textContent).toBe("Caption");
     expect(
-      root.querySelector(".wikitext-references .wikitext-template")?.getAttribute("title"),
+      root.querySelector("[role='doc-endnotes'] .wikitext-template")?.getAttribute("title"),
     ).toBe(citation);
   });
 
@@ -312,7 +304,7 @@ describe("files", () => {
     const html = renderView("[[File:X.png|[https://example.com]]] [https://example.org]");
     const root = document.createElement("div");
     root.innerHTML = html;
-    expect(root.querySelector(".wikitext-file__caption")).toBeNull();
+    expect(root.querySelector("figcaption")).toBeNull();
     expect(root.querySelector('a[href="https://example.org/"]')?.textContent).toBe("[2]");
   });
 
@@ -346,9 +338,7 @@ describe("files", () => {
     const html = render("[[File:X.png|1px|alt=Test|link=https://example.com/x]]", () => ({
       src: "https://example.com/x.png",
     }));
-    expect(html).toContain(
-      '<a class="wikitext-file__link" href="https://example.com/x" rel="nofollow">',
-    );
+    expect(html).toContain('<a href="https://example.com/x" rel="nofollow">');
     expect(html).toContain("mw-file-element");
     expect(html).not.toContain("mw-file-description");
   });
@@ -364,7 +354,7 @@ describe("files", () => {
     );
     expect(plain).not.toContain("<a");
     expect(plain).toContain(
-      '<span><img class="wikitext-file__image mw-file-element" src="https://example.com/x.png" alt="Test"',
+      '<span><img class="mw-file-element" src="https://example.com/x.png" alt="Test"',
     );
 
     const captioned = renderView(
@@ -421,7 +411,7 @@ describe("files", () => {
     const thumb = render("[[File:X.png|thumb|0px]]", () => ({
       src: "https://example.com/x.png",
     }));
-    expect(thumb).toContain('<figcaption class="wikitext-file__caption">0px</figcaption>');
+    expect(thumb).toContain("<figcaption>0px</figcaption>");
   });
 
   it("calls resolveImage with a request and resolver context", () => {

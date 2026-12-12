@@ -5,19 +5,83 @@ description: 主题变量、文案、标题锚点、插件与组件覆盖点。
 
 # 样式与组件定制
 
-库输出稳定的 `wikitext-*` 类名与一组 CSS 变量。页面结构、文案、标题锚点和组件外观都可以在不改源码的情况下调整。
+库使用语义 HTML 与 MediaWiki 类名输出正文，并提供可选主题、CSS 变量和组件覆盖点。
 
 ## 样式
 
-引入一次页面样式：
+按宿主需求选择样式入口：
+
+| 入口                            | 启用类           | 用途                               |
+| ------------------------------- | ---------------- | ---------------------------------- |
+| `react-wikitext/styles.css`     | `wikitext-theme` | 完整正文主题，包含专有界面和变量   |
+| `react-wikitext/components.css` | `wikitext-ui`    | 仅专有界面和变量，正文沿用宿主样式 |
+| `react-wikitext/tokens.css`     | 无               | 仅主题变量                         |
+
+引入完整主题，并在容器上添加 `wikitext-theme`：
 
 ```tsx
 import "react-wikitext/styles.css";
+
+<Wikitext source={source} className="wikitext-theme" />;
 ```
 
-- 库不设置全局元素样式，页面字体默认继承自宿主。
-- 根容器是 `div.wikitext-view`；自有类名以 `wikitext-` 前缀开头，同时保留一部分 MediaWiki 兼容类名。
+- `wikitext-theme` 启用完整正文排版和专有界面；`wikitext-ui` 仅启用专有界面。`styles.css` 已包含 `components.css` 的规则，无需同时导入。两种入口都包含变量，可以直接作为样式表加载。
+- 单独导入 CSS 不会启用排版或界面样式；`data-wikitext-theme="dark"` 只切换变量，仍需相应的启用类。完整主题的字体族继承宿主，专有入口也保留宿主的正文字号与行高。
+- 根容器始终带 `wikitext-view`，该类用于定位视图，不自动启用样式。主题类也可以添加到包住多个视图的祖先容器。
+- 段落、列表、表格和原始 HTML 使用原生标签，保留源码中允许的 class。标题使用 `.mw-heading > h1`–`h6`，主锚点在标题元素上。外链、引用、目录、分类和已解析图片使用 `external`、`reference`、`references`、`toc`、`catlinks`、`mw-file-element` 等 MediaWiki 类名。
+- 未展开模板、文件占位、未知节点、渲染错误与自定义画廊等库专有界面保留 `wikitext-*` 类名。定制正文时优先使用主题容器下的标签或对应 MediaWiki 类名。
 - 除目录折叠 checkbox 的固定 `display:none` 外，内联样式只保留白名单内的排版与外观声明，危险值整条丢弃；严格 CSP 下可按需放行 `style-src`。
+
+### 在 MediaWiki 站点中使用
+
+在站点已有的 `.mw-parser-output` 容器内渲染时，可以直接沿用皮肤和站点 CSS：
+
+```tsx
+<Wikitext source={source} lang="zh-CN" />
+```
+
+如果挂载位置不在正文中，可在宿主元素上添加站点所需的内容类，例如 `mw-parser-output`。具体样式取决于站点皮肤、扩展和已加载的样式模块；复用类名不会自动加载 MediaWiki 模块。库专有占位与画廊可以使用独立入口，也可以由宿主通过 `semanticComponents` 替换：
+
+```tsx
+import "react-wikitext/components.css";
+
+<Wikitext source={source} className="wikitext-ui" lang="zh-CN" />;
+```
+
+该入口只处理未展开模板、文件占位、自定义画廊、扩展源码面板、未知节点、渲染错误及库生成的结构辅助样式，不修改普通段落、标题、列表、表格或 MediaWiki 媒体、引用、目录和分类的基础外观。
+
+需要在小工具的局部区域使用本库主题时，导入 `styles.css` 并只给该区域添加 `wikitext-theme`，即可与宿主正文并存。
+
+### 覆盖优先级
+
+正文与专有界面的内部选择器使用 `:where()`，只保留启用类的特异性 `0-1-0`；伪元素规则为 `0-1-1`。内部基础样式、状态和修饰规则按源码顺序覆盖。业务样式通常可以用一个容器类加标签或一个类选择器覆盖，无需复制库的完整选择器：
+
+```css
+/* 放在库样式之后；同等特异性时后声明者生效。 */
+.article td {
+  padding: 0.5em;
+}
+
+.article .wikitext-template {
+  border-radius: 0;
+}
+```
+
+默认样式不放入命名层。需要统一管理 reset、库和业务样式时，可在应用 CSS 中选择层叠接入；此时由该 CSS 统一导入，移除 JavaScript 中对同一库入口的直接导入：
+
+```css
+@layer reset, wikitext, app;
+@import "./reset.css" layer(reset);
+@import "react-wikitext/components.css" layer(wikitext);
+
+@layer app {
+  .wikitext-template {
+    border-radius: 0;
+  }
+}
+```
+
+使用完整主题时，将导入路径换为 `react-wikitext/styles.css`。在普通声明中，后面的层优先于前面的层，未分层规则优先于所有命名层，因此需要参与排序的 reset 也应放入层内。优先级说明不改变源码内联样式的优先级；目录折叠 checkbox 为覆盖固定的内联 `display:none` 保留了必要的 `!important`。
 
 ### CSS 变量
 
@@ -34,7 +98,7 @@ import "react-wikitext/styles.css";
 | `--wikitext-danger`         | 错误与阻止提示 |
 | `--wikitext-font-mono`      | 等宽文本       |
 
-变量定义在 `:root`，可以在任意祖先覆盖：
+默认变量通过零特异性的 `:where(:root)` 定义，深色预设也使用零特异性选择器，可以在根节点或任意祖先覆盖：
 
 ```css
 .article-theme {
@@ -46,7 +110,7 @@ import "react-wikitext/styles.css";
 
 深色主题可以通过 `[data-wikitext-theme="dark"]` 或宿主自己的选择器覆盖同一组变量。
 
-变量单独发布在 `react-wikitext/tokens.css`。需要把变量注入到其他样式作用域、或已经在别处加载完整样式时，可以只导入这一份，避免重复引入 `styles.css`：
+变量单独发布在 `react-wikitext/tokens.css`。只需要变量时导入该入口；完整主题、专有界面和调试样式均已包含变量，无需额外导入：
 
 ```tsx
 import "react-wikitext/tokens.css"; // 只有变量
@@ -60,7 +124,7 @@ import "react-wikitext/tokens.css"; // 只有变量
   source={source}
   lang="zh-CN"
   dir="ltr"
-  className="article"
+  className="wikitext-theme article"
   containerProps={{ "data-page": "example" }}
 />
 ```
@@ -73,6 +137,7 @@ import "react-wikitext/tokens.css"; // 只有变量
 
 ```tsx
 <Wikitext
+  className="wikitext-theme"
   source={source}
   prepareOptions={{
     labels: {
@@ -130,6 +195,7 @@ export default function Demo() {
   return (
     <div className="labels-theme">
       <Wikitext
+        className="wikitext-theme"
         source={source}
         lang="zh-CN"
         prepareOptions={{
@@ -184,6 +250,7 @@ for (const heading of prepared.headings) {
 
 ```tsx
 <WikitextView
+  className="wikitext-theme"
   snapshot={prepared}
   components={{
     blockquote: ({ children, className }) => (
@@ -211,7 +278,11 @@ function TemplateCard({ displayName, node }: WikitextTemplateComponentProps) {
   );
 }
 
-<WikitextView snapshot={prepared} semanticComponents={{ template: TemplateCard }} />;
+<WikitextView
+  className="wikitext-theme"
+  snapshot={prepared}
+  semanticComponents={{ template: TemplateCard }}
+/>;
 ```
 
 可覆盖的语义类型及其额外属性见 [`/view` API](../api/view.mdx#组件覆盖)。
@@ -250,6 +321,7 @@ function SectionLink() {
 
 ```tsx
 <Wikitext
+  className="wikitext-theme"
   source={source}
   prepareOptions={{
     wikitextPlugins: [

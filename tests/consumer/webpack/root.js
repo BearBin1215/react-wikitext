@@ -12,5 +12,8 @@ if (!root) {
   throw new Error("missing root");
 }
 createRoot(root).render(
-  createElement(Wikitext, { source: SOURCE + OPTIONAL_HTML_SOURCE + TABLE_CAPTIONS_SOURCE }),
+  createElement(Wikitext, {
+    className: "wikitext-theme",
+    source: SOURCE + OPTIONAL_HTML_SOURCE + TABLE_CAPTIONS_SOURCE,
+  }),
 );

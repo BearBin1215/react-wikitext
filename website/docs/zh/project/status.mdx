@@ -22,6 +22,19 @@ description: 文档与发布版本的区别、版本升级说明、运行时兼�
 本站描述主分支，可能包含尚未发布的变化。通过 `npm view react-wikitext version engines dependencies` 查看 npm 默认安装版本及其运行时要求；已安装项目以锁文件和对应版本的包元数据为准。旧版本的文档源码可以在 GitHub 对应的版本 tag 下查看。
 :::
 
+## 未发布：正文 DOM 与可选主题
+
+正文改用语义 HTML 与 MediaWiki 类名，库主题改为显式启用。这属于破坏性变更，0.x 期间应随新的次版本发布。
+
+- **启用主题**：使用 `styles.css` 的页面需给 `Wikitext`、`WikitextView` 或祖先容器添加 `wikitext-theme`；根类 `wikitext-view` 不再承担主题入口。MediaWiki 小工具可以直接复用站点样式。
+- **只启用专有界面**：导入 `react-wikitext/components.css` 并添加 `wikitext-ui`，即可样式化模板、占位、画廊和错误等库专有结构，同时保留宿主对正文的控制。完整主题已包含这套规则，两种入口都自带主题变量。
+- **调整样式优先级**：库内正文与专有界面选择器使用 `:where()` 降低特异性；消费方可用简单容器选择器覆盖。需要管理 reset、库和业务样式顺序时，可通过 CSS `@import … layer(...)` 显式接入层叠层。
+- **更新选择器**：段落、列表、表格和原始 HTML 不再附加通用 `wikitext-*` 类。引用使用 `.reference`、`.references` 和 `.mw-cite-backlink`，目录使用 `.toc`，分类使用 `.catlinks`，已解析图片使用 `.mw-file-element` 等兼容类。库专有占位、错误和画廊保留前缀。
+- **标题结构**：标题采用 `.mw-heading > h1`–`h6`，主锚点位于标题元素，legacy 备用锚点位于其内部空 span。依赖 `.mw-headline` 或直接子节点结构的代码需要更新。
+- **重建快照**：`RENDER_SCHEMA_VERSION` 从 `4` 升为 `5`，旧渲染快照无法恢复。请从解析快照重新准备，并更新缓存键；服务端和客户端需使用相同包版本。AST 与编译结果的结构版本不变。
+
+接入示例与宿主样式说明见[样式与组件定制](../guide/customization.mdx#样式)。
+
 ## 从 0.6.x 升级到 0.7.0
 
 0.7.0 调整自定义 Worker 适配器的事件接口，并修复预览调度与渲染行为，因此作为新的次版本发布。Node 与 React 支持范围、默认解析器和各 schema 版本保持不变。
@@ -87,7 +100,7 @@ Node 下限由依赖链决定：支持 22.13 及以上的 22.x，以及 24.11 �
 | ---------------------------- | ------ | ---------- |
 | `AST_SCHEMA_VERSION`         | `3`    | 语义 AST   |
 | `SYNTAX_SCHEMA_VERSION`      | `2`    | 源码语法树 |
-| `RENDER_SCHEMA_VERSION`      | `4`    | 渲染快照   |
+| `RENDER_SCHEMA_VERSION`      | `5`    | 渲染快照   |
 | `COMPILATION_SCHEMA_VERSION` | `1`    | 编译结果   |
 | `SOURCE_GRAPH_VERSION`       | `1`    | 来源图     |
 

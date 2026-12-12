@@ -147,6 +147,7 @@
     },
     "./package.json": "./package.json",
     "./styles.css": "./dist/styles.css",
+    "./components.css": "./dist/components.css",
     "./tokens.css": "./dist/tokens.css",
     "./devtools.css": "./dist/devtools.css"
   },

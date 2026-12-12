@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const { readFileSync, existsSync, readdirSync } = require("node:fs");
 const { join } = require("node:path");
-const { Features, transform } = require("lightningcss");
+const { bundle, Features } = require("lightningcss");
 
 const parseApi = require("react-wikitext/parse");
 assert.equal(typeof parseApi.parseWikitext, "function");
@@ -94,6 +94,7 @@ for (const file of [
   "devtools.js",
   "devtools.cjs",
   "styles.css",
+  "components.css",
   "tokens.css",
   "devtools.css",
 ]) {
@@ -102,6 +103,7 @@ for (const file of [
 
 const cssSources = {
   "styles.css": "src/styles/view.css",
+  "components.css": "src/styles/components.css",
   "tokens.css": "src/styles/tokens.css",
   "devtools.css": "src/styles/devtools.css",
 };
@@ -117,23 +119,20 @@ for (const file of cssFiles) {
   const source = cssSources[file];
   const css = readFileSync(join(dist, file), "utf8");
   assert.notEqual(css, "", `${file} should not be empty`);
-  const flattened = transform({
-    filename: source,
-    code: readFileSync(join(__dirname, "../../", source)),
+  const bundled = bundle({
+    filename: join(__dirname, "../../", source),
     include: Features.Nesting,
   }).code.toString();
-  assert.equal(css, flattened, `${file} should match flattened ${source}`);
-}
-for (const file of ["styles.css", "devtools.css"]) {
-  const css = readFileSync(join(dist, file), "utf8");
-  assert.match(css, /@import "\.\/tokens\.css";/u, `${file} should retain the tokens import`);
-  assert.doesNotMatch(css, /--wikitext-text:/u, `${file} should not inline tokens`);
+  assert.equal(css, bundled, `${file} should match bundled ${source}`);
+  assert.doesNotMatch(css, /@import\b/u, `${file} should be self-contained`);
+  assert.match(css, /--wikitext-text:/u, `${file} should include tokens`);
 }
 
 const packageJson = JSON.parse(readFileSync(join(__dirname, "../../package.json"), "utf8"));
 assert.equal(packageJson.peerDependencies.react, ">=18.2 <20");
 assert.equal(packageJson.peerDependencies["react-dom"], ">=18.2 <20");
 assert.equal(packageJson.exports["./styles.css"], "./dist/styles.css");
+assert.equal(packageJson.exports["./components.css"], "./dist/components.css");
 assert.equal(packageJson.exports["./tokens.css"], "./dist/tokens.css");
 assert.equal(packageJson.exports["./devtools"].import.default, "./dist/devtools.js");
 assert.equal(packageJson.exports["./devtools"].require.default, "./dist/devtools.cjs");

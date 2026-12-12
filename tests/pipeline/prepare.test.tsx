@@ -280,7 +280,7 @@ describe("prepare pipeline", () => {
       JSON.stringify(serializeWikitextRenderSnapshot(prepareWikitext(parse("text")))),
     );
     serialized.hast.children[0].properties = {
-      className: ["wikitext-paragraph"],
+      className: ["custom-paragraph"],
       onclick: "alert(1)",
     };
     serialized.hast.children.push(

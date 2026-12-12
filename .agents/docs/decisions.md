@@ -218,7 +218,11 @@
 
 ## 20. 公开前缀
 
-公开 class、CSS 变量与 data 属性使用 `wikitext-` 前缀，不使用其他前缀的别名；`mw-*`、`catlinks`、`reference` 等 MediaWiki 兼容类名不变。内部 data 标记与 Parsoid 的 `data-wikitext` 共享词根但名称不同，清洗按精确名单排除源码注入。
+普通正文使用原生语义标签与 MediaWiki 类名，不为标签重复添加 `wikitext-*` 类。标题使用现代 `.mw-heading > hN` 结构；引用、目录、分类与已解析媒体沿用对应的 MediaWiki 类和属性。库专有占位、降级、错误、画廊与辅助结构继续使用 `wikitext-` 前缀，CSS 变量与公开定位属性也保持此前缀。
+
+根容器保留 `wikitext-view`；`styles.css` 的正文规则全部限定在显式添加的 `.wikitext-theme` 内，宿主可将其添加到视图或祖先。仅导入 CSS 不改变未启用区域，MediaWiki 小工具可用 `components.css` 只启用库专有界面，也可以直接使用皮肤与站点样式。样式入口自带 token，`tokens.css` 另行发布以便单独覆盖变量。
+
+目录占位、列数、引用分组、链接、回链及标题包装状态保存在 HAST `data`，不再使用 DOM class 或内部 `data-*` 属性作为识别依据；源码过滤继续保留历史保留名，防止伪造定位与站点元数据。渲染快照 schema 为 5，恢复时重新整理导航与包装，不兼容旧版本快照。
 
 ## 21. 调试组件作为独立 `/devtools` 入口
 
@@ -230,15 +234,14 @@
 
 **约束**：`/devtools` 不依赖 parser、`normalize`、`hast`、`unified` 或 `view`；构建产物 `/devtools` 带 `"use client"`。调试组件不进入正式渲染链，不运行插件、resolver 或清洗。节点 id 只在一份快照内唯一；语义树与源码语法树都使用路径式 id，跨树同名不代表同一个节点。选择恢复只按类型与区间匹配，生成节点没有区间时无法恢复。默认文案为英文，宿主通过 `labels` 覆盖。
 
-## 22. 样式源码使用原生嵌套并在构建时展开（2026-11）
+## 22. 正文与专有界面样式共用低特异性规则（2026-12）
 
-**决策**：`src/styles/` 使用原生 CSS 嵌套组织选择器；构建在 `copy` 之后通过 `build:done` 调用 lightningcss，仅启用 `Features.Nesting` 展开为平铺规则，不内联 `@import`。`dist/styles.css` 与 `dist/devtools.css` 继续 `@import "./tokens.css"`，`tokens.css` 单独发布；源码只使用标准嵌套（`&`、后代/子代、规则内 `@media`），不使用 `&--` / `&__` 拼接。
+**决策**：`content.css` 提供显式启用的正文主题，`components.css` 提供可独立启用的库专有界面；`view.css` 组合两者并作为完整主题发布。组件类的同一组规则同时作用于 `.wikitext-ui` 与 `.wikitext-theme`，避免复制维护。tokens 由构建内联到 `styles.css`、`components.css` 与 `devtools.css`，`tokens.css` 仍作为独立变量入口发布。正文和组件选择器以 `:where()` 将内部特异性降为零，入口仅保留一个启用类的特异性；状态、修饰与响应式覆盖仍按源码顺序组织。默认入口不预设命名层，消费方可用 CSS `@import … layer(...)` 选择性纳入 cascade layers。
 
-**理由**：原生嵌套能消除重复的长父选择器，收益集中在 `figure.wikitext-file--media[typeof~="..."]`、`.wikitext-toc` 与 `:where(.wikitext-view)` 分组。CSS 通过 `copy` 发布，需要保留 watch 监听与三份独立文件，因此不能使用只处理 JS 模块图的 `@tsdown/css` 管线；直接调用 lightningcss 可以只展开嵌套，不改变文件布局、`@import` 与既有 exports，也避免 `@tsdown/css` 的 tsdown 精确版本绑定和更高 Node 要求。
+**理由**：MediaWiki 小工具需要复用宿主对普通正文的控制，同时能样式化本库特有的模板、文件占位、画廊和诊断结构。将专有样式独立导出，可避免为了占位界面而引入整套正文主题。低特异性让宿主无需复制复杂选择器；由消费方选择层叠层可以控制层间顺序，同时保留默认未分层入口与宿主现有规则的兼容性。构建时内联相对 CSS 导入，使各 CSS 子路径可以独立加载，并可由宿主在其 `@import` 规则上应用 cascade layer。
 
-**被否方案**：`@tsdown/css` 或 CSS 入口（会内联 tokens，默认合并成单文件或需要空 JS 入口，且构建 Node 下限更高）；PostCSS + `postcss-nesting`（额外依赖与工具链，收益相同）；Sass/Less（引入完整预处理器，超出嵌套这一需求）；手工维护展开产物（易漂移）。
+**约束**：`styles.css` 与 `components.css` 各自包含 tokens，不应同时加载以免重复规则；devtools 样式独立。使用 cascade layers 时，库入口应由应用 CSS 的 `@import … layer(...)` 加载，不应同时从 JavaScript 直接导入；未分层规则高于命名层，宿主需将参与排序的 reset 也放入层。`:where()` 不改变内联样式优先级；目录折叠 checkbox 保留覆盖其固定 `display:none` 所需的声明。
 
-**约束**：展开必须发生在 `copy` 之后；ESM/CJS 双格式构建会并发触发 `build:done`，实现必须从源码读取并串行写出，不能原地读改写 `dist`。`tests/consumer/dist.test.cjs` 用同一 transformer 复核三份 CSS 已幂等展开。原生嵌套不能拼接 BEM 后缀，`.wikitext-*--*` 与 `.wikitext-*__*` 仍需作为完整选择器书写；需要祖先上下文的规则可用 `.ancestor &`。`&` 位于选择器中段时展开器可能生成 `:is(父选择器)` 包装：父选择器是单一复合选择器时 specificity 不变，父选择器是列表时 `:is()` 取最高特异性，不能逐项等价。
 
 ## 23. 预览调度与阶段计时的边界（2026-11）
 
@@ -270,7 +273,7 @@
 
 **决策**：
 
-- 块级归一化按删除注释后的行首空格判定（制表符不算），生成新语义节点 `preformatted`；HAST 输出 `<pre class="wikitext-pre">`，子节点仍是行内节点，粗体、链接、模板与行内 HTML 继续解析。逐行规则见[渲染规范](./rendering-spec.md#31-段落与文本)。
+- 块级归一化按删除注释后的行首空格判定（制表符不算），生成新语义节点 `preformatted`；HAST 输出 `<pre>`，子节点仍是行内节点，粗体、链接、模板与行内 HTML 继续解析。逐行规则见[渲染规范](./rendering-spec.md#31-段落与文本)。
 - `blockquote` 内容（含嵌套容器）禁用；wikitext 表格单元格与 `div`、`center` 容器启用；列表遇到行首空格行即结束。换行以生成文本片段保存，节点带源码行 `origin`，生成换行不带来源。
 - 表格起始行（首个非空白内容为 `{|`）与单元格首行不参与判定：MediaWiki 先于预格式化处理表格，缩进的 `{|` 按表格渲染，单元格首行等效于 `<td>` 行。
 

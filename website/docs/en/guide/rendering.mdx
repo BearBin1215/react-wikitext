@@ -39,7 +39,7 @@ Third paragraph.
 [[Category:Example category]]`;
 
 export default function Demo() {
-  return <Wikitext source={source} lang="en" />;
+  return <Wikitext className="wikitext-theme" source={source} lang="en" />;
 }
 ```
 
@@ -66,13 +66,13 @@ When the final HAST node count exceeds the budget, empty trailing fillers in sho
 File nodes render as a placeholder by default:
 
 ```html
-<figure class="wikitext-file wikitext-file--block mw-default-size" typeof="mw:File/Thumb">
+<figure class="wikitext-file wikitext-file--placeholder mw-default-size" typeof="mw:File/Thumb">
   <span class="wikitext-file__label">File: Example.png</span>
-  <figcaption class="wikitext-file__caption">Caption text</figcaption>
+  <figcaption>Caption text</figcaption>
 </figure>
 ```
 
-- Thumbnails, framed images, and images with horizontal alignment use a block `<figure>`; plain inline files use `<span class="wikitext-file">` and do not become block-level merely because they are alone on a line. Thumbnails float right by default (left in RTL); `mw-halign-*` overrides this.
+- Thumbnails, framed images, and images with horizontal alignment use a block `<figure>`; plain inline files use `<span>` and do not become block-level merely because they are alone on a line. Thumbnails float right by default (left in RTL); `mw-halign-*` overrides this.
 - Inline files do not display their caption; block files always emit a `figcaption` (possibly empty). Captions come from the real subtree, so links and template placeholders inside them render recursively.
 - Without a usable `link=`, a `File:{name}` address from `resolveLink` wraps the image in `a.mw-file-description`.
 - Only a `src` returned by `resolveImage` and validated as `http:` / `https:` produces `<img loading="lazy" decoding="async">`; dimensions are clamped to 1–4096.
@@ -97,7 +97,7 @@ File nodes render as a placeholder by default:
 
 ## Categories and redirects
 
-- Categories stay out of the body and are collected in source order into `div#catlinks.catlinks.wikitext-categories` at the end. Namespace prefixes are removed, underscores become spaces, and sort keys are not displayed. The label and items become links when `resolveLink` resolves them.
+- Categories stay out of the body and are collected in source order into `div#catlinks.catlinks` at the end. Namespace prefixes are removed, underscores become spaces, and sort keys are not displayed. The label and items become links when `resolveLink` resolves them.
 - A first-line `#REDIRECT` renders a redirect banner and skips the rest of the body. It does not load the target page.
 
 ## HTML

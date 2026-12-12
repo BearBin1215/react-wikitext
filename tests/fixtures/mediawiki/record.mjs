@@ -5,7 +5,7 @@ if (!apiUrl) {
   throw new Error("Usage: pnpm oracle:mediawiki <api.php URL>");
 }
 
-const { cases, generator, lang } = JSON.parse(
+const { cases, generator, lang, headingDom } = JSON.parse(
   readFileSync(new URL("cases.json", import.meta.url), "utf8"),
 );
 
@@ -47,6 +47,7 @@ for (const [id, source] of Object.entries(cases)) {
       prop: "text",
       disablelimitreport: "1",
       disableeditsection: "1",
+      useskin: "vector-2022",
     },
     id,
   );
@@ -55,6 +56,12 @@ for (const [id, source] of Object.entries(cases)) {
   );
   if (!body) {
     throw new Error(id + ": unexpected MediaWiki output wrapper");
+  }
+  if (headingDom === "modern" && /class="mw-headline"/u.test(body[1])) {
+    throw new Error(
+      id +
+        ": expected modern heading DOM; disable ParserEnableLegacyHeadingDOM on the recording site.",
+    );
   }
   recorded.push([id + ".html", body[1].replace(/\n?$/u, "\n")]);
 }

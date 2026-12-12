@@ -1,0 +1,757 @@
+/* 正文主题；内部选择器不增加容器类以外的特异性。 */
+.wikitext-theme {
+  display: flow-root;
+  overflow-wrap: break-word;
+  color: var(--wikitext-text);
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1.6;
+
+  :where(p) {
+    margin: 0.4em 0 0.5em;
+  }
+
+  :where(h1),
+  :where(h2),
+  :where(h3),
+  :where(h4),
+  :where(h5),
+  :where(h6) {
+    display: flow-root;
+    margin: 0;
+    padding-top: 0.5em;
+    padding-bottom: 0.17em;
+    color: var(--wikitext-text);
+    word-break: break-word;
+    font-weight: bold;
+  }
+
+  :where(h1),
+  :where(h2) {
+    margin-bottom: 0.6em;
+    border-bottom: 1px solid var(--wikitext-border-strong);
+    font-weight: normal;
+  }
+
+  :where(h3),
+  :where(h4),
+  :where(h5) {
+    margin-bottom: 0.3em;
+  }
+
+  :where(h1) {
+    font-size: 188%;
+  }
+
+  :where(h2) {
+    font-size: 150%;
+  }
+
+  :where(h3) {
+    font-size: 128%;
+  }
+
+  :where(h4) {
+    font-size: 116%;
+  }
+
+  :where(h5) {
+    font-size: 108%;
+  }
+
+  :where(h6) {
+    font-size: 100%;
+  }
+
+  :where(hr) {
+    height: 1px;
+    margin: 0.2em 0;
+    background: var(--wikitext-border-strong);
+    border: 0;
+  }
+
+  :where(img) {
+    border: 0;
+    vertical-align: middle;
+  }
+
+  :where(code),
+  :where(kbd),
+  :where(samp),
+  :where(tt),
+  :where(pre) {
+    font-family: monospace;
+  }
+
+  :where(code) {
+    padding: 1px 4px;
+    border: 1px solid var(--wikitext-border);
+    background-color: var(--wikitext-placeholder-bg);
+    border-radius: 0;
+    color: var(--wikitext-text);
+  }
+
+  :where(pre) {
+    overflow-wrap: break-word;
+    overflow-x: hidden;
+    padding: 1em;
+    border: 1px solid var(--wikitext-border);
+    background-color: var(--wikitext-placeholder-bg);
+    color: var(--wikitext-text);
+    white-space: pre-wrap;
+  }
+
+  :where(pre code) {
+    padding: 0;
+    background: none;
+    border: 0;
+  }
+
+  :where(a[href]),
+  :where(.wikitext-link) {
+    color: var(--wikitext-accent);
+    text-decoration: none;
+    cursor: default;
+  }
+
+  :where(a[href]),
+  :where(a.external) {
+    cursor: pointer;
+  }
+
+  :where(a[href]:hover),
+  :where(a[href]:focus-visible) {
+    text-underline-offset: 0.15em;
+    text-decoration: underline;
+  }
+
+  :where(.new) {
+    color: var(--wikitext-danger);
+  }
+
+  :where(a.external) {
+    color: var(--wikitext-accent);
+    text-underline-offset: 0.15em;
+    text-decoration: underline;
+  }
+
+  :where(a.external:hover),
+  :where(a.external:focus-visible) {
+    text-decoration-thickness: 2px;
+  }
+
+  :where(a.external.free) {
+    overflow-wrap: anywhere;
+  }
+
+  :where(a.external)::after {
+    display: inline-block;
+    width: 13px;
+    height: 13px;
+    margin-inline-start: 2px;
+    background-color: currentColor;
+    vertical-align: -1px;
+    content: "";
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13'%3E%3Cpath d='M5 1h7v7l-2-2-3 2v-1l3-2.25 1 1V2H7.25l1 1L6 6H5l2-3z'/%3E%3Cpath d='M7 3H2v8h8V6H9v4H3V4h4z'/%3E%3C/svg%3E")
+      center / 13px 13px no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13'%3E%3Cpath d='M5 1h7v7l-2-2-3 2v-1l3-2.25 1 1V2H7.25l1 1L6 6H5l2-3z'/%3E%3Cpath d='M7 3H2v8h8V6H9v4H3V4h4z'/%3E%3C/svg%3E")
+      center / 13px 13px no-repeat;
+  }
+
+  :where(a.external:dir(rtl))::after {
+    transform: scaleX(-1);
+  }
+
+  :where(.redirectMsg) {
+    margin: 0 0 1em;
+    padding: 0.5em 0.75em;
+    border-left: 3px solid var(--wikitext-accent);
+    background: var(--wikitext-placeholder-bg);
+    font-size: 0.95em;
+  }
+
+  :where(.redirectMsg > p) {
+    margin: 0;
+    color: var(--wikitext-muted);
+  }
+
+  :where(.redirectText) {
+    margin: 0.25em 0 0;
+    padding-left: 1.5em;
+  }
+
+  :where(.redirectText :is(a, span)) {
+    color: var(--wikitext-accent);
+    text-decoration: none;
+  }
+
+  :where(.redirectText a) {
+    cursor: pointer;
+  }
+
+  :where(.redirectText a:hover),
+  :where(.redirectText a:focus-visible) {
+    text-underline-offset: 0.15em;
+    text-decoration: underline;
+  }
+
+  :where(.plainlinks a.external)::after {
+    display: none;
+  }
+
+  :where(.center) {
+    width: 100%;
+    text-align: center;
+  }
+
+  :where(.center *) {
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  :where(.small) {
+    font-size: 94%;
+  }
+
+  :where(table.small) {
+    font-size: 100%;
+  }
+
+  :where(ul, ol, dl) {
+    margin-top: 0.3em;
+    margin-bottom: 0;
+    padding: 0;
+    list-style-position: outside;
+  }
+
+  :where(ul) {
+    margin-inline-start: 1.6em;
+    list-style-type: disc;
+  }
+
+  :where(ol) {
+    margin-inline-start: 3.2em;
+    list-style-type: decimal;
+  }
+
+  :where(li) {
+    margin-bottom: 0.1em;
+  }
+
+  :where(dl) {
+    margin-top: 0.2em;
+    margin-bottom: 0.5em;
+    margin-inline-start: 0;
+  }
+
+  :where(dl dt) {
+    margin-bottom: 0.1em;
+    font-weight: bold;
+  }
+
+  :where(dl dd) {
+    margin-bottom: 0.1em;
+    margin-inline-start: 1.6em;
+  }
+
+  :where(table) {
+    max-width: 100%;
+    margin: 1em 0;
+    font-size: 100%;
+  }
+
+  :where(caption) {
+    caption-side: top;
+  }
+
+  :where(table.wikitable) {
+    border-collapse: collapse;
+    border: 1px solid var(--wikitext-border-strong);
+    background-color: var(--wikitext-placeholder-bg);
+    color: var(--wikitext-text);
+  }
+
+  :where(.wikitable :is(td, th)) {
+    padding: 0.2em 0.4em;
+    border: 1px solid var(--wikitext-border-strong);
+  }
+
+  :where(.wikitable tr > th),
+  :where(.wikitable th) {
+    background-color: var(--wikitext-neutral);
+    color: var(--wikitext-text);
+    text-align: center;
+  }
+
+  :where(.wikitable caption) {
+    font-weight: bold;
+  }
+
+  @media (width <= 639px) {
+    :where(table) {
+      display: block;
+      max-width: 100%;
+      overflow: auto;
+    }
+
+    :where(.noresize table) {
+      display: table;
+    }
+  }
+
+  /* MediaWiki 媒体；占位内容由 components.css 处理。 */
+  :where(
+    [typeof~="mw:File"],
+    [typeof~="mw:File/Thumb"],
+    [typeof~="mw:File/Frame"],
+    [typeof~="mw:File/Frameless"]
+  ):where(:not(.wikitext-file--placeholder)) {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+
+    & > :where(a) {
+      color: inherit;
+      text-decoration: none;
+    }
+  }
+
+  :where(.mw-file-element) {
+    max-width: 100%;
+    height: auto;
+    border: 0;
+    vertical-align: middle;
+  }
+
+  :where(.mw-image-border .mw-file-element) {
+    border: 1px solid var(--wikitext-border);
+  }
+
+  :where(.mw-valign-middle .mw-file-element) {
+    vertical-align: middle;
+  }
+  :where(.mw-valign-baseline .mw-file-element) {
+    vertical-align: baseline;
+  }
+  :where(.mw-valign-sub .mw-file-element) {
+    vertical-align: sub;
+  }
+  :where(.mw-valign-super .mw-file-element) {
+    vertical-align: super;
+  }
+  :where(.mw-valign-top .mw-file-element) {
+    vertical-align: top;
+  }
+  :where(.mw-valign-text-top .mw-file-element) {
+    vertical-align: text-top;
+  }
+  :where(.mw-valign-bottom .mw-file-element) {
+    vertical-align: bottom;
+  }
+  :where(.mw-valign-text-bottom .mw-file-element) {
+    vertical-align: text-bottom;
+  }
+
+  :where(span):where(
+      [typeof~="mw:File"],
+      [typeof~="mw:File/Thumb"],
+      [typeof~="mw:File/Frame"],
+      [typeof~="mw:File/Frameless"]
+    ):where(:not(.wikitext-file--placeholder))
+    :where(.mw-file-element) {
+    display: inline;
+    margin: 0;
+  }
+
+  :where(figure):where(
+      [typeof~="mw:File"],
+      [typeof~="mw:File/Thumb"],
+      [typeof~="mw:File/Frame"],
+      [typeof~="mw:File/Frameless"]
+    ):where(:not(.wikitext-file--placeholder)) {
+    display: block;
+    line-height: normal;
+    text-align: start;
+
+    :where(.mw-file-element) {
+      display: block;
+      margin: 0;
+    }
+
+    &:where([typeof~="mw:File/Thumb"], [typeof~="mw:File/Frame"]) {
+      display: table;
+      float: right;
+      clear: right;
+      margin: 0.5em 0 1.3em 1.4em;
+      border: 1px solid var(--wikitext-border);
+      border-bottom: 0;
+      border-collapse: collapse;
+      background-color: var(--wikitext-placeholder-bg);
+      line-height: 0;
+      text-align: center;
+
+      &:where(:dir(rtl)) {
+        float: left;
+        clear: left;
+        margin: 0.5em 1.4em 1.3em 0;
+      }
+
+      & > :where(:not(figcaption)) :where(.mw-file-element) {
+        max-width: calc(100% - 8px);
+        margin: 3px;
+        border: 1px solid var(--wikitext-border);
+      }
+
+      & > :where(.mw-file-description) {
+        position: relative;
+        display: block;
+      }
+    }
+
+    &:where([typeof~="mw:File/Thumb"]) > :where(.mw-file-description)::after {
+      content: "";
+      position: absolute;
+      right: 6px;
+      bottom: -11px;
+      width: 15px;
+      height: 11px;
+      background-color: var(--wikitext-muted);
+      -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 15'%3E%3Cpath d='M1.509 1.865h10.99v7.919H1.509z'/%3E%3Cpath d='M-1.499 6.868h5.943v4.904h-5.943z'/%3E%3C/svg%3E")
+        center / 15px 11px no-repeat;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 15'%3E%3Cpath d='M1.509 1.865h10.99v7.919H1.509z'/%3E%3Cpath d='M-1.499 6.868h5.943v4.904h-5.943z'/%3E%3C/svg%3E")
+        center / 15px 11px no-repeat;
+    }
+
+    &:where([typeof~="mw:File/Thumb"]:dir(rtl)) > :where(.mw-file-description)::after {
+      right: auto;
+      left: 6px;
+    }
+
+    &:where([typeof~="mw:File"], [typeof~="mw:File/Frameless"]) > :where(figcaption) {
+      display: none;
+    }
+
+    &:where([typeof~="mw:File/Thumb"], [typeof~="mw:File/Frame"]) > :where(figcaption) {
+      display: table-caption;
+      caption-side: bottom;
+      margin-top: 0;
+      padding: 0 6px 6px;
+      border: 1px solid var(--wikitext-border);
+      border-top: 0;
+      background-color: var(--wikitext-placeholder-bg);
+      font-size: 88.4%;
+      line-height: 1.4em;
+      text-align: start;
+      word-break: break-word;
+    }
+
+    &:where([typeof~="mw:File/Frame"]) > :where(figcaption:empty) {
+      padding-bottom: 0;
+    }
+
+    &:where([typeof~="mw:File/Thumb"]) > :where(figcaption:empty) {
+      padding-bottom: 3px;
+    }
+
+    /* 显式对齐在默认浮动与 RTL 规则之后，按源码顺序覆盖。 */
+    &:where(.mw-halign-right) {
+      float: right;
+      clear: right;
+      margin: 0 0 0.5em 0.5em;
+    }
+
+    &:where(.mw-halign-left) {
+      float: left;
+      clear: left;
+      margin: 0 0.5em 0.5em 0;
+    }
+
+    &:where(.mw-halign-none) {
+      float: none;
+      clear: none;
+      margin: 0 0 0.5em;
+    }
+
+    &:where(.mw-halign-center) {
+      display: table;
+      float: none;
+      clear: none;
+      margin: 0 auto 0.5em;
+      border-collapse: collapse;
+    }
+
+    &:where([typeof~="mw:File/Thumb"], [typeof~="mw:File/Frame"]) {
+      &:where(.mw-halign-right) {
+        float: right;
+        clear: right;
+        margin: 0.5em 0 1.3em 1.4em;
+      }
+
+      &:where(.mw-halign-left) {
+        float: left;
+        clear: left;
+        margin: 0.5em 1.4em 1.3em 0;
+      }
+
+      &:where(.mw-halign-none) {
+        float: none;
+        clear: none;
+        margin: 0 0 0.5em;
+      }
+
+      &:where(.mw-halign-center) {
+        float: none;
+        clear: none;
+        margin: 0 auto 0.5em;
+      }
+    }
+
+    /* 降低 specificity 后，用后置规则保留 MediaWiki 的 RTL 对齐优先级。 */
+    &:where(:dir(rtl)) {
+      &:where([typeof~="mw:File/Thumb"], [typeof~="mw:File/Frame"]) {
+        &:where(.mw-halign-right) {
+          float: left;
+          clear: left;
+          margin: 0.5em 1.4em 1.3em 0;
+        }
+
+        &:where(.mw-halign-left) {
+          float: right;
+          clear: right;
+          margin: 0.5em 0 1.3em 1.4em;
+        }
+      }
+    }
+
+    @media (max-width: 639px) {
+      &:where([typeof~="mw:File/Thumb"]) > :where(.mw-file-description)::after {
+        display: none;
+      }
+    }
+  }
+  :where(sup.reference) {
+    color: var(--wikitext-accent);
+    white-space: nowrap;
+    unicode-bidi: isolate;
+    font-size: 0.8em;
+    font-style: normal;
+    font-weight: normal;
+  }
+
+  :where(sup.reference > a),
+  :where(.mw-cite-backlink a) {
+    color: inherit;
+    text-underline-offset: 0.15em;
+    text-decoration: underline;
+  }
+
+  :where(sup.reference > a:hover),
+  :where(sup.reference > a:focus-visible) {
+    text-decoration-thickness: 2px;
+  }
+
+  :where([role="doc-endnotes"]) {
+    margin-top: 0.5em;
+  }
+
+  :where(ol.references) {
+    margin: 0.3em 0 0;
+    padding-inline-start: 3.2em;
+  }
+
+  :where(ol.references > li) {
+    margin-bottom: 0.1em;
+  }
+
+  :where(sup.reference:target),
+  :where(ol.references > li:target) {
+    background-color: var(--wikitext-accent-soft);
+  }
+
+  :where(.mw-cite-backlink) {
+    user-select: none;
+  }
+
+  :where(.mw-cite-dir-ltr .reference-text) {
+    direction: ltr;
+    unicode-bidi: embed;
+  }
+
+  :where(.mw-cite-dir-rtl .reference-text) {
+    direction: rtl;
+    unicode-bidi: embed;
+  }
+
+  :where(.mw-ext-cite-error) {
+    color: var(--wikitext-danger);
+    unicode-bidi: embed;
+    font-weight: bold;
+  }
+
+  :where(.mw-references-columns) {
+    column-width: 30em;
+    margin-top: 0.3em;
+  }
+
+  :where(.mw-references-columns .references) {
+    margin-top: 0;
+  }
+
+  :where(.mw-references-columns li) {
+    break-inside: avoid;
+  }
+
+  :where(.toc) {
+    display: table;
+    margin: 0 0 1em;
+    padding: 7px;
+    border: 1px solid var(--wikitext-border-strong);
+    background: var(--wikitext-placeholder-bg);
+    font-size: 95%;
+  }
+
+  :where(.toc .toctitle) {
+    text-align: center;
+    direction: ltr;
+  }
+
+  :where(.toc .toctitle h2) {
+    display: inline;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    font-size: 100%;
+    font-weight: bold;
+  }
+
+  :where(.toc .tocnumber),
+  :where(.toc .toctext) {
+    display: table-cell;
+    text-decoration: inherit;
+  }
+
+  :where(.toc .tocnumber) {
+    padding-inline-end: 0.5em;
+    color: var(--wikitext-text);
+  }
+
+  :where(.toc .toctogglecheckbox) {
+    z-index: -1;
+    position: absolute;
+    display: inline !important;
+    opacity: 0;
+  }
+
+  :where(.toc .toctogglespan) {
+    font-size: 94%;
+  }
+
+  :where(.toc .toctogglespan)::before {
+    content: " [";
+  }
+
+  :where(.toc .toctogglespan)::after {
+    content: "]";
+  }
+
+  :where(.toc .toctogglelabel) {
+    color: var(--wikitext-accent);
+    cursor: pointer;
+  }
+
+  :where(.toc .toctogglelabel:hover) {
+    text-decoration: underline;
+  }
+
+  :where(.toc .toctogglecheckbox:focus + .toctitle .toctogglelabel) {
+    text-decoration: underline;
+    outline: auto;
+  }
+
+  :where(.toc .toctogglecheckbox:checked ~ ul) {
+    display: none;
+  }
+
+  :where(.toc .toctogglecheckbox:checked + .toctitle .toctogglelabel)::after {
+    content: attr(data-show);
+  }
+
+  :where(.toc .toctogglecheckbox:not(:checked) + .toctitle .toctogglelabel)::after {
+    content: attr(data-hide);
+  }
+
+  :where(.toc ul) {
+    margin: 0.3em 0;
+    padding: 0;
+    text-align: start;
+    list-style: none;
+  }
+
+  :where(.toc ul ul) {
+    margin: 0;
+    margin-inline-start: 2em;
+  }
+
+  :where(.toc li) {
+    margin: 0.15em 0;
+  }
+
+  :where(.toc li > :is(a, span)) {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  :where(.toc li > a) {
+    color: var(--wikitext-accent);
+  }
+
+  :where(.toc li > a:hover),
+  :where(.toc li > a:focus-visible) {
+    text-decoration: underline;
+  }
+
+  :where(.catlinks) {
+    clear: both;
+    margin-top: 1em;
+    padding: 5px;
+    border: 1px solid var(--wikitext-border-strong);
+    background: var(--wikitext-placeholder-bg);
+    text-align: left;
+  }
+
+  :where(.mw-normal-catlinks > :is(a, span)) {
+    color: var(--wikitext-text);
+  }
+
+  :where(.mw-normal-catlinks > a) {
+    color: var(--wikitext-accent);
+    text-decoration: none;
+  }
+
+  :where(.mw-normal-catlinks > a:hover),
+  :where(.mw-normal-catlinks > a:focus-visible) {
+    text-decoration: underline;
+  }
+
+  :where(.catlinks ul) {
+    display: inline;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  :where(.catlinks li) {
+    display: inline-block;
+    margin: 0.125em 0;
+    padding: 0 0.5em;
+    border-inline-start: 1px solid var(--wikitext-border-strong);
+    line-height: 1.25em;
+  }
+
+  :where(.catlinks li:first-child) {
+    padding-inline-start: 0.25em;
+    border-inline-start: 0;
+  }
+}

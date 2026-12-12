@@ -28,7 +28,7 @@ const source = `[javascript:alert(1) blocked link]
 <div onclick="alert(1)">the event attribute is removed</div>`;
 
 export default function Demo() {
-  return <Wikitext source={source} lang="en" />;
+  return <Wikitext className="wikitext-theme" source={source} lang="en" />;
 }
 ```
 

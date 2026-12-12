@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const dist = join(root, "dist");
-const pages = ["index.html", "parse.html", "worker.html"];
+const pages = ["index.html", "components.html", "layers.html", "parse.html", "worker.html"];
 for (const page of pages) {
   const path = join(dist, page);
   try {

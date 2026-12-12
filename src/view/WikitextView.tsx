@@ -78,6 +78,10 @@ function blockInfo(
         : semantic;
     }
   }
+  const descendant = firstDescendant(block, semanticIndex);
+  if (descendant) {
+    return descendant;
+  }
   return anonymousNode(index);
 }
 
@@ -162,7 +166,7 @@ export function WikitextView({
   const blocks = useMemo(
     () =>
       snapshot.hast.children.map((block, index) => ({
-        key: hastNodeId(block) ?? `block-${index}`,
+        key: `${hastNodeId(block) ?? "block"}-${index}`,
         node: blockInfo(block, semanticIndex, index),
         element: renderHastNodes([block], bridgeComponents),
       })),

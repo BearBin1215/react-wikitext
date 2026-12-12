@@ -6,8 +6,6 @@ import type { WikitextAttribute, WikitextResolvedPolicy } from "../ast/model";
 import type { WikitextDiagnostic } from "../ast/model";
 import { WIKITEXT_TAG_NAMES } from "../shared/html-tags";
 import { isRelativeHref } from "../shared/url";
-import { REFERENCE_GROUP_PROPERTY } from "./references";
-import { TOC_DATA_PROPERTY } from "./toc";
 
 // URL 校验前需要移除控制字符，因此正则直接匹配这些码点。
 // oxlint-disable-next-line no-control-regex
@@ -176,19 +174,14 @@ const DEFAULT_HTML_ATTRIBUTES = new Set([
 const TABLE_TAGS = new Set(Object.keys(TABLE_TAG_ATTRIBUTES));
 const DATA_ATTRIBUTE = /^data-[a-z][a-z0-9-]*$/u;
 
-/** 把 HAST 的 data 属性名还原为源码属性名，供保留名单与源码过滤共用。 */
-function dataAttributeName(property: string): string {
-  return property.replace(/[A-Z]/gu, (letter) => `-${letter.toLowerCase()}`);
-}
-
 const RESERVED_DATA_ATTRIBUTES = new Set([
   "data-node-id",
   "data-node-type",
   "data-wikitext",
   "data-parsoid",
   "data-mw",
-  dataAttributeName(TOC_DATA_PROPERTY),
-  dataAttributeName(REFERENCE_GROUP_PROPERTY),
+  "data-wikitext-toc",
+  "data-wikitext-references",
 ]);
 const RESERVED_DATA_PREFIXES = ["data-mw-"];
 const CLASS_TOKEN = /^[A-Za-z0-9_-]+$/u;

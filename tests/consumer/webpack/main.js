@@ -22,4 +22,6 @@ const root = globalThis.document.getElementById("root");
 if (!root) {
   throw new Error("missing root");
 }
-createRoot(root).render(createElement(WikitextView, { snapshot: prepared }));
+createRoot(root).render(
+  createElement(WikitextView, { className: "wikitext-theme", snapshot: prepared }),
+);

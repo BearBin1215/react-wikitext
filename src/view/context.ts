@@ -101,6 +101,18 @@ export function createHastIndex(root: Root): Map<string, ElementContent> {
     if (id && !index.has(id)) {
       index.set(id, node);
     }
+    // 标题的可渲染片段包含现代 MediaWiki 包装；语义来源仍由内部 hN 提供。
+    if (
+      node.type === "element" &&
+      (node.data as { wikitextHeadingWrapper?: boolean } | undefined)?.wikitextHeadingWrapper ===
+        true
+    ) {
+      const heading = node.children[0];
+      const headingId = hastNodeId(heading);
+      if (headingId && !index.has(headingId)) {
+        index.set(headingId, node);
+      }
+    }
     if (node.type === "element") {
       for (const child of node.children) {
         visit(child);

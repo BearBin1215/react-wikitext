@@ -3,7 +3,6 @@ import type { WikitextDiagnostic, WikitextParsedSnapshot, WikitextOrigin } from 
 import { flattenNodes } from "../ast/query";
 
 const FILLER_CLASS = "wikitext-table__cell--filler";
-const CELL_CLASS = "wikitext-table__cell";
 
 interface TableMetaCarrier {
   readonly data?: {
@@ -43,9 +42,9 @@ function isLibraryFiller(node: RootContent): node is Element {
   ) {
     return false;
   }
-  // 精确匹配库生成的 class 组合；插件只要改动 class 或内容就保留该单元格。
+  // 只删除带库专用标记的空补位格；插件修改内容或标记后会保留该单元格。
   const classes = classTokens(node);
-  return classes.length === 2 && classes.includes(CELL_CLASS) && classes.includes(FILLER_CLASS);
+  return classes.length === 1 && classes[0] === FILLER_CLASS;
 }
 
 function tableRows(table: Element): Element[] {

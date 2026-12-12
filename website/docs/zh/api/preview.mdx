@@ -22,7 +22,7 @@ const preview = useWikitextPreview({
 });
 
 return preview.snapshot ? (
-  <WikitextView snapshot={preview.snapshot} sourceAttributes="block" />
+  <WikitextView className="wikitext-theme" snapshot={preview.snapshot} sourceAttributes="block" />
 ) : (
   <LoadingPreview />
 );

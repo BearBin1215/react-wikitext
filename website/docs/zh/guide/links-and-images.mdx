@@ -52,6 +52,7 @@ import "react-wikitext/styles.css";
 export default function Demo() {
   return (
     <Wikitext
+      className="wikitext-theme"
       source="参见 [[quick-start|快速开始]] 与 [https://example.com 示例站点]。"
       lang="zh-CN"
       prepareOptions={{
@@ -114,11 +115,12 @@ export default function Demo() {
     <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
       <section style={pane}>
         <p>默认：只显示占位</p>
-        <Wikitext source={source} lang="zh-CN" />
+        <Wikitext className="wikitext-theme" source={source} lang="zh-CN" />
       </section>
       <section style={pane}>
         <p>授权后：生成 img</p>
         <Wikitext
+          className="wikitext-theme"
           source={source}
           lang="zh-CN"
           prepareOptions={{
@@ -158,6 +160,7 @@ export default function Demo() {
 
 ```tsx
 <Wikitext
+  className="wikitext-theme"
   source={source}
   prepareOptions={{
     policy: {

@@ -52,6 +52,7 @@ import "react-wikitext/styles.css";
 export default function Demo() {
   return (
     <Wikitext
+      className="wikitext-theme"
       source="See [[quick-start|Quick Start]] and the [https://example.com example site]."
       lang="en"
       prepareOptions={{
@@ -114,11 +115,12 @@ export default function Demo() {
     <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
       <section style={pane}>
         <p>Default: placeholder only</p>
-        <Wikitext source={source} lang="en" />
+        <Wikitext className="wikitext-theme" source={source} lang="en" />
       </section>
       <section style={pane}>
         <p>Authorized: an img element</p>
         <Wikitext
+          className="wikitext-theme"
           source={source}
           lang="en"
           prepareOptions={{
@@ -158,6 +160,7 @@ To adjust defaults without a resolver:
 
 ```tsx
 <Wikitext
+  className="wikitext-theme"
   source={source}
   prepareOptions={{
     policy: {

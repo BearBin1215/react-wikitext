@@ -6,6 +6,7 @@ import "./home-example.css";
 type DemoWikitext = ComponentType<{
   source: string;
   lang: string;
+  className: string;
   onError: () => void;
 }>;
 
@@ -117,7 +118,12 @@ export function HomeExample() {
             {failed ? (
               <p className="home-example__error">{example.errorText}</p>
             ) : Wikitext ? (
-              <Wikitext source={source} lang={example.lang} onError={ignoreParseError} />
+              <Wikitext
+                className="wikitext-theme"
+                source={source}
+                lang={example.lang}
+                onError={ignoreParseError}
+              />
             ) : (
               <div className="home-example__loading" aria-hidden="true">
                 <span />

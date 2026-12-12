@@ -19,7 +19,7 @@ export const AST_SCHEMA_VERSION = 3 as const;
 /** 源码语法树的版本号。 */
 export const SYNTAX_SCHEMA_VERSION = 2 as const;
 /** 渲染快照的版本号，覆盖 HAST 与渲染元数据。 */
-export const RENDER_SCHEMA_VERSION = 4 as const;
+export const RENDER_SCHEMA_VERSION = 5 as const;
 /** 编译封装的版本号，覆盖依赖清单与统计字段。 */
 export const COMPILATION_SCHEMA_VERSION = 1 as const;
 

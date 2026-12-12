@@ -74,16 +74,16 @@ test("switches scenes and intercepts unsafe links and attributes", async ({ page
   await expect(page.locator(".wikitext-view")).not.toContainText("示例条目");
   await expect(page.locator(".wikitext-link--blocked")).toHaveText("被拒绝的 FTP 链接");
 
-  const safeLink = page.locator(".wikitext-ext-link").first();
+  const safeLink = page.locator(".wikitext-view a.external").first();
   await expect(safeLink).toHaveAttribute("target", "_blank");
   const rel = (await safeLink.getAttribute("rel"))?.split(/\s+/u) ?? [];
   expect(new Set(rel)).toEqual(new Set(["nofollow", "noopener", "noreferrer"]));
-  await expect(page.locator(".wikitext-ext-link").nth(1)).toHaveAttribute(
+  await expect(page.locator(".wikitext-view a.external").nth(1)).toHaveAttribute(
     "href",
     "https://example.com/",
   );
 
-  const div = page.locator(".wikitext-html-div");
+  const div = page.locator(".wikitext-view div.safe");
   await expect(div).toHaveAttribute("title", "保留 class/title");
   expect(await div.getAttribute("class")).toContain("safe");
   expect(await div.getAttribute("id")).toBeNull();
@@ -95,7 +95,7 @@ test("switches scenes and intercepts unsafe links and attributes", async ({ page
   expect(await div.getAttribute("onclick")).toBeNull();
   expect(externalRequests).toEqual([]);
 
-  const span = page.locator('.wikitext-paragraph span[lang="zh"]');
+  const span = page.locator('.wikitext-view p span[lang="zh"]');
   await expect(span).toHaveAttribute("dir", "rtl");
   expect(await span.getAttribute("id")).toBeNull();
   expect(await span.getAttribute("style")).toBeNull();
@@ -215,18 +215,18 @@ test("toggles resolvers inside the resolver scene", async ({ page }) => {
   const imageToggle = page.getByLabel("图片 resolver");
   await expect(linkToggle).toBeChecked();
   await expect(imageToggle).toBeChecked();
-  await expect(page.locator(".wikitext-link--resolved").first()).toHaveAttribute(
+  await expect(page.locator('.wikitext-view a[href^="/wiki/"]').first()).toHaveAttribute(
     "href",
     /^\/wiki\//u,
   );
-  const image = page.locator(".wikitext-file__image").first();
+  const image = page.locator(".wikitext-view .mw-file-element").first();
   await expect(image).toHaveAttribute("src", /\/sample-image\.svg$/u);
   await expect(image).toHaveAttribute("loading", "lazy");
 
   await linkToggle.uncheck();
-  await expect(page.locator(".wikitext-link--resolved")).toHaveCount(0);
+  await expect(page.locator('.wikitext-view a[href^="/wiki/"]')).toHaveCount(0);
   await linkToggle.check();
-  await expect(page.locator(".wikitext-link--resolved").first()).toHaveAttribute(
+  await expect(page.locator('.wikitext-view a[href^="/wiki/"]').first()).toHaveAttribute(
     "href",
     /^\/wiki\//u,
   );
@@ -250,8 +250,11 @@ test("adjusts render policy and heading ids from advanced diagnostics", async ({
   await page.getByLabel("headingIdPrefix").fill("pg-heading-");
 
   await page.getByTestId("pg-tab-preview").click();
-  await expect(page.locator(".wikitext-ext-link").first()).toHaveAttribute("target", "_self");
-  await expect(page.locator(".wikitext-view h2 .mw-headline").first()).toHaveAttribute(
+  await expect(page.locator(".wikitext-view a.external").first()).toHaveAttribute(
+    "target",
+    "_self",
+  );
+  await expect(page.locator(".wikitext-view .mw-heading > h2").first()).toHaveAttribute(
     "id",
     "pg-heading-示例条目",
   );

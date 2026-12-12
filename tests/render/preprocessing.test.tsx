@@ -30,7 +30,7 @@ describe("page-view include tags (MediaWiki 1.43)", () => {
       "a<includeonly>\n== Hidden ==\n[[Category:Hidden]]<ref>hidden</ref>\n</includeonly>b";
     const root = rendered(source);
     expect(root.textContent).toBe("ab");
-    expect(root.querySelector("h2, .reference, .catlinks, .wikitext-references")).toBeNull();
+    expect(root.querySelector("h2, .reference, .catlinks, [role='doc-endnotes']")).toBeNull();
     expect(
       flattenNodes(parse(source).ast).some((node) =>
         ["heading", "category", "reference", "unknown"].includes(node.type),

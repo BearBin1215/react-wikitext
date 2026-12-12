@@ -47,7 +47,7 @@ describe("blank lines and line breaks", () => {
 
   it("keeps ideographic space as paragraph content", () => {
     // MediaWiki 的 trim() 只裁剪 ASCII 空白，U+3000 属于正文，仍生成段落。
-    expect(renderView("\u3000")).toContain('<p class="wikitext-paragraph">\u3000</p>');
+    expect(renderView("\u3000")).toContain("<p>\u3000</p>");
     expect(renderView("A\n\u3000\nB")).toContain("\u3000");
   });
 

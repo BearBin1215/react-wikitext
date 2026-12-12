@@ -18,7 +18,7 @@ import { WikitextView } from "react-wikitext/view";
 ## WikitextView
 
 ```tsx
-<WikitextView snapshot={prepared} lang="zh-CN" />
+<WikitextView className="wikitext-theme" snapshot={prepared} lang="zh-CN" />
 ```
 
 `WikitextView` 只接收准备完成的渲染快照。渲染期间不解析源码、不运行插件或解析回调。视图会在渲染前做一次轻量运行时校验：把解析快照直接传进来时会抛 `WikitextError("INVALID_DOCUMENT")`，不会静默渲染空内容。
@@ -38,6 +38,7 @@ import { WikitextView } from "react-wikitext/view";
 | `onRenderError`      | 块级渲染失败回调                                                         |
 
 - 根节点固定为 `div.wikitext-view`。
+- 组件不自动添加样式启用类；`styles.css` 使用 `wikitext-theme` 启用完整主题，`components.css` 使用 `wikitext-ui` 仅启用专有界面。两种类均可放在视图或祖先容器上，接入与覆盖方式见[样式](../guide/customization.mdx#样式)。
 - `idPrefix` 会清洗为 `[A-Za-z0-9_-]` 并截断到 128 字符，空值回退到 `useId`；它同时影响标题 id、文档内 `#fragment` 链接与表格 `headers`。
 - 每个顶层块包在错误边界内；一个块失败不会影响其他块。
 - 视图内部建立语义索引与 HAST 索引，供组件与 `WikitextFragment` 使用。
@@ -144,7 +145,7 @@ interface WikitextSemanticComponentProps<Node extends WikitextNode> {
           {children}
         </a>
       ) : (
-        <span className="unresolved-link">{children}</span>
+        <span className="wikitext-theme unresolved-link">{children}</span>
       ),
   }}
 />

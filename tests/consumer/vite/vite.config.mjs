@@ -14,6 +14,8 @@ export default defineConfig({
     rollupOptions: {
       input: {
         index: fileURLToPath(new URL("./index.html", import.meta.url)),
+        components: fileURLToPath(new URL("./components.html", import.meta.url)),
+        layers: fileURLToPath(new URL("./layers.html", import.meta.url)),
         parse: fileURLToPath(new URL("./parse.html", import.meta.url)),
         worker: fileURLToPath(new URL("./worker.html", import.meta.url)),
       },

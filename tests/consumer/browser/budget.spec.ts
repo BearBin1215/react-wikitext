@@ -27,7 +27,7 @@ test.describe("@budget", () => {
       return {
         tables: tables.length,
         fillerCells: document.querySelectorAll("td.wikitext-table__cell--filler").length,
-        realCells: document.querySelectorAll("td.wikitext-table__cell").length,
+        realCells: document.querySelectorAll("td:not(.wikitext-table__cell--filler)").length,
         firstRowCells: rows[0]?.querySelectorAll(":scope > td, :scope > th").length ?? 0,
         secondRowCells: rows[1]?.querySelectorAll(":scope > td, :scope > th").length ?? 0,
         text: first?.textContent?.includes("y") ?? false,

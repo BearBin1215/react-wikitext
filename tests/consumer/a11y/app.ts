@@ -68,20 +68,29 @@ function App({ dark }: { readonly dark: boolean }) {
       "section",
       { "aria-labelledby": "reading-heading" },
       createElement("h2", { id: "reading-heading" }, "Reading"),
-      createElement(WikitextView, { snapshot: prepared }),
+      createElement(WikitextView, { className: "wikitext-theme", snapshot: prepared }),
     ),
     createElement(
       "section",
       { "aria-labelledby": "instances-heading" },
       createElement("h2", { id: "instances-heading" }, "Multiple instances"),
-      createElement(WikitextView, { snapshot: prepared, idPrefix: "first-" }),
-      createElement(WikitextView, { snapshot: prepared, idPrefix: "second-" }),
+      createElement(WikitextView, {
+        className: "wikitext-theme",
+        snapshot: prepared,
+        idPrefix: "first-",
+      }),
+      createElement(WikitextView, {
+        className: "wikitext-theme",
+        snapshot: prepared,
+        idPrefix: "second-",
+      }),
     ),
     createElement(
       "section",
       { "aria-labelledby": "states-heading" },
       createElement("h2", { id: "states-heading" }, "States"),
       createElement(WikitextView, {
+        className: "wikitext-theme",
         snapshot: failing,
         semanticComponents: { table: ThrowingTable },
       }),

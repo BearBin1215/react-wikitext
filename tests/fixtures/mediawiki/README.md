@@ -2,7 +2,7 @@
 
 `cases.json` 记录站点版本、语言和 wikitext 输入，`expected/` 保存对应的 MediaWiki `action=parse` HTML。测试直接挂载 React 视图，比较标签层级、兼容类名、文本和引用导航，并检查段落和标题里行内元素之间的空格。运行 `pnpm test tests/oracle` 即可离线验证。
 
-录制用 MediaWiki 1.43.11、中文（`zh`）、脚本路径 `/w` 的空站点。更新样本后运行以下命令，并审阅 HTML 差异。
+录制用 MediaWiki 1.43.11、中文（`zh`）、脚本路径 `/w` 的空站点。配置 `$wgParserEnableLegacyHeadingDOM = false`，请求使用 `vector-2022` 皮肤，以录制现代标题 DOM。更新样本后运行以下命令，并审阅 HTML 差异；录制器会拒绝旧标题结构。
 
 ```sh
 pnpm oracle:mediawiki http://localhost:8080/w/api.php

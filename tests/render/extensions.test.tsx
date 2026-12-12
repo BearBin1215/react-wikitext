@@ -96,14 +96,14 @@ describe("extension tags", () => {
 
   it("breaks the paragraph at the line start when a block extension appears mid-line", () => {
     const html = render("上一段文字\n前文<gallery>File:A.png</gallery>");
-    expect(html).toContain('<p class="wikitext-paragraph">上一段文字</p>');
-    expect(html).toContain('<p class="wikitext-paragraph">前文</p><div class="wikitext-gallery"');
+    expect(html).toContain("<p>上一段文字</p>");
+    expect(html).toContain('<p>前文</p><div class="wikitext-gallery"');
   });
 
   it("keeps poem blocks outside paragraphs alongside reference markers", () => {
     const html = render("before<ref>source</ref><poem>one\ntwo</poem>after\n<references/>");
     expect(html).toContain('</sup></p><div class="poem"');
-    expect(html).toContain('<p>one<br/>\ntwo</p></div><p class="wikitext-paragraph">after</p>');
+    expect(html).toContain("<p>one<br/>\ntwo</p></div><p>after</p>");
     expect(html).toContain('href="#cite_note-1"');
     expect(html).toContain('href="#cite_ref-1"');
   });
@@ -117,7 +117,7 @@ describe("extension tags", () => {
 
   it("keeps unsupported inline extensions inside the paragraph", () => {
     const html = render("before <templatedata>x</templatedata> after");
-    expect(html).toContain('class="wikitext-paragraph"');
+    expect(html).toContain("<p>before <span");
     expect(html).toContain('class="wikitext-unknown wikitext-unknown--inline"');
     expect(html).toContain("&lt;templatedata&gt;x&lt;/templatedata&gt;");
   });

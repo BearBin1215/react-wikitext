@@ -22,7 +22,8 @@ Capabilities are split by subpath so hosts can load only what they need. The roo
 | [`react-wikitext/view`](./view.mdx)         | `WikitextView`, `WikitextFragment`, context hooks, component types                                                                     | No                           | Yes         |
 | [`react-wikitext/configs`](./configs.mdx)   | `MEDIAWIKI_CONFIG`, `createMediaWikiConfig`, `ParserConfig`                                                                            | No                           | No          |
 | [`react-wikitext/devtools`](./devtools.mdx) | `AstTree`, `NodeInspector`, node range/source queries, selection restore helpers, and debug label types                                | No                           | Yes         |
-| `react-wikitext/styles.css`                 | Page rendering styles                                                                                                                  | —                            | —           |
+| `react-wikitext/styles.css`                 | Full theme and library interfaces, including variables; enabled by `wikitext-theme`                                                    | —                            | —           |
+| `react-wikitext/components.css`             | Library interfaces only, including variables; enabled by `wikitext-ui`, preserving host body styles                                    | —                            | —           |
 | `react-wikitext/tokens.css`                 | Theme variables only; import when overriding variables without duplicating view styles                                                 | —                            | —           |
 | `react-wikitext/devtools.css`               | Debug component styles; includes theme variables                                                                                       | —                            | —           |
 

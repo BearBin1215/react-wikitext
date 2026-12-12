@@ -23,6 +23,11 @@ function BlockPreview({ node }: WikitextTemplateComponentProps) {
   return <WikitextFragment nodes={node.children} mode="block" className="custom-block" />;
 }
 
+function HeadingPreview({ node }: WikitextTemplateComponentProps) {
+  const [first] = getTemplateParameters(node);
+  return <WikitextFragment nodes={first?.node.children ?? []} mode="block" />;
+}
+
 describe("WikitextFragment", () => {
   it("renders parameter nodes inside a custom component", () => {
     const html = renderToStaticMarkup(
@@ -80,5 +85,21 @@ describe("WikitextFragment", () => {
       />,
     );
     expect(html).toContain('<div class="wikitext-fragment custom-block">');
+  });
+
+  it("preserves heading wrappers when a semantic component renders a block fragment", () => {
+    const snapshot = prepare("{{T|1=\n== Heading ==\nbody\n}}");
+    const html = renderToStaticMarkup(
+      <WikitextView
+        snapshot={snapshot}
+        semanticComponents={{ template: HeadingPreview }}
+        idPrefix="article-"
+      />,
+    );
+    const root = document.createElement("div");
+    root.innerHTML = html;
+    expect(root.querySelectorAll(".mw-heading > h2")).toHaveLength(1);
+    expect(root.querySelector(".mw-heading > h2")?.id).toBe("article-Heading");
+    expect(root.querySelector(".mw-heading .mw-heading")).toBeNull();
   });
 });

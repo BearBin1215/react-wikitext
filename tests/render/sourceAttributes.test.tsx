@@ -59,12 +59,12 @@ describe("source attributes", () => {
       }),
     );
     // 生成的目录容器没有语义节点，因此不输出任何源码定位属性。
-    const tocTag = /<div\b[^>]*wikitext-toc[^>]*>/u.exec(toc)?.[0];
+    const tocTag = /<div\b[^>]*class="toc"[^>]*>/u.exec(toc)?.[0];
     expect(tocTag).toBeDefined();
     expect(tocTag).not.toContain("data-wikitext-node");
 
     // 分类项本身有真实来源，页脚容器没有。
-    const footerTag = /<div\b[^>]*wikitext-categories\b[^>]*>/u.exec(html)?.[0];
+    const footerTag = /<div\b[^>]*class="catlinks"[^>]*>/u.exec(html)?.[0];
     expect(footerTag).toBeDefined();
     expect(footerTag).not.toContain("data-wikitext-start=");
   });

@@ -33,5 +33,5 @@ test("@consumer heading links navigate to HTML5 and legacy anchors in separate i
   }
   await page.locator("#legacy").click();
   await expect(page.locator(":target")).toHaveAttribute("id", "one-A.23B");
-  await expect(page.locator(":target + .mw-headline")).toHaveText("A#B");
+  await expect(page.locator("h2:has(> :target)")).toHaveText("A#B");
 });

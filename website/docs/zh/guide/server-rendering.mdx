@@ -42,7 +42,7 @@ import { WikitextView } from "react-wikitext/view";
 
 export function Article({ payload }: { payload: unknown }) {
   const prepared = useMemo(() => restoreWikitextRenderSnapshot(payload), [payload]);
-  return <WikitextView snapshot={prepared} lang="zh-CN" />;
+  return <WikitextView className="wikitext-theme" snapshot={prepared} lang="zh-CN" />;
 }
 ```
 
@@ -85,7 +85,7 @@ import { WikitextView } from "react-wikitext/view";
 
 export function ArticleView({ payload, lang }: { payload: unknown; lang: string }) {
   const prepared = useMemo(() => restoreWikitextRenderSnapshot(payload), [payload]);
-  return <WikitextView snapshot={prepared} lang={lang} />;
+  return <WikitextView className="wikitext-theme" snapshot={prepared} lang={lang} />;
 }
 ```
 

@@ -1,0 +1,299 @@
+@import "./tokens.css";
+
+/* 专有界面规则由独立入口和完整主题共用。 */
+.wikitext-ui,
+.wikitext-theme {
+  :where(.wikitext-fragment) {
+    display: contents;
+  }
+
+  :where(.wikitext-link--blocked) {
+    color: var(--wikitext-muted);
+    text-decoration: line-through;
+  }
+
+  :where(.wikitext-table__cell--filler) {
+    padding: 0;
+    border: 0;
+  }
+
+  :where(.wikitext-table--degraded) {
+    margin: 0.8em 0;
+    padding: 0.6em 0.75em;
+    border: 1px dashed var(--wikitext-border);
+    background: var(--wikitext-placeholder-bg);
+    border-radius: 6px;
+  }
+
+  :where(.wikitext-template),
+  :where(.wikitext-magic-word--block) {
+    display: block;
+    margin: 0.5em 0;
+    border: 1px solid var(--wikitext-border);
+    background: var(--wikitext-placeholder-bg);
+    border-radius: 6px;
+    font-size: 0.92em;
+  }
+
+  :where(.wikitext-template--inline),
+  :where(.wikitext-magic-word:not(.wikitext-magic-word--block)),
+  :where(.wikitext-argument) {
+    display: inline-block;
+    padding: 0 0.35em;
+    border: 1px dashed var(--wikitext-border);
+    background: var(--wikitext-placeholder-bg);
+    border-radius: 4px;
+    color: var(--wikitext-muted);
+    font-size: 0.85em;
+  }
+
+  :where(.wikitext-template__summary) {
+    padding: 0.4em 0.6em;
+    color: var(--wikitext-muted);
+    cursor: pointer;
+  }
+
+  :where(.wikitext-template__params) {
+    margin: 0;
+    padding: 0 0.8em 0.6em 1.8em;
+    list-style: disc outside;
+  }
+
+  :where(.wikitext-template__param) {
+    overflow-wrap: anywhere;
+    margin: 0 0 0.1em;
+    padding: 0.1em 0;
+  }
+
+  :where(.wikitext-template__param-name) {
+    color: var(--wikitext-accent);
+  }
+
+  :where(.wikitext-template__param-eq) {
+    padding: 0 0.35em;
+    color: var(--wikitext-muted);
+  }
+
+  :where(.wikitext-argument__default) {
+    color: var(--wikitext-muted);
+  }
+
+  :where(.wikitext-file__label),
+  :where(.wikitext-gallery__label) {
+    color: var(--wikitext-muted);
+    font-family: var(--wikitext-font-mono);
+    font-size: 0.85em;
+  }
+
+  :where(.wikitext-file--placeholder > figcaption),
+  :where(.wikitext-gallery__caption) {
+    margin-top: 0.35em;
+    font-size: 0.9em;
+  }
+
+  :where(.wikitext-file--placeholder),
+  :where(.wikitext-gallery__item--placeholder) {
+    padding: 0.5em;
+    border: 1px dashed var(--wikitext-border);
+    background: var(--wikitext-placeholder-bg);
+    border-radius: 6px;
+  }
+
+  :where(.wikitext-file--placeholder) {
+    margin: 0.8em 0;
+  }
+
+  :where(figure.wikitext-file--placeholder) {
+    display: inline-block;
+    max-width: 100%;
+    vertical-align: top;
+  }
+
+  :where(span.wikitext-file--placeholder) {
+    display: inline-block;
+    margin: 0 0.2em;
+    padding: 0 0.35em;
+    font-size: 0.9em;
+  }
+
+  :where(.wikitext-gallery) {
+    grid-template-columns: repeat(auto-fill, minmax(14em, 1fr));
+    gap: 0.6em;
+    display: grid;
+    margin: 0.8em 0;
+  }
+
+  :where(.wikitext-gallery__image) {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    border: 0;
+    vertical-align: middle;
+  }
+
+  :where(.wikitext-gallery__item) {
+    margin: 0;
+  }
+
+  :where(.wikitext-gallery__item--media) {
+    padding: 3px;
+    border: 1px solid var(--wikitext-border);
+    background: var(--wikitext-placeholder-bg);
+  }
+
+  :where(.wikitext-gallery__item--media .wikitext-gallery__image) {
+    margin: 3px;
+    border: 1px solid var(--wikitext-border);
+  }
+
+  :where(.wikitext-gallery__item--media .wikitext-gallery__caption) {
+    margin-top: 0;
+    padding: 0 6px 6px;
+    text-align: start;
+    font-size: 88.4%;
+    line-height: 1.4em;
+  }
+
+  :where(.wikitext-references__continuation) {
+    list-style: none;
+  }
+
+  :where(:is(.wikitext-toc--columns-2, .wikitext-toc--columns-3) > ul) {
+    column-gap: 2em;
+  }
+
+  :where(.toc.wikitext-toc--columns-2 > ul) {
+    column-count: 2;
+  }
+
+  :where(.toc.wikitext-toc--columns-3 > ul) {
+    column-count: 3;
+  }
+
+  /* 源码面板独立于正文主题，提供自身需要的 pre/code 样式。 */
+  :where(
+    .wikitext-ext-pre,
+    .wikitext-ext-code,
+    pre.wikitext-unknown__source,
+    .wikitext-render-error__source
+  ) {
+    overflow: auto;
+    overflow-wrap: break-word;
+    padding: 1em;
+    border: 1px solid var(--wikitext-border);
+    background: var(--wikitext-placeholder-bg);
+    color: var(--wikitext-text);
+    white-space: pre-wrap;
+  }
+
+  :where(.wikitext-ext-code code) {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+  }
+
+  :where(.wikitext-ext-pre),
+  :where(.wikitext-ext-code) {
+    overflow: auto;
+    margin: 0.8em 0;
+    padding: 1em;
+    border: 1px solid var(--wikitext-border);
+    background: var(--wikitext-placeholder-bg);
+    border-radius: 0;
+    font-family: var(--wikitext-font-mono);
+    font-size: 0.85em;
+  }
+
+  :where(.wikitext-math) {
+    padding: 0 0.25em;
+    background: var(--wikitext-placeholder-bg);
+    border: 0;
+    border-radius: 3px;
+    font-family: var(--wikitext-font-mono);
+    font-size: 0.9em;
+  }
+
+  :where(.wikitext-unknown--inline) {
+    align-items: baseline;
+    gap: 0.35em;
+    display: inline-flex;
+    max-width: 100%;
+    padding: 0.05em 0.4em;
+    border: 1px dashed var(--wikitext-border);
+    background: var(--wikitext-placeholder-bg);
+    border-radius: 4px;
+    vertical-align: baseline;
+    font-size: 0.8em;
+  }
+
+  :where(.wikitext-unknown__label) {
+    color: var(--wikitext-muted);
+    white-space: nowrap;
+  }
+
+  :where(.wikitext-unknown__source) {
+    overflow: hidden;
+    font-family: var(--wikitext-font-mono);
+    text-overflow: ellipsis;
+    font-size: 0.95em;
+  }
+
+  :where(code.wikitext-unknown__source) {
+    padding: 1px 4px;
+    border: 1px solid var(--wikitext-border);
+    border-radius: 0;
+    background: var(--wikitext-placeholder-bg);
+    color: var(--wikitext-text);
+  }
+
+  :where(pre.wikitext-unknown__source) {
+    overflow: auto;
+    margin: 0.4em 0 0;
+    white-space: pre-wrap;
+  }
+
+  :where(.wikitext-unknown--block) {
+    margin: 0 0 1em;
+    padding: 0.6em 0.75em;
+    border: 1px dashed var(--wikitext-border);
+    background: var(--wikitext-placeholder-bg);
+    border-radius: 6px;
+  }
+
+  :where(.wikitext-blocked-html),
+  :where(.wikitext-blocked-html-block) {
+    display: inline-block;
+    margin: 0.3em 0;
+    padding: 0.15em 0.5em;
+    border: 1px solid var(--wikitext-danger);
+    border-radius: 4px;
+    color: var(--wikitext-danger);
+    font-size: 0.8em;
+  }
+
+  :where(.wikitext-blocked-html-block) {
+    display: block;
+  }
+
+  :where(.wikitext-render-error) {
+    margin: 0.8em 0;
+    padding: 0.6em 0.75em;
+    border: 1px solid var(--wikitext-danger);
+    background: var(--wikitext-placeholder-bg);
+    border-radius: 6px;
+  }
+
+  :where(.wikitext-render-error__label) {
+    color: var(--wikitext-danger);
+    font-size: 0.85em;
+  }
+
+  :where(.wikitext-render-error__source) {
+    margin: 0.4em 0 0;
+    white-space: pre-wrap;
+    font-family: var(--wikitext-font-mono);
+    font-size: 0.85em;
+  }
+}

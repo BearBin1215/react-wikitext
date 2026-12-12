@@ -1,6 +1,7 @@
 {
   "generator": "MediaWiki 1.43.11",
   "lang": "zh",
+  "headingDom": "modern",
   "cases": {
     "paragraph-blank-3": "a\n\n\nb",
     "paragraph-blank-4": "a\n\n\n\nb",

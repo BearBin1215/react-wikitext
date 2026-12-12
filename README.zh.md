@@ -32,6 +32,10 @@ React 是 peer dependency，要求 `>=18.2 <20`。页面样式需要显式引入
 import "react-wikitext/styles.css";
 ```
 
+需要库主题的容器还需添加 `className="wikitext-theme"`。在 MediaWiki 站点中复用已有样式时，可以省略主题类和样式导入。
+
+如需保留宿主正文样式，仅美化模板占位、画廊和错误等专有界面，改用 `react-wikitext/components.css` 并添加 `className="wikitext-ui"`。完整主题已包含这些规则，无需同时导入。两种入口都提供低特异性的默认规则，也支持通过 CSS `@import … layer(...)` 接入宿主层叠顺序，详见[样式与组件定制](./website/docs/zh/guide/customization.mdx)。
+
 ## 快速开始
 
 根入口的 `Wikitext` 组件自行完成解析、准备与渲染，缺省使用默认解析器与默认配置：
@@ -41,7 +45,14 @@ import { Wikitext } from "react-wikitext";
 import "react-wikitext/styles.css";
 
 export function Article() {
-  return <Wikitext source={source} parseOptions={{ pageName: "Example" }} lang="zh-CN" />;
+  return (
+    <Wikitext
+      className="wikitext-theme"
+      source={source}
+      parseOptions={{ pageName: "Example" }}
+      lang="zh-CN"
+    />
+  );
 }
 ```
 
@@ -62,7 +73,7 @@ const parsed = parser.parse(source, { pageName: "Example" });
 const prepared = prepareWikitext(parsed);
 
 export function Article() {
-  return <WikitextView snapshot={prepared} lang="zh-CN" />;
+  return <WikitextView className="wikitext-theme" snapshot={prepared} lang="zh-CN" />;
 }
 ```
 

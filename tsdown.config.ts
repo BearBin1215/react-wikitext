@@ -1,38 +1,29 @@
-import { readFile, rename, writeFile } from "node:fs/promises";
-import { basename, dirname } from "node:path";
-import { Features, transform } from "lightningcss";
+import { readdir, rename, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { bundleAsync, Features } from "lightningcss";
 import { defineConfig } from "tsdown";
 
 const cssArtifacts = [
   { from: "src/styles/tokens.css", to: "dist/tokens.css" },
   { from: "src/styles/view.css", to: "dist/styles.css" },
+  { from: "src/styles/components.css", to: "dist/components.css" },
   { from: "src/styles/devtools.css", to: "dist/devtools.css" },
 ] as const;
 
-function copyEntry({ from, to }: (typeof cssArtifacts)[number]) {
-  const target = dirname(to);
-  const name = basename(to);
-  return basename(from) === name ? { from, to: target } : { from, to: target, rename: name };
-}
-
 let cssQueue = Promise.resolve();
 
-// copy 负责放入 dist 并让 watch 监听源码；双格式构建会并发触发本钩子，
-// 这里从源码读取并串行写出，避免两个构建同时截断同一文件。
-function flattenCss(): Promise<void> {
+// 双格式构建会并发触发本钩子；串行构建并原子替换，避免交错写入。
+function buildCss(): Promise<void> {
   const run = cssQueue
     .then(() =>
       Promise.all(
         cssArtifacts.map(async ({ from, to }) => {
-          const code = await readFile(from);
-          const flattened = transform({
+          const bundled = await bundleAsync({
             filename: from,
-            code,
             include: Features.Nesting,
           });
-          // 原子替换，避免与 copy 或中断的构建交错时留下截断文件。
           const temporary = `${to}.tmp`;
-          await writeFile(temporary, flattened.code);
+          await writeFile(temporary, bundled.code);
           await rename(temporary, to);
         }),
       ),
@@ -116,6 +107,7 @@ export default defineConfig({
     customExports(pkg) {
       Object.assign(pkg, subpathExports());
       pkg["./styles.css"] = "./dist/styles.css";
+      pkg["./components.css"] = "./dist/components.css";
       pkg["./tokens.css"] = "./dist/tokens.css";
       pkg["./devtools.css"] = "./dist/devtools.css";
       pkg["./package.json"] = "./package.json";
@@ -134,9 +126,17 @@ export default defineConfig({
       "hast-util-to-jsx-runtime",
     ],
   },
-  copy: cssArtifacts.map(copyEntry),
-  // copy 在 build:done 之前执行，并让 watch 模式监听源码样式。
+  plugins: [
+    {
+      name: "wikitext-css",
+      async buildStart() {
+        for (const file of await readdir("src/styles")) {
+          if (file.endsWith(".css")) this.addWatchFile(resolve("src/styles", file));
+        }
+      },
+    },
+  ],
   hooks: {
-    "build:done": flattenCss,
+    "build:done": buildCss,
   },
 });

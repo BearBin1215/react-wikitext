@@ -22,7 +22,8 @@ description: 子路径提供的功能、加载边界与解析/渲染快照的区
 | [`react-wikitext/view`](./view.mdx)         | `WikitextView`、`WikitextFragment`、Context Hook、组件类型                                          | 否                 | 是         |
 | [`react-wikitext/configs`](./configs.mdx)   | `MEDIAWIKI_CONFIG`、`createMediaWikiConfig`、`ParserConfig`                                         | 否                 | 否         |
 | [`react-wikitext/devtools`](./devtools.mdx) | `AstTree`、`NodeInspector`、节点区间/源码查询、选择恢复辅助函数与调试文案类型                       | 否                 | 是         |
-| `react-wikitext/styles.css`                 | 页面渲染样式                                                                                        | —                  | —          |
+| `react-wikitext/styles.css`                 | 完整主题与专有界面，自带变量；通过 `wikitext-theme` 启用                                            | —                  | —          |
+| `react-wikitext/components.css`             | 仅专有界面，自带变量；通过 `wikitext-ui` 启用，保留宿主正文样式                                     | —                  | —          |
 | `react-wikitext/tokens.css`                 | 主题变量；只覆盖变量时单独导入，避免重复样式                                                        | —                  | —          |
 | `react-wikitext/devtools.css`               | 调试组件样式，自带主题变量                                                                          | —                  | —          |
 

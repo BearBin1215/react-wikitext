@@ -29,6 +29,8 @@ interface Focused {
   readonly role: string;
   readonly treeLabel: string;
   readonly rowOutlineStyle: string;
+  readonly tocLink: boolean;
+  readonly referenceLink: boolean;
 }
 
 function collectErrors(page: Page): string[] {
@@ -107,6 +109,8 @@ async function focused(page: Page): Promise<Focused> {
       role: element?.getAttribute("role") ?? "",
       treeLabel: element?.getAttribute("data-tree-label") ?? "",
       rowOutlineStyle: row ? getComputedStyle(row).outlineStyle : "",
+      tocLink: element?.matches(".toc li > a") ?? false,
+      referenceLink: element?.matches("sup.reference > a") ?? false,
     };
   });
 }
@@ -137,8 +141,8 @@ test.describe("@a11y", () => {
     const errors = collectErrors(page);
     await page.goto("/a11y/");
     await expect(page.locator(".wikitext-view").first()).toBeVisible();
-    await expect(page.locator(".wikitext-toc").first()).toBeVisible();
-    await expect(page.locator(".wikitext-references").first()).toBeVisible();
+    await expect(page.locator(".toc").first()).toBeVisible();
+    await expect(page.locator("[role='doc-endnotes']").first()).toBeVisible();
     await scan(page, "light");
     const row = page.locator(".wikitext-tree__row:not(.is-selected)").first();
     await row.hover();
@@ -175,7 +179,7 @@ test.describe("@a11y", () => {
   test("keyboard reaches TOC, reference and backlink with visible focus", async ({ page }) => {
     const errors = collectErrors(page);
     await page.goto("/a11y/");
-    await expect(page.locator(".wikitext-toc").first()).toBeVisible();
+    await expect(page.locator(".toc").first()).toBeVisible();
     const placeholder = page
       .locator(".wikitext-file")
       .filter({ has: page.locator(".wikitext-file__label") })
@@ -183,22 +187,18 @@ test.describe("@a11y", () => {
     await expect(placeholder).toBeVisible();
     await expect(placeholder.locator("a, button, [role='button'], [tabindex]")).toHaveCount(0);
 
-    const toc = await tabUntil(page, (value) => value.className.includes("wikitext-toc__link"));
+    const toc = await tabUntil(page, (value) => value.tocLink);
     expect(toc.outlineStyle).not.toBe("none");
     expect(toc.href).toMatch(/^#/u);
     await page.keyboard.press("Enter");
     await expect.poll(() => page.evaluate(() => globalThis.location.hash)).toBe(toc.href);
 
-    const reference = await tabUntil(page, (value) =>
-      value.className.includes("wikitext-ref__link"),
-    );
+    const reference = await tabUntil(page, (value) => value.referenceLink);
     expect(reference.outlineStyle).not.toBe("none");
     await page.keyboard.press("Enter");
     await expect.poll(() => page.evaluate(() => globalThis.location.hash)).toMatch(/cite_note-/u);
 
-    const backlink = await tabUntil(page, (value) =>
-      value.className.includes("wikitext-references__backlink"),
-    );
+    const backlink = await tabUntil(page, (value) => value.role === "doc-backlink");
     expect(backlink.outlineStyle).not.toBe("none");
     await page.keyboard.press("Enter");
     await expect.poll(() => page.evaluate(() => globalThis.location.hash)).toMatch(/cite_ref-/u);
@@ -210,8 +210,8 @@ test.describe("@a11y", () => {
     const errors = collectErrors(page);
     await page.goto("/a11y/");
     const view = page.locator(".wikitext-view").first();
-    await expect(view.locator(".wikitext-references")).toHaveCount(3);
-    const plainList = view.locator('ol.wikitext-references[role="doc-endnotes"]');
+    await expect(view.locator("[role='doc-endnotes']")).toHaveCount(3);
+    const plainList = view.locator('ol[role="doc-endnotes"]');
     await expect(plainList).toBeVisible();
     await expect(plainList.locator(".reference-text")).toHaveCSS("direction", "rtl");
     await expect(view.locator(".mw-ext-cite-error")).toHaveCount(2);

@@ -4,9 +4,29 @@ import { parse, prepare, renderView } from "../helpers/parse";
 import { WikitextView } from "@/view";
 
 describe("WikitextView text and structure", () => {
+  it("uses native body elements and enables the theme only when requested", () => {
+    const source =
+      'Text [[A]]\n\n* Item\n\n; Term : Definition\n\n{| class="wikitable"\n| Cell\n|}';
+    const snapshot = prepare(source, { resolveLink: () => ({ href: "/wiki/A" }) });
+    const root = document.createElement("div");
+    root.innerHTML = renderToStaticMarkup(<WikitextView snapshot={snapshot} />);
+    expect(root.firstElementChild?.className).toBe("wikitext-view");
+    expect(
+      Array.from(
+        root.querySelectorAll("p, ul, li, dl, dt, dd, tbody, tr, td, a"),
+        (element) => element.className,
+      ),
+    ).toEqual(Array(10).fill(""));
+    expect(root.querySelector("table")?.className).toBe("wikitable");
+    const themed = renderToStaticMarkup(
+      <WikitextView snapshot={snapshot} className="wikitext-theme article" />,
+    );
+    expect(themed).toContain('class="wikitext-view wikitext-theme article"');
+  });
+
   it("renders paragraphs, decodes entities, and folds single newlines", () => {
     const html = renderView("a &amp; b\nc\n\nd");
-    expect(html.match(/<p class="wikitext-paragraph">/gu)).toHaveLength(2);
+    expect(html.match(/<p>/gu)).toHaveLength(2);
     expect(html).toContain("a &amp; b c");
   });
 
@@ -165,9 +185,9 @@ describe("WikitextView links", () => {
 
   it("distinguishes external link kinds and numbers label-less links", () => {
     const html = renderView("[https://example.com] [https://example.com text] https://example.com");
-    expect(html).toContain('class="wikitext-ext-link external autonumber"');
-    expect(html).toContain('class="wikitext-ext-link external text"');
-    expect(html).toContain('class="wikitext-ext-link external free"');
+    expect(html).toContain('class="external autonumber"');
+    expect(html).toContain('class="external text"');
+    expect(html).toContain('class="external free"');
     expect(html).toContain(">[1]</a>");
   });
 
@@ -267,10 +287,10 @@ describe("WikitextView fallbacks", () => {
 
   it("renders redirects only for the first semantic node", () => {
     const html = renderView("#REDIRECT [[Target#section]]\nbody");
-    expect(html).toContain('class="redirectMsg wikitext-redirect"');
-    expect(html).toContain('class="wikitext-redirect__label"');
+    expect(html).toContain('class="redirectMsg"');
+    expect(html).toContain("<p>Redirect to:</p>");
     expect(html).toContain("Redirect to:");
-    expect(html).toContain('class="redirectText wikitext-redirect__list"');
+    expect(html).toContain('class="redirectText"');
     expect(html).toContain("Target#section");
     expect(html).not.toContain("body");
   });
@@ -281,9 +301,7 @@ describe("WikitextView fallbacks", () => {
       {},
       { resolveLink: (request) => ({ href: `/wiki/${request.target}` }) },
     );
-    expect(html).toContain(
-      '<a class="wikitext-redirect__target" title="Target" href="/wiki/Target#section">Target#section</a>',
-    );
+    expect(html).toContain('<a title="Target" href="/wiki/Target#section">Target#section</a>');
   });
 
   it("normalizes redirect titles and labels", () => {
@@ -307,7 +325,7 @@ describe("WikitextView fallbacks", () => {
         }),
       },
     );
-    expect(html).toContain('class="wikitext-link wikitext-link--resolved new"');
+    expect(html).toContain('class="new"');
     expect(html).toContain('title="Missing page (page does not exist)"');
   });
 

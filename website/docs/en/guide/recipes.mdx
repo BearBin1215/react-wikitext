@@ -31,7 +31,11 @@ Styles are driven by CSS variables. Classes and attributes on the container can 
 import { Wikitext } from "react-wikitext";
 import "react-wikitext/styles.css";
 
-<Wikitext source={source} className="wiki-article" containerProps={{ "data-theme": theme }} />;
+<Wikitext
+  source={source}
+  className="wikitext-theme wiki-article"
+  containerProps={{ "data-theme": theme }}
+/>;
 ```
 
 The same source in light and dark themes:
@@ -49,10 +53,10 @@ export default function Demo() {
   return (
     <div>
       <div className="recipe-theme">
-        <Wikitext source={source} lang="en" />
+        <Wikitext className="wikitext-theme" source={source} lang="en" />
       </div>
       <div className="recipe-theme recipe-theme--dark">
-        <Wikitext source={source} lang="en" />
+        <Wikitext className="wikitext-theme" source={source} lang="en" />
       </div>
     </div>
   );
@@ -85,7 +89,14 @@ const resolveImage: WikitextImageResolver = (request) => ({
 const source = `See [[Example page]] and [[File:Example.png|thumb|Image caption]].`;
 
 export default function Demo() {
-  return <Wikitext source={source} lang="en" prepareOptions={{ resolveLink, resolveImage }} />;
+  return (
+    <Wikitext
+      className="wikitext-theme"
+      source={source}
+      lang="en"
+      prepareOptions={{ resolveLink, resolveImage }}
+    />
+  );
 }
 ```
 
@@ -112,6 +123,7 @@ function TemplateCard({ displayName, node }: WikitextTemplateComponentProps) {
 export default function Demo() {
   return (
     <Wikitext
+      className="wikitext-theme"
       source={"{{Infobox|title=Example|body=Template arguments appear in the card}}"}
       lang="en"
       semanticComponents={{ template: TemplateCard }}
@@ -152,7 +164,7 @@ function Article({ source }: { source: string }) {
           ))}
         </ol>
       </nav>
-      <WikitextView snapshot={prepared} />
+      <WikitextView className="wikitext-theme" snapshot={prepared} />
     </div>
   );
 }
@@ -184,7 +196,12 @@ import { WikitextView } from "react-wikitext/view";
 
 function renderPrepared(document: WikitextParsedSnapshot, prepareOptions: WikitextPrepareOptions) {
   try {
-    return <WikitextView snapshot={prepareWikitext(document, prepareOptions)} />;
+    return (
+      <WikitextView
+        className="wikitext-theme"
+        snapshot={prepareWikitext(document, prepareOptions)}
+      />
+    );
   } catch (error) {
     if (error instanceof WikitextPrepareError) {
       report(error.code, error.stage, error.cause);
@@ -196,6 +213,7 @@ function renderPrepared(document: WikitextParsedSnapshot, prepareOptions: Wikite
 
 ```tsx
 <Wikitext
+  className="wikitext-theme"
   source={source}
   onRenderError={(error, { node }) => {
     report("render", error, { nodeId: node.id, nodeType: node.type });

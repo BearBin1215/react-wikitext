@@ -1,11 +1,10 @@
-/** 引用列表的 class；最终整理据此写入条目 id。 */
-export const REFERENCE_LIST_CLASS = "wikitext-references__list";
-/** 引用区的 class；同组可按标记位置分成多批。 */
-export const REFERENCE_SECTION_CLASS = "wikitext-references";
-/** 生成引用区的分组属性。 */
-export const REFERENCE_GROUP_PROPERTY = "dataWikitextReferences";
-/** 注释项回链的 class；恢复快照时先移除旧回链再重建。 */
-export const REFERENCE_BACKLINK_CLASS = "wikitext-references__backlink";
+import type { Element } from "hast";
+import { renderData } from "./metadata";
+
+/** 引用区用 HAST 元数据识别，源码 HTML 无法注入。 */
+export function isReferenceSection(node: Element): boolean {
+  return typeof renderData(node).wikitextReferences === "string";
+}
 /** MediaWiki 1.43 引用区外层容器与多列 class。 */
 export const REFERENCE_WRAP_CLASS = "mw-references-wrap";
 export const REFERENCE_COLUMNS_CLASS = "mw-references-columns";

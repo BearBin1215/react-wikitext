@@ -50,6 +50,7 @@ export default defineConfig({
     resolve: {
       alias: {
         "react-wikitext/styles.css": path.join(__dirname, "../src/styles/view.css"),
+        "react-wikitext/components.css": path.join(__dirname, "../src/styles/components.css"),
         "react-wikitext/devtools.css": path.join(__dirname, "../src/styles/devtools.css"),
         "react-wikitext/ast": path.join(__dirname, "../src/ast/index.ts"),
         "react-wikitext/parse": path.join(__dirname, "../src/parse/index.ts"),

@@ -32,7 +32,7 @@ const compilation = await compiler.compile(
 );
 
 const prepared = prepareWikitext(compilation.snapshot);
-const view = <WikitextView snapshot={prepared} lang="zh-CN" />;
+const view = <WikitextView className="wikitext-theme" snapshot={prepared} lang="zh-CN" />;
 ```
 
 下面的预览对照默认管线与展开后的结果：左侧是尚未展开的模板占位，右侧是同一份源码经编译器展开并重新准备后的渲染结果。
@@ -102,11 +102,11 @@ export default function Demo() {
     <div style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
       <section style={pane}>
         <p style={label}>默认管线：模板占位</p>
-        <WikitextView snapshot={before} lang="zh-CN" />
+        <WikitextView className="wikitext-theme" snapshot={before} lang="zh-CN" />
       </section>
       <section style={pane}>
         <p style={label}>{error ? error : after ? `展开后：${status}` : "展开中…"}</p>
-        {after ? <WikitextView snapshot={after} lang="zh-CN" /> : null}
+        {after ? <WikitextView className="wikitext-theme" snapshot={after} lang="zh-CN" /> : null}
       </section>
     </div>
   );

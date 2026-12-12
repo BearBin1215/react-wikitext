@@ -13,6 +13,8 @@ const ALLOWED_SUBPATHS = new Set([
   "configs",
   "devtools",
   "styles.css",
+  "components.css",
+  "tokens.css",
   "devtools.css",
 ]);
 

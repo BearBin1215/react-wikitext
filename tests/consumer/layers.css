@@ -1,0 +1,28 @@
+@import "react-wikitext/styles.css" layer(wikitext);
+
+/* 高特异性 reset 先于库；低特异性业务规则在库之后。 */
+@layer reset {
+  #root .wikitext-view .host-copy {
+    margin: 0;
+    color: rgb(100, 101, 102);
+  }
+
+  #root .wikitext-view .wikitext-gallery {
+    display: block;
+  }
+
+  #root .wikitext-view .wikitext-file--placeholder {
+    border: 0;
+  }
+}
+
+@layer app {
+  p {
+    margin: 17px;
+    color: rgb(1, 2, 3);
+  }
+
+  figcaption {
+    font-size: 20px;
+  }
+}

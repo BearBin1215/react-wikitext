@@ -92,8 +92,8 @@ export function renderView(
 
 /** 提取渲染结果中的段落文本并折叠空白，便于比较段落边界与 `<br>` 位置。 */
 export function renderedParagraphs(source: string): string[] {
-  return [...renderView(source).matchAll(/<p class="wikitext-paragraph">([\s\S]*?)<\/p>/gu)].map(
-    (match) => match[1]!.replace(/[ \t\n]+/gu, " ").trim(),
+  return [...renderView(source).matchAll(/<p>([\s\S]*?)<\/p>/gu)].map((match) =>
+    match[1]!.replace(/[ \t\n]+/gu, " ").trim(),
   );
 }
 

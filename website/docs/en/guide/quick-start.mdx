@@ -30,7 +30,7 @@ import "react-wikitext/styles.css";
 
 ## Minimal example
 
-The `Wikitext` component from the root entry handles parsing, preparation, and rendering. Import the stylesheet once:
+The `Wikitext` component from the root entry handles parsing, preparation, and rendering. Import the stylesheet and add `wikitext-theme` to enable the theme:
 
 ```tsx preview
 import { Wikitext } from "react-wikitext";
@@ -43,11 +43,11 @@ This paragraph mixes '''bold''', ''italic'', and an [[internal link|internal lin
 * Second item`;
 
 export default function Article() {
-  return <Wikitext source={source} lang="en" />;
+  return <Wikitext className="wikitext-theme" source={source} lang="en" />;
 }
 ```
 
-`Wikitext` renders a root `div.wikitext-view`. `lang` and `dir` are written to that container for layout and assistive technology.
+`Wikitext` renders a root `div.wikitext-view`. The `wikitext-theme` class explicitly enables the library theme; omit it when using a MediaWiki site's styles. `lang` and `dir` are written to the container for layout and assistive technology.
 
 :::warning
 `Wikitext` and `WikitextView` run only in Client Components; the root entry and `/view` ship a `"use client"` directive. See [server preparation](./server-rendering.mdx) for the server-side path.
