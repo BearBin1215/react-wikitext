@@ -88,6 +88,8 @@ interface WikitextCompileCallOptions {
 | `cache.maxEntries` / `maxBytes`   | `500` / `16 MiB`        | Entry and byte bounded LRU                                                               |
 | `fetch.concurrency` / `batchSize` | `4` / `50`              | Concurrency cap and `getMany` batch size                                                 |
 
+The final parse and any fallback to the original page use the limits from `parseOptions` merged with the parser defaults. `maxDepth` applies to both syntax and semantic trees. Compilation fails if the original page also exceeds the limits. Dynamic template names are parsed after their dependencies expand, with the same syntax limits. Only the name itself counts toward `maxSourceLength`. The separate `budget.maxExpandedLength` limit accepts `0` for empty output only.
+
 Original parse failures, hard resource limits, cancellation, and incompatible parsers always fail, regardless of `failureMode`.
 
 ## Template provider

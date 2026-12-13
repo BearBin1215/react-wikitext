@@ -2,6 +2,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { parse, prepare, renderView } from "../helpers/parse";
 import { WikitextView } from "@/view";
+import { parseWikitext } from "@/parse";
+import { prepareWikitext } from "@/hast";
 
 describe("WikitextView text and structure", () => {
   it("uses native body elements and enables the theme only when requested", () => {
@@ -151,6 +153,64 @@ describe("WikitextView links", () => {
     expect(html).toContain('class="mw-selflink-fragment"');
     expect(html).toContain('href="#Sec"');
   });
+
+  it.each(["Demo", undefined])(
+    "links page-less fragments within each view (pageName: %s)",
+    (pageName) => {
+      const source = "[[#H 2|space]] [[#H_2|underscore]] [[#%2541|percent]]\n== H 2 ==\n== %41 ==";
+      const snapshot = prepareWikitext(parseWikitext(source, pageName ? { pageName } : {}));
+      const root = document.createElement("div");
+      root.innerHTML = renderToStaticMarkup(
+        <>
+          <WikitextView snapshot={snapshot} />
+          <WikitextView snapshot={snapshot} idPrefix="fixed-" />
+        </>,
+      );
+      const views = root.querySelectorAll(".wikitext-view");
+      expect(views).toHaveLength(2);
+      for (const view of views) {
+        const ids = Array.from(view.querySelectorAll("h2"), (heading) => heading.id);
+        const hrefs = Array.from(view.querySelectorAll("a.mw-selflink-fragment"), (a) =>
+          a.getAttribute("href"),
+        );
+        expect(hrefs.map((href) => decodeURIComponent(href ?? ""))).toEqual([
+          `#${ids[0]}`,
+          `#${ids[0]}`,
+          `#${ids[1]}`,
+        ]);
+        expect(hrefs[2]).toContain("%2541");
+      }
+      expect(root.querySelectorAll('[id="fixed-H_2"]')).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    [undefined, false, "#H"],
+    [{ href: "#custom" }, false, "#custom"],
+    [{ href: "/custom#H" }, true, "/custom#H"],
+    [{ href: "/custom#H" }, false, null],
+    [null, true, null],
+  ] as const)(
+    "honors fragment resolver result %j with relative links set to %s",
+    (resolved, allowRelativeLinks, href) => {
+      const root = document.createElement("div");
+      root.innerHTML = renderView(
+        "[[#H|jump]]\n== H ==",
+        {},
+        {
+          policy: { allowRelativeLinks },
+          resolveLink: (request) => {
+            expect(request).toEqual({ kind: "internal", target: "#H", fragment: "H" });
+            return resolved;
+          },
+        },
+      );
+      const label = root.querySelector("p > :first-child");
+      expect(label?.textContent).toBe("jump");
+      expect(label?.tagName).toBe(href ? "A" : "SPAN");
+      expect(label?.getAttribute("href")).toBe(href);
+    },
+  );
 
   it("keeps Special namespace links out of the self-link path", () => {
     const html = renderView(

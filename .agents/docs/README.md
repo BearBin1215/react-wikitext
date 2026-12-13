@@ -20,7 +20,7 @@
 | 判断与站点的差异是否需要修正 | [MediaWiki 兼容性路线图](./roadmap.md) | [语法支持矩阵](../../website/docs/zh/guide/syntax-support.mdx) |
 | 选择测试、复核无障碍表现或解释性能变化 | [验证方法](./verification.md) | [提交前检查](../../CONTRIBUTING.md#提交前检查) |
 | 调整包入口、兼容范围或发布版本 | [构建与发布](./release.md) | [产物消费测试](../../tests/consumer/) |
-| 排查主题冲突、解析预算、来源映射、诊断定位和正文丢失 | [已知问题](./known-issues.md) | 各条目中的最小输入和预期结果 |
+| 排查主题冲突、来源映射、诊断定位和正文丢失 | [已知问题](./known-issues.md) | 各条目中的最小输入和预期结果 |
 
 ## 文档与实现不一致时
 

@@ -16,7 +16,7 @@
 
 `__NOTOC__\n__TOC__\n== H ==` 在站点仍生成目录。互换两条指令的位置，或将 `__TOC__` 换成 `__FORCETOC__`，结果相同。标题数从一到四时，五种皮肤的 `showtoc` 均为 `true`。单独使用 `__NOTOC__` 时，站点仍返回章节数据，正文和侧栏均无目录。判断指令优先级需区分[显示建议与页面布局](./mediawiki-skins.md#目录出现的条件与位置)。
 
-[渲染指南](../../website/docs/zh/guide/rendering.mdx#目录)和[目录测试](../../tests/render/toc.test.tsx)明确规定 `__NOTOC__` 优先。若改为站点规则，已有页面可能出现原先隐藏的目录。无论采用哪种优先级，宿主明确设置的 `toc: false` 都应生效。仅涉及[段内位置](./mediawiki-differences.md#段落中间的显式目录移到段尾)的修复可独立实施。
+[渲染指南](../../website/docs/zh/guide/rendering.mdx#目录)和[目录测试](../../tests/render/toc.test.tsx)明确规定 `__NOTOC__` 优先。若改为站点规则，已有页面可能出现原先隐藏的目录。无论采用哪种优先级，宿主明确设置的 `toc: false` 都应生效。
 
 ### 预格式化块中的原文标签
 

@@ -251,7 +251,7 @@ function itemContent(
   let pieces: InlinePiece[] = [];
   let emitted = false;
   const flushInline = (trimEnd: boolean): void => {
-    const trimmed = trimInlinePieces(pieces, { start: !emitted, end: trimEnd });
+    const trimmed = trimInlinePieces(context, pieces, { start: !emitted, end: trimEnd });
     pieces = [];
     if (!hasMeaningfulPieces(trimmed)) {
       return;

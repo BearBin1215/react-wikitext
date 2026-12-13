@@ -17,12 +17,15 @@ description: 用 resolveLink 与 resolveImage 接入站内路由、外部链接�
 | 带标签外链 `[https://… label]` | 经过安全校验的 `<a>`，标签为 `label`                        |
 | 裸外链 `https://…`             | `<a>`，标签为 URL 文本                                      |
 | 无标签外链 `[https://…]`       | `<a>`，标签按文档顺序生成 `[N]`                             |
+| 省略页名的片段 `[[#Section]]`  | 指向当前视图标题的页内链接                                  |
 
 外链只允许 `http:`、`https:`、`mailto:`；无法安全解析的地址降级为被拦截的可读文本。绝对 HTTP(S) / mailto 外链默认带 `rel="nofollow"`，不写 `target`；需要新窗口时把 `policy.externalLinkTarget` 设为 `"_blank"`。
 
 没有显式标签的内部链接显示目标文本；带前导冒号的链接（如 `[[:Category:Foo]]`）不显示该冒号。
 
-目标页与解析时的 `pageName` 等价的内部链接按 MediaWiki 自链接渲染：`a.mw-selflink.selflink` 不带地址，带片段时改为 `a.mw-selflink-fragment` 页内链接；这类链接不调用 `resolveLink`，`Special:` 命名空间除外。
+当链接标签中包含另一个链接时，外层链接在内层链接前结束，内层链接和其后的文字不会嵌入或重新包进外层链接。若内层链接位于标签开头，外层链接会保留空标签，不会臆造可见文字。链接中的脚注上标作为独立的导航单元输出，编号和回链保持可用。
+
+目标页与解析时的 `pageName` 等价的内部链接按 MediaWiki 自链接渲染：`a.mw-selflink.selflink` 不带地址，带片段时改为 `a.mw-selflink-fragment` 页内链接；这类链接不调用 `resolveLink`，`Special:` 命名空间除外。`[[#Section|跳转]]` 省略页名时同样指向当前视图内的标题，即使解析时没有 `pageName`。此时回调请求省略 `page` 并提供 `fragment`；回调返回 `undefined` 使用本地片段，返回地址可自定义路由，返回 `null` 则关闭导航。
 
 ### resolveLink
 
@@ -31,6 +34,7 @@ import type { WikitextLinkResolver } from "react-wikitext/hast";
 
 const resolveLink: WikitextLinkResolver = (request) => {
   if (request.kind === "internal") {
+    if (request.page === undefined && request.fragment !== undefined) return undefined;
     const page = request.page ?? request.target.replace(/^:/u, "");
     return {
       href: `/wiki/${encodeURIComponent(page)}${request.fragment ? `#${request.fragment}` : ""}`,
@@ -41,7 +45,7 @@ const resolveLink: WikitextLinkResolver = (request) => {
 };
 ```
 
-返回值语义、空值规则与额外链接目标见 [`/hast`](../api/prepare.mdx#解析回调)。解析回调只返回普通数据，不返回 React 元素；需要完全自定义链接外观与交互时，使用 [`semanticComponents.link`](../api/view.mdx#语义组件)。
+其他返回值语义与额外链接目标见 [`/hast`](../api/prepare.mdx#解析回调)。解析回调只返回普通数据，不返回 React 元素；需要完全自定义链接外观与交互时，使用 [`semanticComponents.link`](../api/view.mdx#语义组件)。
 
 下面的示例为内部链接提供站内地址，外链沿用默认处理：
 
@@ -58,6 +62,7 @@ export default function Demo() {
       prepareOptions={{
         resolveLink: (request) => {
           if (request.kind !== "internal") return undefined;
+          if (request.page === undefined && request.fragment !== undefined) return undefined;
           const page = request.page ?? request.target.replace(/^:/u, "");
           const fragment = request.fragment ? `#${request.fragment}` : "";
           return { href: `/zh/guide/${encodeURIComponent(page)}${fragment}`, target: "_self" };

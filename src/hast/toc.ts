@@ -2,21 +2,15 @@ import type { Element, ElementContent, Properties } from "hast";
 import type { WikitextLabels } from "../ast/labels";
 import type { WikitextHeadingInfo } from "../ast/model";
 import { fragmentHref } from "./anchors";
-import { renderData } from "./metadata";
 
 /** MediaWiki 默认在标题数达到该值时自动生成目录。 */
 export const TOC_AUTO_MIN_HEADINGS = 4;
 
 /** 目录标记与列数只存入 HAST 元数据，不输出 DOM 属性。 */
 export interface TocData {
-  readonly marker: TocMarker | "toc";
+  readonly marker: "explicit" | "toc";
   readonly columns?: 1 | 2 | 3;
 }
-
-export function tocData(node: Element): TocData | undefined {
-  return renderData(node).wikitextToc;
-}
-export type TocMarker = "auto" | "explicit";
 
 interface TocEntry {
   readonly heading: WikitextHeadingInfo;

@@ -172,7 +172,7 @@ export function poemChildren(
   }
 
   // 换行在解析前已换成 `<br>`，引号状态因此跨越诗行。
-  return normalizeInlinePieces(context, trimInlinePieces(pieces), {
+  return normalizeInlinePieces(context, trimInlinePieces(context, pieces), {
     depth,
     limit,
     quoteLinesEnd: false,

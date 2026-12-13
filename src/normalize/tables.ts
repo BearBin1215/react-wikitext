@@ -45,7 +45,7 @@ function buildCaption(context: NormalizeContext, cell: WikitextSyntaxNode): Wiki
     attributes: syntaxAttributes(cell),
     children: normalizeInlinePieces(
       context,
-      trimInlinePieces(piecesFromNodes(inner?.children ?? [], { textForTextNodes: true })),
+      trimInlinePieces(context, piecesFromNodes(inner?.children ?? [], { textForTextNodes: true })),
     ),
     ...nodeLocation(context, { syntax: cell }),
   };

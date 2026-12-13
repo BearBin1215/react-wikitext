@@ -88,6 +88,8 @@ interface WikitextCompileCallOptions {
 | `cache.maxEntries` / `maxBytes`   | `500` / `16 MiB`             | 条目与字节双重 LRU                                     |
 | `fetch.concurrency` / `batchSize` | `4` / `50`                   | 并发上限与 `getMany` 批大小                            |
 
+最终解析和原文回退均使用 `parseOptions` 与解析器默认值合并后的预算。`maxDepth` 同时约束语法树和语义树。原文也超限时，编译失败。动态模板名在依赖模板展开后按同一组语法预算解析，`maxSourceLength` 只计算名称本身。`budget.maxExpandedLength` 另行限制展开结果长度，设为 `0` 时只允许空结果。
+
 原始解析失败、硬资源上限、取消与不兼容 parser 始终失败，不受 `failureMode` 影响。
 
 ## 模板 provider

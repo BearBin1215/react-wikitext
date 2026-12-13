@@ -9,7 +9,6 @@ import {
   outputLength,
   outputText,
   tagInvocation,
-  transformOutput,
   trimOutput,
   type WikitextOutput,
 } from "../ast/sourceGraph/output";
@@ -36,10 +35,9 @@ import {
 import { findChild, isCallNode, isOpaqueNode, stripRawExtensions } from "./syntax";
 import { htmlEqual, switchBranch } from "./switch";
 
-/** 规范化后的模板程序：有效正文、语法树与内容版本。 */
+/** 规范化后的模板程序包含有效正文与语法树。 */
 export interface TemplateProgram {
   readonly title: string;
-  readonly revision: string;
   /** 有效正文文本源（include 过滤后的 LF 文本）。 */
   readonly source: WikitextTextSource;
   readonly syntax: WikitextSyntaxRoot;
@@ -61,15 +59,14 @@ export interface InvocationDraft {
 }
 
 /** 本轮确定需要的模板；携带实际调用位置供 provider 诊断。 */
-export interface TemplateDemand {
-  readonly title: string;
+interface TemplateDemand {
   readonly location: WikitextSourceSpan;
   readonly callerTitle?: string;
 }
 
 /** 求值环境；所有数据由编译器提供。`Evaluator` 的实例字段只属于本次求值，不跨编译共享。 */
 interface EvaluateContext {
-  readonly pageName?: string;
+  readonly pageName: string;
   /** 查找已编译模板程序；未命中时求值器记录需求并推迟本轮。 */
   readonly program: (title: string) => TemplateProgram | undefined;
   /** 查找已确认失败或缺失的模板；返回结果时不重复获取。 */
@@ -80,21 +77,24 @@ interface EvaluateContext {
         readonly cause?: unknown;
       }
     | undefined;
-  readonly demand: (demand: TemplateDemand) => void;
   /** 把动态标题文本规范化为模板标题。 */
-  readonly normalizeTitle: (text: string, pageName: string | undefined) => string | undefined;
-  readonly diagnostics: WikitextDiagnostic[];
+  readonly normalizeTitle: (text: string, pageName: string) => string | undefined;
+  readonly reportDiagnostic: (diagnostic: WikitextDiagnostic) => void;
   readonly maxDepth: number;
   readonly maxInvocations: number;
   readonly maxLength: number;
   readonly failureMode: "preserve" | "throw";
 }
 
-/** 一次求值的结果；`unresolved` 为真时调用方必须丢弃输出并重试。 */
+/** 只有实际依赖待获取模板的表达式需要延后求值。 */
+const PENDING_OUTPUT: WikitextOutput = { ...EMPTY_OUTPUT, unresolved: "pending" };
+
+/** 调度器按模板需求决定是否重试。最后一轮的 partial 表示仍有保留调用或可见错误。 */
 interface Evaluation {
+  readonly demands: ReadonlyMap<string, TemplateDemand>;
   readonly output: WikitextOutput;
   readonly invocations: readonly InvocationDraft[];
-  readonly unresolved: boolean;
+  readonly partial: boolean;
 }
 
 interface Binding {
@@ -115,14 +115,12 @@ interface ArgumentSlot {
 interface ArgumentScope {
   readonly bindings: readonly Binding[];
   readonly slots: Map<string, ArgumentSlot>;
-  keysResolved: boolean;
+  keys: "unread" | "pending" | "resolved";
 }
 
 interface Frame {
   readonly source: WikitextTextSource;
-  readonly syntax: WikitextSyntaxRoot;
   readonly title?: string;
-  readonly pageName?: string;
   /** 词法模板祖先路径；循环检测只看这条路径。 */
   readonly ancestors: readonly string[];
   readonly scopeId: string;
@@ -187,14 +185,11 @@ function stringProp(node: WikitextSyntaxNode, key: string): string | undefined {
  * 重新求值。这样任务顺序、预算分配与输出都不依赖网络返回顺序。
  */
 export class Evaluator {
+  private readonly demands = new Map<string, TemplateDemand>();
   private readonly invocations: InvocationDraft[] = [];
   private invocationsUsed = 0;
   private produced = 0;
-  private exhausted = false;
-  private unresolved = false;
-  /** 是否产生了站点风格的可见错误输出；它使编译状态为 partial。 */
-  private hadErrorOutput = false;
-  private invocationSequence = 0;
+  private partial = false;
   private budgetDiagnosed = false;
 
   constructor(private readonly context: EvaluateContext) {}
@@ -203,10 +198,8 @@ export class Evaluator {
   evaluate(source: WikitextSyntaxRoot, textSource: WikitextTextSource): Evaluation {
     const frame: Frame = {
       source: textSource,
-      syntax: source,
       ancestors: [],
       scopeId: "scope:root",
-      ...(this.context.pageName === undefined ? {} : { pageName: this.context.pageName }),
     };
     const output = this.evaluateRange(
       frame,
@@ -218,17 +211,14 @@ export class Evaluator {
     );
     return {
       output,
+      demands: this.demands,
       invocations: this.invocations,
-      unresolved: this.unresolved || this.hadErrorOutput,
+      partial: this.partial,
     };
   }
 
   private span(frame: Frame, node: WikitextSyntaxNode): WikitextSourceSpan {
-    return {
-      sourceId: frame.source.id,
-      start: node.range[0],
-      end: node.range[1],
-    };
+    return this.callSpan(frame, node.range[0], node.range[1]);
   }
 
   private callSpan(frame: Frame, start: number, end: number): WikitextSourceSpan {
@@ -244,10 +234,7 @@ export class Evaluator {
       readonly templateTitle?: string;
     },
   ): void {
-    if (this.context.diagnostics.length >= 5_000) {
-      return;
-    }
-    this.context.diagnostics.push({
+    this.context.reportDiagnostic({
       code,
       stage: "expand",
       severity: "warning",
@@ -261,7 +248,6 @@ export class Evaluator {
   /** 可恢复失败：严格模式抛错，否则记录诊断并保留原文。 */
   private recover(
     code: WikitextExpandErrorCode,
-    diagnosticCode: string,
     message: string,
     draft: InvocationDraft,
     frame: Frame,
@@ -278,9 +264,9 @@ export class Evaluator {
       });
     }
     draft.status = "preserved";
-    draft.reason = diagnosticCode;
-    this.unresolved = true;
-    this.diagnose(diagnosticCode, message, location, {
+    draft.reason = code;
+    this.partial = true;
+    this.diagnose(code, message, location, {
       invocationId: draft.id,
       ...(templateTitle === undefined ? {} : { templateTitle }),
     });
@@ -300,7 +286,7 @@ export class Evaluator {
   ): WikitextOutput {
     draft.status = "preserved";
     draft.reason = diagnosticCode;
-    this.unresolved = true;
+    this.partial = true;
     if (this.context.failureMode === "throw") {
       throw new WikitextExpandError("EXPANSION_BUDGET_EXCEEDED", message, {
         location: this.span(frame, node),
@@ -321,7 +307,7 @@ export class Evaluator {
         frame.source.text.slice(node.range[0], node.range[1]),
         this.span(frame, node),
       ),
-      unresolved: true,
+      unresolved: "preserved",
     };
   }
 
@@ -398,9 +384,8 @@ export class Evaluator {
         : node.type === "magic-word"
           ? "parserFunction"
           : "argument";
-    this.invocationSequence++;
     const draft: InvocationDraft = {
-      id: `call-${this.invocationSequence}`,
+      id: `call-${this.invocations.length + 1}`,
       kind,
       name: stringProp(node, "name") ?? "",
       scopeId: frame.scopeId,
@@ -422,14 +407,7 @@ export class Evaluator {
         node,
       );
     }
-    if (this.exhausted) {
-      draft.status = "preserved";
-      draft.reason = "INVOCATION_BUDGET_EXCEEDED";
-      this.unresolved = true;
-      return tagInvocation(this.preserve(frame, node), draft.id);
-    }
     if (this.invocationsUsed >= this.context.maxInvocations) {
-      this.exhausted = true;
       return this.budgetFailure(
         "INVOCATION_BUDGET_EXCEEDED",
         `Template expansion reached the invocation limit of ${this.context.maxInvocations}.`,
@@ -448,6 +426,7 @@ export class Evaluator {
           ? this.evaluateMagicWord(node, frame, draft, inner)
           : this.evaluateArgument(node, frame, draft, inner, previousChar);
 
+    if (raw.unresolved === "pending") return PENDING_OUTPUT;
     const text = outputText(raw);
     let output = raw;
     if (node.type !== "arg" && implicitNewline(text, previousChar, node.type === "template")) {
@@ -485,7 +464,6 @@ export class Evaluator {
     if (modifier) {
       return this.recover(
         "UNSUPPORTED_CALL",
-        "UNSUPPORTED_CALL",
         `Transclusion modifier "${modifier}" is not supported.`,
         draft,
         frame,
@@ -493,14 +471,20 @@ export class Evaluator {
       );
     }
 
-    const name = this.resolveTemplateName(node, frame, draft, context);
-    if (!name) {
-      return this.preserve(frame, node);
+    const name = this.resolveTemplateName(node, frame, context);
+    if (name === "pending") return PENDING_OUTPUT;
+    if (name === "preserved") {
+      return this.recover(
+        "UNRESOLVED_DEPENDENCY",
+        "The template name depends on a call that could not be expanded.",
+        draft,
+        frame,
+        node,
+      );
     }
     draft.name = name.title ?? name.text;
     if (!name.title) {
       return this.recover(
-        "TEMPLATE_NOT_FOUND",
         "TEMPLATE_NOT_FOUND",
         `Template "${name.text}" could not be resolved to a valid title.`,
         draft,
@@ -512,7 +496,6 @@ export class Evaluator {
     draft.templateTitle = title;
     if (frame.ancestors.includes(title)) {
       return this.recover(
-        "TEMPLATE_LOOP",
         "TEMPLATE_LOOP",
         `Template loop detected: ${title}.`,
         draft,
@@ -528,7 +511,6 @@ export class Evaluator {
       if (failure) {
         return this.recover(
           failure.code,
-          failure.code,
           failure.message,
           draft,
           frame,
@@ -537,46 +519,42 @@ export class Evaluator {
           failure.cause,
         );
       }
-      this.context.demand({
-        title,
-        location: this.span(frame, node),
-        ...(frame.title === undefined ? {} : { callerTitle: frame.title }),
-      });
-      this.unresolved = true;
-      return EMPTY_OUTPUT;
+      if (!this.demands.has(title)) {
+        this.demands.set(title, {
+          location: this.span(frame, node),
+          ...(frame.title === undefined ? {} : { callerTitle: frame.title }),
+        });
+      }
+      return PENDING_OUTPUT;
     }
 
     const args: ArgumentScope = {
       bindings: this.buildBindings(node, frame),
       slots: new Map(),
-      keysResolved: false,
+      keys: "unread",
     };
     const templateFrame: Frame = {
       source: program.source,
-      syntax: program.syntax,
       title: program.title,
-      pageName: program.title,
       ancestors: [...frame.ancestors, title],
       scopeId: `scope:${draft.id}`,
       args,
     };
-    const body = this.evaluateRange(
+    return this.evaluateRange(
       templateFrame,
       program.syntax.range[0],
       program.syntax.range[1],
       program.syntax.children,
-      { depth: context.depth, parentInvocationId: draft.id },
+      context,
       "",
     );
-    return body;
   }
 
   private resolveTemplateName(
     node: WikitextSyntaxNode,
     frame: Frame,
-    draft: InvocationDraft,
     context: CallContext,
-  ): { text: string; title?: string } | undefined {
+  ): { text: string; title?: string } | "pending" | "preserved" {
     const nameNode = findChild(node, "template-name");
     if (!nameNode) {
       return { text: "" };
@@ -598,22 +576,12 @@ export class Evaluator {
       context,
       "",
     );
-    if (evaluated.unresolved) {
-      this.recover(
-        "UNRESOLVED_DEPENDENCY",
-        "UNRESOLVED_DEPENDENCY",
-        "The template name depends on a call that could not be expanded.",
-        draft,
-        frame,
-        node,
-      );
-      return undefined;
-    }
+    if (evaluated.unresolved) return evaluated.unresolved;
     const text = stripComments(outputText(evaluated)).trim();
     if (!text) {
       return { text };
     }
-    const title = this.context.normalizeTitle(text, frame.pageName ?? this.context.pageName);
+    const title = this.context.normalizeTitle(text, frame.title ?? this.context.pageName);
     return { text, ...(title ? { title } : {}) };
   }
 
@@ -662,13 +630,13 @@ export class Evaluator {
     name: string,
     draft: InvocationDraft,
     context: CallContext,
-  ): ArgumentSlot | undefined {
+  ): ArgumentSlot | "pending" | undefined {
     const args = frame.args;
     if (!args) {
       return undefined;
     }
-    if (!args.keysResolved) {
-      args.keysResolved = true;
+    if (args.keys === "unread") {
+      args.keys = "resolved";
       for (const binding of args.bindings) {
         let key = binding.key;
         if (binding.keyNode) {
@@ -680,14 +648,19 @@ export class Evaluator {
             context,
             "",
           );
+          if (evaluated.unresolved === "pending") {
+            // 键名可能覆盖任何已绑定的参数，不能提前读取旧值或默认值。
+            args.keys = "pending";
+            continue;
+          }
           if (evaluated.unresolved) {
             this.diagnose(
               "UNRESOLVED_DEPENDENCY",
               "A template parameter name depends on a call that could not be expanded.",
-              this.callSpan(binding.caller, binding.keyNode.range[0], binding.keyNode.range[1]),
+              this.span(binding.caller, binding.keyNode),
               { invocationId: draft.id },
             );
-            this.unresolved = true;
+            this.partial = true;
             continue;
           }
           key = stripComments(outputText(evaluated)).trim();
@@ -702,7 +675,7 @@ export class Evaluator {
         }
       }
     }
-    return args.slots.get(name);
+    return args.keys === "pending" ? "pending" : args.slots.get(name);
   }
 
   private evaluateArgument(
@@ -724,9 +697,9 @@ export class Evaluator {
           context,
           "",
         );
+        if (evaluated.unresolved === "pending") return PENDING_OUTPUT;
         if (evaluated.unresolved) {
           return this.recover(
-            "UNRESOLVED_DEPENDENCY",
             "UNRESOLVED_DEPENDENCY",
             "The argument name depends on a call that could not be expanded.",
             draft,
@@ -742,20 +715,9 @@ export class Evaluator {
     draft.name = name;
 
     const slot = this.resolveArgument(frame, name, draft, context);
+    if (slot === "pending") return PENDING_OUTPUT;
     if (slot) {
-      if (slot.cached === undefined) {
-        slot.cached = this.evaluateNode(
-          slot.node,
-          slot.frame,
-          {
-            depth: context.depth,
-            ...(context.parentInvocationId === undefined
-              ? {}
-              : { parentInvocationId: context.parentInvocationId }),
-          },
-          ARGUMENT_PREVIOUS_CHAR,
-        );
-      }
+      slot.cached ??= this.evaluateNode(slot.node, slot.frame, context, ARGUMENT_PREVIOUS_CHAR);
       return slot.trim ? trimOutput(slot.cached) : slot.cached;
     }
 
@@ -773,8 +735,8 @@ export class Evaluator {
     // 既没有实参也没有默认值：原文保留，整次编译标记为 partial。
     draft.status = "preserved";
     draft.reason = "UNRESOLVED_DEPENDENCY";
-    this.unresolved = true;
-    return { ...this.preserve(frame, node), unresolved: true };
+    this.partial = true;
+    return this.preserve(frame, node);
   }
 
   private evaluateMagicWord(
@@ -788,7 +750,6 @@ export class Evaluator {
     draft.name = name;
     if (modifier) {
       return this.recover(
-        "UNSUPPORTED_CALL",
         "UNSUPPORTED_CALL",
         `Magic word modifier "${modifier}" is not supported.`,
         draft,
@@ -805,7 +766,6 @@ export class Evaluator {
     if (!MAGIC_WORD_FUNCTIONS.has(name)) {
       return this.recover(
         "UNSUPPORTED_CALL",
-        "UNSUPPORTED_CALL",
         `Parser function "${name || "unknown"}" is not supported.`,
         draft,
         frame,
@@ -816,6 +776,7 @@ export class Evaluator {
     const anchor = this.span(frame, node);
     const params = node.children.filter((child) => child.type === "parameter");
     const values = new Map<WikitextSyntaxNode, WikitextOutput>();
+    let pending = false;
     const read = (param: WikitextSyntaxNode | undefined): WikitextOutput => {
       if (!param) {
         return EMPTY_OUTPUT;
@@ -825,6 +786,7 @@ export class Evaluator {
         return cached;
       }
       const output = this.evaluateNode(param, frame, context, "");
+      pending ||= output.unresolved === "pending";
       values.set(param, output);
       return output;
     };
@@ -832,31 +794,33 @@ export class Evaluator {
       trimOutput(read(param));
     const readText = (param: WikitextSyntaxNode | undefined): WikitextOutput => {
       const output = read(param);
+      if (output.unresolved) return output;
       const text = stripRawExtensions(stripComments(outputText(output))).trim();
-      return transformOutput(text, anchor, output.unresolved);
+      return generatedOutput(text, anchor);
     };
     const readArg = (index: number): string | undefined => {
       const output = readText(params[index]);
       return output.unresolved ? undefined : outputText(output);
     };
-    const readNumberArg = (index: number, fallback = 0): number | undefined => {
+    const readNumberArg = (index: number): number | undefined => {
       const text = readArg(index);
       if (text === undefined) {
         return undefined;
       }
       const value = Number.parseInt(text.trim(), 10);
-      return Number.isFinite(value) ? value : fallback;
+      return Number.isFinite(value) ? value : 0;
     };
     const dependency = (): WikitextOutput =>
-      this.recover(
-        "UNRESOLVED_DEPENDENCY",
-        "UNRESOLVED_DEPENDENCY",
-        "The parser function depends on a call that could not be expanded.",
-        draft,
-        frame,
-        node,
-      );
-    const result = (text: string): WikitextOutput => transformOutput(text, anchor, false);
+      pending
+        ? PENDING_OUTPUT
+        : this.recover(
+            "UNRESOLVED_DEPENDENCY",
+            "The parser function depends on a call that could not be expanded.",
+            draft,
+            frame,
+            node,
+          );
+    const result = (text: string): WikitextOutput => generatedOutput(text, anchor);
 
     if (name === "if") {
       if (params.length <= 1) {
@@ -902,35 +866,20 @@ export class Evaluator {
       return condition;
     }
 
-    if (name === "expr") {
+    if (name === "expr" || name === "ifexpr") {
       const text = readArg(0);
       if (text === undefined) {
         return dependency();
       }
       const value = evaluateExpression(decodeHTML(text));
       if (value === undefined) {
-        this.hadErrorOutput = true;
+        this.partial = true;
         this.diagnose("EXPRESSION_ERROR", `Expression could not be evaluated: ${text}`, anchor, {
           invocationId: draft.id,
         });
         return result(errorOutput(`Expression error: ${text}`));
       }
-      return result(value);
-    }
-
-    if (name === "ifexpr") {
-      const text = readArg(0);
-      if (text === undefined) {
-        return dependency();
-      }
-      const value = evaluateExpression(decodeHTML(text));
-      if (value === undefined) {
-        this.hadErrorOutput = true;
-        this.diagnose("EXPRESSION_ERROR", `Expression could not be evaluated: ${text}`, anchor, {
-          invocationId: draft.id,
-        });
-        return result(errorOutput(`Expression error: ${text}`));
-      }
+      if (name === "expr") return result(value);
       const branch = Number(value) !== 0 ? params[1] : params[2];
       return readValue(branch);
     }
@@ -974,6 +923,7 @@ export class Evaluator {
         return dependency();
       }
       const limitText = readArg(3);
+      if (limitText === undefined) return dependency();
       const limit = limitText ? Number.parseInt(limitText.trim(), 10) : -1;
       return result(replaceText(text, from, to, Number.isFinite(limit) ? limit : -1));
     }
@@ -983,8 +933,9 @@ export class Evaluator {
       if (text === undefined) {
         return dependency();
       }
-      const count = readNumberArg(1) ?? 0;
-      const first = readNumberArg(2) ?? 0;
+      const count = readNumberArg(1);
+      const first = readNumberArg(2);
+      if (count === undefined || first === undefined) return dependency();
       return result(titleParts(text, count, first));
     }
 
@@ -993,8 +944,9 @@ export class Evaluator {
       if (text === undefined) {
         return dependency();
       }
-      const length = readNumberArg(1) ?? 0;
-      const padding = readArg(2) ?? "0";
+      const length = readNumberArg(1);
+      const padding = readArg(2);
+      if (length === undefined || padding === undefined) return dependency();
       return result(pad(text, length, padding, name === "padleft" ? "left" : "right"));
     }
 
@@ -1057,7 +1009,6 @@ export class Evaluator {
       const output = tagOutput(tagName.trim(), outputText(content), attributes);
       if (output === undefined) {
         return this.recover(
-          "UNSUPPORTED_CALL",
           "UNSUPPORTED_CALL",
           `#tag received an invalid tag name: ${tagName}`,
           draft,

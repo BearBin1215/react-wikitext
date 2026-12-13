@@ -132,7 +132,7 @@ export function normalizeHtmlBlock(
         block: true,
         children: normalizeInlinePieces(
           context,
-          trimInlinePieces(piecesWithin(inner, source, contentLimit)),
+          trimInlinePieces(context, piecesWithin(inner, source, contentLimit)),
         ),
         ...nodeLocation(context, { syntax: open }),
       },
@@ -158,7 +158,7 @@ export function normalizeHtmlBlock(
     // 段落的块级边界已在配对时结束；引用列表是否有输出由准备阶段决定。
     children = normalizeInlinePieces(
       context,
-      trimInlinePieces(piecesWithin(inner, source, contentLimit)),
+      trimInlinePieces(context, piecesWithin(inner, source, contentLimit)),
       { depth: depth + 1, limit: contentLimit },
     );
   } else if (PARAGRAPH_CONTAINERS.has(tag)) {
@@ -182,7 +182,7 @@ export function normalizeHtmlBlock(
           })
         : normalizeInlinePieces(
             context,
-            trimInlinePieces(piecesWithin(inner, source, contentLimit)),
+            trimInlinePieces(context, piecesWithin(inner, source, contentLimit)),
           );
   } else {
     children = [];

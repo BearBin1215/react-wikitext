@@ -76,6 +76,7 @@ import "react-wikitext/styles.css";
 
 const resolveLink: WikitextLinkResolver = (request) => {
   if (request.kind !== "internal") return undefined;
+  if (request.page === undefined && request.fragment !== undefined) return undefined;
   const page = request.page ?? request.target;
   const fragment = request.fragment ? `#${request.fragment}` : "";
   return { href: `/wiki/${encodeURIComponent(page)}${fragment}`, target: "_self" };

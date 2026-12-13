@@ -1,4 +1,4 @@
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup, renderToString } from "react-dom/server";
 import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
 import {
@@ -11,6 +11,7 @@ import { restoreWikitextSnapshot, serializeWikitextSnapshot } from "@/ast";
 import { ZH_CONFIG } from "../helpers/configs";
 import { parse, renderedParagraphs, renderViewWithConfig } from "../helpers/parse";
 import { expectStableHydration } from "../helpers/hydration";
+import { render as mount } from "@testing-library/react";
 
 function render(
   source: string,
@@ -18,6 +19,15 @@ function render(
   prepareOptions: Parameters<typeof renderViewWithConfig>[3] = {},
 ): string {
   return renderViewWithConfig(source, ZH_CONFIG, props, prepareOptions);
+}
+
+function nestedLinkView(source: string) {
+  const snapshot = prepareWikitext(parse(source, { config: ZH_CONFIG }), {
+    resolveLink: ({ kind, target }) =>
+      kind === "internal" ? { href: `/wiki/${target}` } : undefined,
+  });
+  const restored = restoreWikitextRenderSnapshot(serializeWikitextRenderSnapshot(snapshot));
+  return <WikitextView snapshot={restored} idPrefix="test-" />;
 }
 
 function listPart(html: string): string {
@@ -87,6 +97,54 @@ describe("references", () => {
     expect(root.querySelector(".reference-text a")?.getAttribute("href")).toBe("/wiki/Link");
     expect(root.querySelectorAll("sup.reference")).toHaveLength(2);
     expect(root.querySelectorAll(".mw-cite-backlink a")).toHaveLength(2);
+  });
+
+  it.each([
+    ["[https://example.org a<ref>n</ref>]", "https://example.org/"],
+    ["[[X|a<ref>n</ref>]]", "/wiki/X"],
+  ])("preserves independent footnote links and backlinks in %s", async (source, href) => {
+    const view = nestedLinkView(`${source}\n<references/>`);
+    const { container, unmount } = mount(view);
+    const links = container.querySelectorAll("p a");
+    expect(links).toHaveLength(2);
+    expect(links[0]?.getAttribute("href")).toBe(href);
+    expect(links[0]?.textContent).toBe("a");
+    const sup = container.querySelector("p > sup.reference");
+    const note = container.querySelector("ol.references > li");
+    expect(note?.id).toBe("test-cite_note-1");
+    expect(sup?.querySelector(":scope > a")).toBe(links[1]);
+    expect(links[1]?.getAttribute("href")).toBe("#" + note?.id);
+    expect(links[1]?.textContent).toBe("[1]");
+    expect(note?.querySelector(".mw-cite-backlink a")?.getAttribute("href")).toBe("#" + sup?.id);
+    unmount();
+    const server = document.createElement("div");
+    server.innerHTML = renderToString(view);
+    await expectStableHydration(server, view, "a, sup.reference, ol.references > li");
+  });
+
+  it.each([
+    ["a [[X|label]] b", "a ", " b"],
+    ["[[X|label]]", "", null],
+    ["''a [[X|label]] b''", "a ", " b"],
+  ])("ends an outer link at the inner link in %s", async (label, before, after) => {
+    const view = nestedLinkView(`[https://example.org ${label}]`);
+    const { container, unmount } = mount(view);
+    const links = container.querySelectorAll("p a");
+    expect(container.querySelector("a a")).toBeNull();
+    expect(links).toHaveLength(2);
+    expect(links[0]?.getAttribute("href")).toBe("https://example.org/");
+    expect(links[0]?.textContent).toBe(before);
+    expect(links[1]?.getAttribute("href")).toBe("/wiki/X");
+    expect(links[1]?.textContent).toBe("label");
+    expect(links[1]?.nextSibling?.textContent ?? null).toBe(after);
+    if (label.startsWith("''")) {
+      expect(links[0]?.querySelector("i")?.textContent).toBe(before);
+      expect(links[1]?.closest("i")?.textContent).toBe("label b");
+    }
+    unmount();
+    const server = document.createElement("div");
+    server.innerHTML = renderToString(view);
+    await expectStableHydration(server, view, "p a");
   });
 
   it("numbers refs in document order and renders their content at the end", () => {

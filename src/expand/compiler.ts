@@ -38,14 +38,14 @@ import {
   limitsKey,
   positive,
   resolveBudgets,
+  syntaxLimits,
 } from "./options";
 import { WikitextLruCache } from "./cache";
-import { Evaluator, type TemplateDemand, type TemplateProgram } from "./evaluate";
+import { Evaluator, type TemplateProgram } from "./evaluate";
 import { filterTransclusionSource } from "./include";
 import {
   assertTemplateSnapshot,
   type WikitextTemplateProvider,
-  type WikitextTemplateRequest,
   type WikitextTemplateSnapshot,
   type WikitextTemplateSource,
 } from "./provider";
@@ -206,7 +206,7 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
   /** 仅在页面、版本、上下文名和解析预算都相同时复用页面语法程序。 */
   const pageProgram = (
     input: WikitextInput,
-    pageName: string | undefined,
+    pageName: string,
     limits: ResolvedParseLimits,
   ): PageProgramEntry => {
     const inputId = inputSourceId(input.key, input.revision);
@@ -230,7 +230,7 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
         revision: input.revision,
         role: "input",
         text: input.text,
-        ...(pageName === undefined ? {} : { title: pageName }),
+        title: pageName,
       },
       {
         id: normalizedId,
@@ -238,17 +238,15 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
         revision: input.revision,
         role: "normalized",
         text: normalized.text,
-        ...(pageName === undefined ? {} : { title: pageName }),
+        title: pageName,
       },
     ];
     const segments = bindSegmentSources(normalized.segments, inputId, normalizedId);
     const program = measureSync("page-syntax", profile, () =>
       parser.compile(normalized.text, {
-        ...(pageName === undefined ? {} : { pageName }),
+        pageName,
         sourceId: normalizedId,
-        maxSourceLength: limits.maxSourceLength,
-        maxSyntaxNodes: limits.maxSyntaxNodes,
-        maxDepth: limits.maxDepth,
+        ...syntaxLimits(limits),
       }),
     );
     assertSyntaxProgram(program);
@@ -267,7 +265,7 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
     title: string,
     source: WikitextTemplateSource,
     snapshot: WikitextTemplateSnapshot,
-    pageName: string | undefined,
+    pageName: string,
     limits: ResolvedParseLimits,
     cache: WikitextLruCache<TemplateProgramEntry> | undefined,
   ): { entry: TemplateProgramEntry; cached: boolean } => {
@@ -324,14 +322,15 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
     }
 
     const effectiveId = effectiveSourceId(snapshot.key, revision, title);
-    sources.push({
+    const effectiveSource: WikitextTextSource = {
       id: effectiveId,
       key: snapshot.key,
       revision,
       role: "effective",
       text: effective,
       title,
-    });
+    };
+    sources.push(effectiveSource);
     let offset = 0;
     for (const [start, end] of kept) {
       if (end <= start) {
@@ -354,25 +353,15 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
     }
 
     const program = parser.compile(effective, {
-      ...(pageName === undefined ? {} : { pageName: title }),
+      pageName: title,
       sourceId: effectiveId,
-      maxSourceLength: limits.maxSourceLength,
-      maxSyntaxNodes: limits.maxSyntaxNodes,
-      maxDepth: limits.maxDepth,
+      ...syntaxLimits(limits),
     });
     assertSyntaxProgram(program);
     totals.programCompilations++;
     const entry: TemplateProgramEntry = {
       title,
-      revision,
-      source: {
-        id: effectiveId,
-        key: snapshot.key,
-        revision,
-        role: "effective",
-        text: effective,
-        title,
-      },
+      source: effectiveSource,
       syntax: program.syntax,
       sources,
       segments,
@@ -418,7 +407,7 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
       );
     }
     const limits = resolveParseLimits(resolved);
-    const pageName = callOptions.pageName ?? (input.key || undefined);
+    const pageName = callOptions.pageName ?? input.key;
     const budgets = resolveBudgets(limits, callOptions.budget ?? {});
     // 解析工厂的默认值已经并入 resolved；单次展开选项可以覆盖。
     const retainSyntax = callOptions.retainSyntax ?? resolved.retainSyntax;
@@ -443,7 +432,7 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
       provider.open({
         key: input.key,
         revision: input.revision,
-        ...(pageName === undefined ? {} : { pageName }),
+        pageName,
         signal,
       }),
     );
@@ -472,7 +461,6 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
         diagnostics.push(diagnostic);
       }
     };
-    const demandRef = new Map<string, TemplateDemand>();
     let programHits = 0;
     let programMisses = 0;
     let batches = 0;
@@ -481,7 +469,7 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
 
     const buildEvaluator = (): Evaluator =>
       new Evaluator({
-        ...(pageName === undefined ? {} : { pageName }),
+        pageName,
         program: (title) => programs.get(title),
         failure: (title) => {
           const failure = failures.get(title);
@@ -499,63 +487,45 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
             ...(failure.cause === undefined ? {} : { cause: failure.cause }),
           };
         },
-        demand: (demand) => {
-          if (!demandRef.has(demand.title)) {
-            demandRef.set(demand.title, demand);
-          }
-        },
         normalizeTitle: (text, contextPageName) =>
           cycle.resolveTitle(text, contextPageName, limits),
-        diagnostics,
+        reportDiagnostic: pushDiagnostic,
         maxDepth: budgets.maxDepth,
         maxInvocations: budgets.maxInvocations,
         maxLength: budgets.maxExpandedLength,
         failureMode,
       });
 
-    try {
-      throwIfAborted(signal);
-      let evaluation = measureSync("evaluate", profile, () =>
+    const evaluate = () =>
+      measureSync("evaluate", profile, () =>
         buildEvaluator().evaluate(page.program.syntax, normalizedSource),
       );
+    try {
+      throwIfAborted(signal);
+      let evaluation = evaluate();
       for (let round = 0; round < MAX_ROUNDS; round++) {
-        if (demandRef.size === 0) {
-          break;
-        }
+        const { demands } = evaluation;
+        if (demands.size === 0) break;
         throwIfAborted(signal);
-        const pending = [...demandRef.keys()].filter(
-          (title) => !programs.has(title) && !failures.has(title),
-        );
-        if (pending.length === 0) {
-          break;
-        }
-        if (fetchedTemplates + pending.length > budgets.maxTemplates) {
+        if (fetchedTemplates + demands.size > budgets.maxTemplates) {
           throw new WikitextExpandError(
             "EXPANSION_BUDGET_EXCEEDED",
             `The compilation reached the template limit of ${budgets.maxTemplates}.`,
           );
         }
-        // 本轮需求已经确定；先快照再清空，供 provider 请求携带真实调用位置。
-        const demands = new Map(demandRef);
-        demandRef.clear();
         batches++;
         totals.batches++;
         // 下一轮需求取决于本轮获取并求值的模板，必须逐轮等待。
         // oxlint-disable-next-line eslint/no-await-in-loop
         const fetched = await measureAsync("fetch", profile, () =>
           fetcher.fetch(
-            pending,
-            (title, batchSignal) => {
-              const demand = demands.get(title)!;
-              const request: WikitextTemplateRequest = {
-                title,
-                ...(pageName === undefined ? {} : { pageName }),
-                ...(demand.callerTitle === undefined ? {} : { callerTitle: demand.callerTitle }),
-                location: demand.location,
-                signal: batchSignal,
-              };
-              return request;
-            },
+            [...demands.keys()],
+            (title, batchSignal) => ({
+              title,
+              pageName,
+              ...demands.get(title)!,
+              signal: batchSignal,
+            }),
             signal,
           ),
         );
@@ -621,14 +591,12 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
             builder.addSegment(segment);
           }
         }
-        // 需求集合在本轮已经被消费；下一轮重新收集。
-        demandRef.clear();
-        evaluation = measureSync("evaluate", profile, () =>
-          buildEvaluator().evaluate(page.program.syntax, normalizedSource),
-        );
+        // 只保留最终一轮的诊断，使调用编号与实际装配的来源图一致。
+        diagnostics.length = 0;
+        evaluation = evaluate();
       }
 
-      if (demandRef.size > 0) {
+      if (evaluation.demands.size > 0) {
         throw new WikitextExpandError(
           "UNRESOLVED_DEPENDENCY",
           "Template expansion did not converge; the dependency graph is too deep.",
@@ -651,23 +619,20 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
         );
       }
       const expandedId = expandedSourceId(input.key, input.revision, expandedText);
-      builder.addSource({
+      const expandedSource = builder.addSource({
         id: expandedId,
         key: input.key,
         revision: input.revision,
         role: "expanded",
         text: expandedText,
-        ...(pageName === undefined ? {} : { title: pageName }),
+        title: pageName,
       });
       measureSync("assemble", profile, () => {
         assemble(builder, evaluation.output, expandedId);
         recordInvocations(builder, evaluation.invocations, evaluation.output.marks, expandedId);
       });
 
-      const status: WikitextCompilationStatus =
-        evaluation.unresolved || evaluation.invocations.some((draft) => draft.status !== "expanded")
-          ? "partial"
-          : "complete";
+      const status: WikitextCompilationStatus = evaluation.partial ? "partial" : "complete";
 
       let finalAst: WikitextRoot;
       let finalSyntax: WikitextSyntaxRoot;
@@ -677,26 +642,16 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
       try {
         const program = measureSync("final-syntax", profile, () =>
           parser.compile(expandedText, {
-            ...(pageName === undefined ? {} : { pageName }),
+            pageName,
             sourceId: expandedId,
-            maxSourceLength: budgets.maxExpandedLength,
+            ...syntaxLimits(limits),
           }),
         );
         finalSyntax = program.syntax;
         finalAst = measureSync("build", profile, () =>
-          parser.build(program, {
-            ...(callOptions.parseOptions === undefined ? {} : callOptions.parseOptions),
-            diagnostics: parseDiagnostics,
-          }),
+          parser.build(program, { ...limits, diagnostics: parseDiagnostics }),
         );
-        activeSource = {
-          id: expandedId,
-          key: input.key,
-          revision: input.revision,
-          role: "expanded",
-          text: expandedText,
-          ...(pageName === undefined ? {} : { title: pageName }),
-        };
+        activeSource = expandedSource;
       } catch (error) {
         if (
           error instanceof WikitextExpandError &&
@@ -752,7 +707,7 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
         });
         const fallbackDiagnostics: WikitextDiagnostic[] = [];
         finalAst = measureSync("build", profile, () =>
-          parser.build(page.program, { diagnostics: fallbackDiagnostics }),
+          parser.build(page.program, { ...limits, diagnostics: fallbackDiagnostics }),
         );
         for (const diagnostic of fallbackDiagnostics) {
           pushDiagnostic(diagnostic);
@@ -769,7 +724,7 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
         ...(retainSyntax ? { syntaxSchemaVersion: SYNTAX_SCHEMA_VERSION } : {}),
         parser: parser.name,
         parserVersion: parser.version,
-        ...(pageName === undefined ? {} : { pageName }),
+        pageName,
         sourceNormalized: normalizedSource.text !== input.text,
         originalLength: input.text.length,
         limits,
@@ -784,7 +739,7 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
         ast: finalAst,
         ...(retainSyntax ? { syntax: finalSyntax } : {}),
         meta,
-        diagnostics: diagnostics,
+        diagnostics,
       };
 
       const stats: WikitextCompilationStats = {

@@ -27,6 +27,7 @@ import {
 const prepared = prepareWikitext(document, {
   resolveLink: (request) => {
     if (request.kind !== "internal") return undefined;
+    if (request.page === undefined && request.fragment !== undefined) return undefined;
     const page = request.page ?? request.target.replace(/^:/u, "");
     return {
       href: `/wiki/${encodeURIComponent(page)}${request.fragment ? `#${request.fragment}` : ""}`,
@@ -133,6 +134,8 @@ interface WikitextResolvedLink {
 | `{ label }`         | 替换纯文本标签；只有 `label` 时不生成链接          |
 | `{ target }`        | 覆盖窗口目标                                       |
 | `{ exists: false }` | 追加 MediaWiki 红链 `new` class 与“页面不存在”标题 |
+
+对于 `[[#H|跳转]]` 这样的省略页名片段，回调请求省略 `page`，并将 `fragment` 设为标题片段。返回 `undefined` 时，库生成指向当前视图的本地片段链接；返回带 `href` 的对象可提供自定义路由，返回 `null` 可明确关闭导航。本地片段会经过安全校验，即使 `policy.allowRelativeLinks` 关闭也保留。
 
 `resolveLink` 除普通内部链接外，还会用于解析图片说明页（`File:{name}`）、文件 `link=` 参数、分类底栏（分类目标与 `Special:Categories`）和重定向目标；说明页、分类与重定向只使用返回的 `href`，文件 `link=` 还会采用返回的 `target`。
 

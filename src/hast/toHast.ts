@@ -1,6 +1,7 @@
 import type { Element, ElementContent, Properties } from "hast";
 import {
   isWikitextParentNode,
+  type WikitextBehaviorSwitch,
   type WikitextCategory,
   type WikitextFile,
   type WikitextHtmlElement,
@@ -44,19 +45,19 @@ import type {
   WikitextTocMode,
 } from "./types";
 
-const OPAQUE_SYMBOL_TYPES = new Set(["template", "parserFunction", "argument"]);
+const OPAQUE_SYMBOL_TYPES = new Set(["template", "parserFunction", "argument", "reference"]);
 
 /** 一次预扫描得到的分类、目录与行为开关。 */
 interface SymbolScan {
   readonly categories: WikitextCategory[];
-  readonly toc: boolean;
+  readonly toc: WikitextBehaviorSwitch | undefined;
   readonly notoc: boolean;
   readonly forcetoc: boolean;
 }
 
 function scanSymbols(root: WikitextNode): SymbolScan {
   const categories: WikitextCategory[] = [];
-  let toc = false;
+  let toc: WikitextBehaviorSwitch | undefined;
   let notoc = false;
   let forcetoc = false;
   const visit = (node: WikitextNode): void => {
@@ -74,7 +75,7 @@ function scanSymbols(root: WikitextNode): SymbolScan {
     }
     if (node.type === "behaviorSwitch") {
       const name = node.name.toLowerCase();
-      toc ||= name === "toc";
+      if (name === "toc") toc ??= node;
       notoc ||= name === "notoc";
       forcetoc ||= name === "forcetoc";
       return;
@@ -87,10 +88,6 @@ function scanSymbols(root: WikitextNode): SymbolScan {
   };
   visit(root);
   return { categories, toc, notoc, forcetoc };
-}
-
-function isTocSwitch(node: WikitextNode): boolean {
-  return node.type === "behaviorSwitch" && node.name.toLowerCase() === "toc";
 }
 
 /** 显式 `__TOC__` 的占位；放置位置与阈值由 finalize 统一决定。 */
@@ -209,13 +206,7 @@ function paragraphElement(
   node: Extract<WikitextNode, { type: "paragraph" }>,
   leadingBlank?: ElementContent[],
 ): ElementContent | ElementContent[] | null {
-  // 段内的 `__TOC__` 移到段落外，避免把块级目录放进 `<p>`；`__NOTOC__` 或选项关闭时不放目录。
-  const markerIndex =
-    context[TOC_STATE].mode === "marker" ? node.children.findIndex(isTocSwitch) : -1;
-  let content =
-    markerIndex >= 0
-      ? node.children.filter((_child, index) => index !== markerIndex)
-      : node.children;
+  let content = node.children;
   if (leadingBlank !== undefined) {
     let leading = true;
     content = content.filter((child) => {
@@ -232,16 +223,7 @@ function paragraphElement(
     });
   }
   const converted = [...(leadingBlank ?? []), ...convertChildren(context, content)];
-  const paragraphs = splitParagraphContent(converted, node, {});
-  if (markerIndex < 0) {
-    return paragraphs;
-  }
-  const placeholder = tocPlaceholder();
-  if (paragraphs.length === 0) {
-    return placeholder;
-  }
-  const before = node.children.slice(0, markerIndex).every(isIgnorableInline);
-  return before ? [placeholder, ...paragraphs] : [...paragraphs, placeholder];
+  return splitParagraphContent(converted, node, {});
 }
 
 /** 在非空引用列表处分段，保留段落属性与来源，避免生成 <p><div>。 */
@@ -410,7 +392,7 @@ function auxiliaryLinkNode(
 }
 
 /**
- * 按 resolver 空值规则得到最终地址：`undefined` 使用调用方给的外链默认地址，
+ * 按 resolver 空值规则得到最终地址：`undefined` 使用调用方给的默认地址，
  * `null` 或缺少 `href` 表示关闭导航；返回的地址仍会清洗。
  */
 function resolvedHref(
@@ -422,7 +404,9 @@ function resolvedHref(
     resolved === null ? null : resolved === undefined ? fallback : (resolved.href ?? null);
   return value === null
     ? null
-    : sanitizeHref(value, { allowRelative: context.policy.allowRelativeLinks });
+    : sanitizeHref(value, {
+        allowRelative: value.startsWith("#") || context.policy.allowRelativeLinks,
+      });
 }
 
 /** 通过 `resolveLink` 解析内部目标；没有可用地址时返回 null。 */
@@ -456,54 +440,45 @@ function resolveInternalHref(
  * MediaWiki 自链接：目标页与当前页面名等价时不生成导航地址。
  * 带片段时改为页内片段链接；`Special:` 命名空间始终按普通链接处理。
  */
-function selfLinkOf(
-  context: BuildContext,
-  node: Extract<WikitextNode, { type: "link" }>,
-): { readonly fragment?: string } | undefined {
+function isNamedSelfLink(context: BuildContext, node: WikitextLink): boolean {
   const pageName = context.document.meta.pageName;
-  if (pageName === undefined || node.kind !== "internal") {
-    return undefined;
-  }
   const page = node.page ?? node.target;
-  if (page === "" || /^:?special:/iu.test(page.trim())) {
-    return undefined;
-  }
-  if (titleText(page) !== titleText(pageName)) {
-    return undefined;
-  }
-  return node.fragment === undefined ? {} : { fragment: node.fragment };
+  return (
+    node.kind === "internal" &&
+    pageName !== undefined &&
+    page !== "" &&
+    !/^:?special:/iu.test(page.trim()) &&
+    titleText(page) === titleText(pageName)
+  );
 }
 
-function linkElement(
-  context: BuildContext,
-  node: Extract<WikitextNode, { type: "link" }>,
-): Element {
-  const self = selfLinkOf(context, node);
-  if (self) {
-    // 自链接不经过 resolver：MediaWiki 同样不生成地址，片段按本库锚点规则编码。
-    const children = convertChildren(context, node.children);
+function linkElement(context: BuildContext, node: WikitextLink): Element {
+  const self = isNamedSelfLink(context, node);
+  const resolved = self
+    ? undefined
+    : context.resolveLink?.(
+        {
+          kind: node.kind,
+          target: node.target,
+          ...(node.page === undefined ? {} : { page: node.page }),
+          ...(node.fragment === undefined ? {} : { fragment: node.fragment }),
+        },
+        { document: context.document, ast: context.ast, node },
+      );
+  // 省略页名时，宿主仍可指定路由或关闭导航。只有 undefined 才使用本地片段。
+  const localFragment =
+    node.kind === "internal" && node.page === undefined && node.fragment !== undefined;
+  if (self || (localFragment && resolved === undefined)) {
     const properties: Properties =
-      self.fragment === undefined
+      node.fragment === undefined
         ? { className: classNames("mw-selflink", "selflink"), dataNodeId: node.id }
         : {
             className: ["mw-selflink-fragment"],
-            href: fragmentHref(headingAnchors(decodeLinkTarget(self.fragment)).id),
+            href: fragmentHref(headingAnchors(decodeLinkTarget(node.fragment)).id),
             dataNodeId: node.id,
           };
-    return element("a", properties, children, node);
+    return element("a", properties, convertChildren(context, node.children), node);
   }
-
-  const request = {
-    kind: node.kind,
-    target: node.target,
-    ...(node.page === undefined ? {} : { page: node.page }),
-    ...(node.fragment === undefined ? {} : { fragment: node.fragment }),
-  };
-  const resolved = context.resolveLink?.(request, {
-    document: context.document,
-    ast: context.ast,
-    node,
-  });
   const href = resolvedHref(context, resolved, node.kind === "internal" ? null : node.target);
 
   let children =
@@ -1156,7 +1131,7 @@ function convert(
       return element("code", {}, [textNode(node.value)], node);
     case "behaviorSwitch": {
       const name = node.name.toLowerCase();
-      if (context[TOC_STATE].mode === "marker" && name === "toc") {
+      if (node === context[TOC_STATE]) {
         return tocPlaceholder();
       }
       if (name !== "toc" && name !== "notoc" && name !== "forcetoc") {
@@ -1195,9 +1170,8 @@ export function toHast(input: WikitextToHastInput): WikitextToHastResult {
   const state: ReferenceState = { groups: new Map(), buildingList: false, nextKey: 0 };
   const linkState: LinkState = { nextAutonumber: 1 };
   const symbols = scanSymbols(input.ast);
-  const toc: WikitextTocMode = !input.tocSettings.enabled
-    ? "none"
-    : symbols.notoc
+  const toc: WikitextTocMode =
+    !input.tocSettings.enabled || symbols.notoc
       ? "none"
       : symbols.toc
         ? "marker"
@@ -1209,7 +1183,7 @@ export function toHast(input: WikitextToHastInput): WikitextToHastResult {
     ...input,
     [REFERENCE_STATE]: state,
     [LINK_STATE]: linkState,
-    [TOC_STATE]: { mode: toc },
+    [TOC_STATE]: symbols.toc,
     convert: (node) => convert(build, node),
     convertChildren: (nodes) => convertChildren(build, nodes),
     reportDiagnostic: (diagnostic) => {

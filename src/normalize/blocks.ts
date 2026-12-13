@@ -56,6 +56,7 @@ function paragraphNode(context: NormalizeContext, children: readonly WikitextNod
 function headingNode(context: NormalizeContext, node: WikitextSyntaxNode): WikitextNode {
   const title = childOfType(node, "heading-title");
   const pieces = trimInlinePieces(
+    context,
     piecesFromNodes(title?.children ?? [], { textForTextNodes: true }),
   );
   const rawLevel = typeof node.props.level === "number" ? node.props.level : 2;
@@ -222,10 +223,10 @@ type PendingParagraph = "none" | "open" | "break";
 
 /** 当前物理行的状态；跨 text token 延续，直到换行事件结束该行。 */
 interface LineState {
-  /** 本行出现可见内容（文本、链接、模板、类别、块级结构等）。 */
+  /** 本行出现可见内容或块级边界。 */
   visible: boolean;
   comment: boolean;
-  /** 本行出现行为开关（双下划线魔术字）；只含开关的行视为空行，且不吞并行尾换行。 */
+  /** 本行出现不产生正文的行为开关。只含这些开关的行视为空行。 */
   hasSwitch: boolean;
   /** 本行是否紧接换行开始；注释独占行只在这种情况下连同换行吞并。 */
   beganAfterNewline: boolean;
@@ -368,8 +369,14 @@ export function normalizeBlocks(
   const invisible = invisibleRanges(nodes, removed);
   // 散落文字可以延续到仍含块级结构的后续行；预先标记这些行，行尾据此判断是否延续。
   const blockLines = new Set(boundaryLines);
+  let tocLine: number | undefined;
   for (const node of nodes) {
-    if (breaksParagraphLine(context, node)) {
+    if (node === context.explicitToc) {
+      // 保留整行行内语法以支持跨标记的格式，同时断开前后物理行。
+      tocLine = positions.lineAt(node.range[0]);
+      boundaryLines.add(tocLine);
+      blockLines.add(tocLine);
+    } else if (breaksParagraphLine(context, node)) {
       blockLines.add(positions.lineAt(node.range[0]));
     }
   }
@@ -419,7 +426,7 @@ export function normalizeBlocks(
   const flush = (dropEmptyInline = false): void => {
     closePre();
     if (!options.suppressParagraphs) {
-      buffer = trimInlinePieces(buffer);
+      buffer = trimInlinePieces(context, buffer);
     }
     if (!hasMeaningfulPieces(buffer)) {
       buffer = [];
@@ -457,7 +464,7 @@ export function normalizeBlocks(
     }
     const lineIndex = positions.lineAt(offset);
     if (boundaryLines.has(lineIndex) && !line.detached) {
-      // 开闭标签已由容器消费，但所在行仍会结束此前各行的段落。
+      // 容器边界和首个显式目录所在行会结束此前各行的段落。
       flush();
       pending = "none";
       paragraphOpen = false;
@@ -465,6 +472,7 @@ export function normalizeBlocks(
     }
     const [lineStart, lineEnd] = positions.lineRange(lineIndex);
     const suppressed =
+      lineIndex === tocLine ||
       options.disablePreformatted === true ||
       options.suppressParagraphs === true ||
       (cellFirstLine && lineIndex === firstLineIndex);
@@ -501,7 +509,7 @@ export function normalizeBlocks(
   const flushBare = (trimEnd = true): void => {
     closePre();
     if (!options.suppressParagraphs) {
-      buffer = trimInlinePieces(buffer, { start: true, end: trimEnd });
+      buffer = trimInlinePieces(context, buffer, { end: trimEnd });
     }
     if (!hasMeaningfulPieces(buffer)) {
       buffer = [];
@@ -864,6 +872,8 @@ export function normalizeBlocks(
 
     if (node.type === "comment") {
       line.comment = true;
+    } else if (node === context.explicitToc) {
+      markVisible();
     } else if (node.type === "double-underscore") {
       line.hasSwitch = true;
     } else if (node.type === "category") {

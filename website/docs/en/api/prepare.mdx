@@ -27,6 +27,7 @@ import {
 const prepared = prepareWikitext(document, {
   resolveLink: (request) => {
     if (request.kind !== "internal") return undefined;
+    if (request.page === undefined && request.fragment !== undefined) return undefined;
     const page = request.page ?? request.target.replace(/^:/u, "");
     return {
       href: `/wiki/${encodeURIComponent(page)}${request.fragment ? `#${request.fragment}` : ""}`,
@@ -131,6 +132,8 @@ interface WikitextResolvedLink {
 | `{ label }`         | Replace the plain-text label; a label alone produces no link  |
 | `{ target }`        | Override the window target                                    |
 | `{ exists: false }` | Add the MediaWiki red-link `new` class and missing-page title |
+
+For a page-less fragment such as `[[#H|jump]]`, the request omits `page` and sets `fragment` to the heading target. Returning `undefined` creates a local in-view fragment link; an object with `href` can provide custom routing, and `null` explicitly disables navigation. Local fragments remain safe and are retained even when `policy.allowRelativeLinks` is disabled.
 
 Besides ordinary internal links, `resolveLink` is also called for image description pages (`File:{name}`), file `link=` parameters, the category footer (category targets and `Special:Categories`) and redirect targets. Description pages, categories and redirects only use the returned `href`; file `link=` also honors the returned `target`.
 

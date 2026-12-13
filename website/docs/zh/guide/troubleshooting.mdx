@@ -20,7 +20,7 @@ description: 如何通过诊断、渲染选项和最小示例排查显示与构�
 | 模板区域显示占位                       | 默认管线不求值模板                                               | 用 [`/expand`](./templates.mdx)；或自定义 `semanticComponents.template`                                          |
 | 解析器函数显示占位                     | 同上，默认不执行                                                 | 受支持的纯 wikitext 函数可用 `/expand`；其余保留占位                                                             |
 | 图片位置显示占位与说明文字             | 没有 `resolveImage`，或返回了 `null` / `undefined`               | 占位由 `labels.filePlaceholder` 加文件名构成；返回通过校验的 `src`；相对图片需 `allowRelativeImages`             |
-| 内部链接不可点击                       | 默认输出不可导航的文本                                           | 用 `resolveLink` 返回 `href`                                                                                     |
+| 跨页链接不可点击                       | 默认输出不可导航的文本                                           | 用 `resolveLink` 返回 `href`                                                                                     |
 | 外链变成普通文本                       | 协议不在白名单                                                   | 只使用 `http:`、`https:`、`mailto:`                                                                              |
 | HTML 变成源码卡片                      | 标签未知或无法配对                                               | 确认标签是否受支持；自定义语义节点需要注册 `handlers`                                                            |
 | 危险标签只剩提示                       | `script`、`iframe` 等被拦截                                      | 预期行为；不要为了展示放宽 `stripTags`                                                                           |

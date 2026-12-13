@@ -54,7 +54,7 @@ The default pipeline handles common constructs as follows. See [Syntax support](
 | Paragraphs, inline formatting, headings | One blank line separates paragraphs. Headings render as `<h1>`–`<h6>` and join the TOC                                  | [Text and blocks](./syntax-support.mdx#text-and-blocks)                 |
 | Lists and definition lists              | `*` / `#` produce nested lists; `;` / `:` produce definition lists                                                      | [Lists and tables](./syntax-support.mdx#lists-and-tables)               |
 | Tables                                  | `wikitable` gets the MediaWiki 1.43 appearance; plain tables keep the browser default and scroll horizontally on mobile | [Lists and tables](./syntax-support.mdx#lists-and-tables)               |
-| Internal, external, and bare links      | Internal links are not navigable by default; external links validate protocols; `javascript:` becomes readable text     | [Links and images](./links-and-images.mdx)                              |
+| Internal, external, and bare links      | Local fragments work by default. Other pages need a route. External URLs are checked, and `javascript:` becomes text.   | [Links and images](./links-and-images.mdx)                              |
 | Templates, parser functions, arguments  | Not evaluated; emitted as placeholders. `/expand` expands the supported subset                                          | [Templates and functions](./syntax-support.mdx#templates-and-functions) |
 
 Table captions (`|+`) can appear after cells. A caption ends the current row, and subsequent cells start a new row. All captions are preserved, and references and automatically numbered external links follow source order. Row spans do not cross captions.
@@ -91,7 +91,9 @@ File nodes render as a placeholder by default:
 
 - Once a page has four headings, a table of contents is generated before the top-level block that contains the first heading (headings may live inside block HTML).
 - The `toc` prepare option adjusts `minHeadings`, `columns`, or disables the TOC.
-- When headings exist, `__TOC__` specifies the TOC position and `__FORCETOC__` forces an automatic TOC. `__NOTOC__` takes precedence anywhere in the source. Place `__TOC__` on its own line. A marker in the middle of a paragraph moves the TOC to the end of the paragraph, and repeating it in the same paragraph can cause hydration to fail.
+- With headings and TOCs enabled, the first `__TOC__` sets the position. `__FORCETOC__` forces an automatic TOC. `__NOTOC__` takes precedence anywhere in the source.
+- `A__TOC__B__TOC__C` renders as paragraph `A`, the TOC, then paragraph `BC`. The TOC sits outside paragraphs and inline formatting, preserving the formatting on both sides. The paragraphs stay separate even with TOCs disabled or no headings.
+- If the first marker is in a hidden inline image caption, no TOC appears in the body. A visible thumbnail caption can display the TOC.
 - The table includes levels, numbers, text, and links to HTML5 primary anchors. See the [anchor rules](./customization.mdx#heading-anchors); with `headingIdStrategy: "none"` it contains text only.
 - The TOC follows the inline structure used by MediaWiki 1.43. The full theme uses CSS and a checkbox for folding. It provides no scroll synchronization, collapse script, or sticky behavior. When embedding a view, check [how skin styles affect TOC controls](./customization.mdx#using-a-mediawiki-sites-styles).
 

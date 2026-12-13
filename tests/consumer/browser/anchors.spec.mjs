@@ -5,6 +5,14 @@ import { parseWikitext } from "../../../dist/parse.js";
 import { prepareWikitext } from "../../../dist/hast.js";
 import { WikitextView } from "../../../dist/view.js";
 
+const prefixes = ["one-", "two-"];
+
+function renderViews(snapshot) {
+  return prefixes
+    .map((idPrefix) => renderToStaticMarkup(createElement(WikitextView, { snapshot, idPrefix })))
+    .join("");
+}
+
 test("@consumer heading links navigate to HTML5 and legacy anchors in separate instances", async ({
   page,
 }) => {
@@ -12,10 +20,7 @@ test("@consumer heading links navigate to HTML5 and legacy anchors in separate i
   const snapshot = prepareWikitext(
     parseWikitext(["__TOC__", ...titles.map((title) => `== ${title} ==`)].join("\n")),
   );
-  const prefixes = ["one-", "two-"];
-  const body = prefixes
-    .map((idPrefix) => renderToStaticMarkup(createElement(WikitextView, { snapshot, idPrefix })))
-    .join("");
+  const body = renderViews(snapshot);
   await page.goto("/health");
   await page.setContent(
     `<html lang="en"><body><a id="legacy" href="#one-A.23B">Legacy link</a>${body}</body></html>`,
@@ -34,4 +39,51 @@ test("@consumer heading links navigate to HTML5 and legacy anchors in separate i
   await page.locator("#legacy").click();
   await expect(page.locator(":target")).toHaveAttribute("id", "one-A.23B");
   await expect(page.locator("h2:has(> :target)")).toHaveText("A#B");
+});
+
+test("@consumer links, references, and page-less fragments navigate within the owning view", async ({
+  page,
+}) => {
+  const snapshot = prepareWikitext(
+    parseWikitext(
+      "[https://example.org ext [[Target|inner]]<ref>note</ref> tail]\n[[#Heading|jump]]\n<references/>\n== Heading ==",
+    ),
+    {
+      resolveLink: (request) =>
+        request.kind === "internal" && request.target === "Target"
+          ? { href: "/wiki/Target" }
+          : undefined,
+    },
+  );
+  const body = renderViews(snapshot);
+  await page.goto("/health");
+  await page.setContent(`<html lang="en"><body>${body}</body></html>`);
+  await page.route("**/wiki/Target", (route) =>
+    route.fulfill({ status: 200, contentType: "text/html", body: "target page" }),
+  );
+
+  /* oxlint-disable no-await-in-loop -- 每次点击都会改变当前文档中的 :target。 */
+  for (const [index, prefix] of prefixes.entries()) {
+    const view = page.locator(".wikitext-view").nth(index);
+    await expect(view.locator("a a")).toHaveCount(0);
+    await expect(view.locator("p a[href='https://example.org/']")).toHaveText("ext");
+    await expect(view.locator("p a[href='/wiki/Target']")).toHaveText("inner");
+    await expect(view.locator("sup.reference > a")).toHaveCount(1);
+    await expect(view.locator("sup.reference")).toHaveText("[1]");
+    await expect(view.locator("a sup.reference")).toHaveCount(0);
+    await expect(view.locator("p a")).toHaveText(["ext", "inner", "[1]", "jump"]);
+
+    await view.locator("a.mw-selflink-fragment").click();
+    await expect(page.locator(":target")).toHaveAttribute("id", `${prefix}Heading`);
+    await view.locator("sup.reference a").click();
+    await expect(page.locator(":target")).toHaveAttribute("id", `${prefix}cite_note-1`);
+    const supId = await view.locator("sup.reference").getAttribute("id");
+    await view.locator(".mw-cite-backlink a").click();
+    await expect(page.locator(":target")).toHaveAttribute("id", supId);
+  }
+  /* oxlint-enable no-await-in-loop */
+
+  await page.locator(".wikitext-view").first().locator("a[href='/wiki/Target']").click();
+  await expect(page).toHaveURL(/\/wiki\/Target$/u);
+  await expect(page.locator("body")).toContainText("target page");
 });

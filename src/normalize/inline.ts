@@ -1034,24 +1034,19 @@ export function hasMeaningfulPieces(pieces: readonly InlinePiece[]): boolean {
   });
 }
 
-/** 分类片段不产生输出；裁剪边缘空白时跳过它们，但节点本身必须保留。 */
-function isCategoryPiece(piece: InlinePiece): boolean {
-  if (piece.kind === "node") {
-    return piece.node.type === "category";
-  }
-  return piece.kind === "syntax" && !("text" in piece) && piece.syntax.type === "category";
-}
-
 /**
- * 从一端裁剪片段列表：整段只有空白的文本片段直接删除，分类片段跳过但保留，
- * 在第一个有内容的片段处按端裁剪一次后停止。
+ * 从一端裁剪空白，跳过不显示的分类和行为开关。首个目录标记会分段，保留紧邻它的正文空格。
  * 裁剪带 `start` 的片段时同步前移起点，保证区间仍指向真实源码。
  */
-function trimSide(pieces: InlinePiece[], fromEnd: boolean): void {
+function trimSide(context: NormalizeContext, pieces: InlinePiece[], fromEnd: boolean): void {
   let index = fromEnd ? pieces.length - 1 : 0;
   while (index >= 0 && index < pieces.length) {
     const piece = pieces[index]!;
-    if (isCategoryPiece(piece)) {
+    if (
+      piece.kind === "syntax" &&
+      (piece.syntax.type === "category" ||
+        (piece.syntax.type === "double-underscore" && piece.syntax !== context.explicitToc))
+    ) {
       index += fromEnd ? -1 : 1;
       continue;
     }
@@ -1081,15 +1076,16 @@ function trimSide(pieces: InlinePiece[], fromEnd: boolean): void {
  * 只裁剪 ASCII 空白，与 MediaWiki 的 `trim()` 一致；U+3000 等 Unicode 空白属于正文。
  */
 export function trimInlinePieces(
+  context: NormalizeContext,
   pieces: readonly InlinePiece[],
   options: { readonly start?: boolean; readonly end?: boolean } = {},
 ): InlinePiece[] {
   const result = pieces.slice();
   if (options.start ?? true) {
-    trimSide(result, false);
+    trimSide(context, result, false);
   }
   if (options.end ?? true) {
-    trimSide(result, true);
+    trimSide(context, result, true);
   }
   return result;
 }

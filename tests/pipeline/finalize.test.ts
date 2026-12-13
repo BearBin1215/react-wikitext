@@ -37,6 +37,22 @@ function findElements(root: Root | Element, tagName: string): Element[] {
 }
 
 describe("internal rendering metadata", () => {
+  it("deduplicates plugin copies of the TOC placeholder before splitting paragraphs", () => {
+    const prepared = withRehype("A__TOC__BC\n== H ==", (root) => {
+      const paragraph = findElements(root, "p")[0]!;
+      const marker = paragraph.children[1]!;
+      paragraph.children.push(structuredClone(marker), { type: "text", value: "D" });
+    });
+    expect(
+      findElements(prepared.hast, "p").map((p) =>
+        p.children.map((child) => (child.type === "text" ? child.value : child.type)),
+      ),
+    ).toEqual([["A"], ["BC", "D"]]);
+    expect(
+      findElements(prepared.hast, "div").filter((node) => node.properties.id === "toc"),
+    ).toHaveLength(1);
+  });
+
   it("keeps reference navigation and TOC restoration independent of presentation classes", () => {
     const prepared = withRehype(
       '__TOC__\n== A ==\nText<ref name="note">note</ref><references />',

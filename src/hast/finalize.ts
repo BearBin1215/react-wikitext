@@ -6,11 +6,12 @@ import type {
   WikitextHeadingInfo,
   WikitextResolvedPolicy,
 } from "../ast/model";
+import { INLINE_HTML_TAGS } from "../shared/html-tags";
 import { hasHastClass } from "../shared/hast";
 import { isExternalHref, isRelativeHref } from "../shared/url";
 import { headingAnchors } from "./anchors";
 import { renderData } from "./metadata";
-import { trimEndAscii, trimStartAscii } from "../shared/whitespace";
+import { isBlankAscii, trimEndAscii, trimStartAscii } from "../shared/whitespace";
 import { resolveSafeRel } from "./rel";
 import {
   REFERENCE_MW_BACKLINK_CLASS,
@@ -19,7 +20,7 @@ import {
   referenceNoteId,
   referenceSupId,
 } from "./references";
-import { buildToc, tocData, type TocMarker } from "./toc";
+import { buildToc } from "./toc";
 import type { WikitextTocMode } from "./types";
 
 interface FinalizeOptions {
@@ -151,14 +152,71 @@ function finalizeImage(node: Element, options: FinalizeOptions): { keep: boolean
   return { keep: true, alt };
 }
 
+/** 只拆开跨越第一个嵌套链接的包装。引用上标与编号链接必须作为整体移出外链。 */
+function splitBeforeLink(
+  children: readonly ElementContent[],
+): { before: ElementContent[]; after: ElementContent[] } | undefined {
+  for (const [index, child] of children.entries()) {
+    if (child.type !== "element") continue;
+    if (child.tagName === "a" || (child.tagName === "sup" && referenceMeta(child))) {
+      return { before: children.slice(0, index), after: children.slice(index) };
+    }
+    const split = splitBeforeLink(child.children);
+    if (!split) continue;
+    const before = children.slice(0, index);
+    if (split.before.length > 0) before.push({ ...child, children: split.before });
+    const after = children.slice(index);
+    after[0] = { ...child, children: split.after };
+    return { before, after };
+  }
+  return undefined;
+}
+
+/** 目录逐层移出段落与行内包装。保留两侧的格式和来源，标题只生成一个锚点。 */
+function liftToc(node: Element, marker: Element): Element[] | undefined {
+  const index = node.children.indexOf(marker);
+  if (index < 0) return undefined;
+  const tag = node.tagName;
+  if (
+    renderData(node).wikitextHeadingWrapper === true ||
+    headingLevel(node) !== undefined ||
+    ["table", "thead", "tbody", "tfoot", "tr", "ul", "ol", "dl"].includes(tag)
+  ) {
+    node.children.splice(index, 1);
+    return [marker, node];
+  }
+  if (tag !== "p" && tag !== "pre" && tag !== "a" && !INLINE_HTML_TAGS.has(tag)) return undefined;
+  const result: Element[] = [];
+  const wrap = (children: ElementContent[]): void => {
+    if (children.some((child) => child.type !== "text" || !isBlankAscii(child.value))) {
+      result.push({ ...node, properties: { ...node.properties }, children });
+    }
+  };
+  wrap(node.children.slice(0, index));
+  result.push(marker);
+  wrap(node.children.slice(index + 1));
+  return result;
+}
+
 function finalizeChildren(
   children: readonly ElementContent[],
   options: FinalizeOptions,
+  toc: { marker?: Element },
 ): ElementContent[] {
   const result: ElementContent[] = [];
   for (const child of children) {
     if (child.type !== "element") {
       result.push(child);
+      continue;
+    }
+    const marker = renderData(child).wikitextToc?.marker;
+    if (marker === "explicit" || marker === "toc") {
+      // 插件可能复制占位。恢复快照时也只留下位置，避免把目录标题当作正文标题。
+      if (!toc.marker) {
+        toc.marker = child;
+        child.children = [];
+        result.push(child);
+      }
       continue;
     }
     if (child.tagName === "a") {
@@ -173,11 +231,18 @@ function finalizeChildren(
         continue;
       }
     }
-    child.children = finalizeChildren(child.children, options);
+    const previousToc = toc.marker;
+    child.children = finalizeChildren(child.children, options, toc);
     if (child.tagName === "table" && !options.policy.stripTags.includes("tbody")) {
       child.children = wrapTableRows(child.children);
     }
-    result.push(child);
+    // 先结束跨过内层链接的外层锚点，避免分段时在目录之后重新打开它。
+    const split = child.tagName === "a" ? splitBeforeLink(child.children) : undefined;
+    if (split) child.children = split.before;
+    const lifted = !previousToc && toc.marker ? liftToc(child, toc.marker) : undefined;
+    if (lifted) result.push(...lifted);
+    else result.push(child);
+    if (split) result.push(...split.after);
   }
   return result;
 }
@@ -450,116 +515,6 @@ function finalizeReferences(root: Root, labels: FinalizeOptions["labels"]): void
   }
 }
 
-function tocMarker(node: Element): TocMarker | undefined {
-  const value = tocData(node)?.marker;
-  // `"toc"` 是已生成目录的标记，不是占位；恢复快照时保留原目录与列样式。
-  return value === "auto" || value === "explicit" ? value : undefined;
-}
-
-function isBuiltToc(node: Element): boolean {
-  return tocData(node)?.marker === "toc";
-}
-
-function tocColumns(node: Element): 1 | 2 | 3 {
-  const columns = tocData(node)?.columns;
-  return columns === 2 || columns === 3 ? columns : 1;
-}
-
-/** 恢复快照时重建已生成的目录，恢复被清洗掉的 id、折叠控件与标题。 */
-function rebuildBuiltTocs(
-  root: Root,
-  headings: readonly WikitextHeadingInfo[],
-  labels: WikitextLabels,
-): void {
-  const replace = (children: readonly ElementContent[]): ElementContent[] => {
-    const result: ElementContent[] = [];
-    for (const child of children) {
-      if (child.type !== "element") {
-        result.push(child);
-        continue;
-      }
-      if (isBuiltToc(child)) {
-        const toc = buildToc(headings, labels, tocColumns(child));
-        if (toc) {
-          result.push(toc);
-        }
-        continue;
-      }
-      child.children = replace(child.children);
-      result.push(child);
-    }
-    return result;
-  };
-  root.children = replace(root.children as ElementContent[]);
-}
-
-/** 替换显式占位；放不下的占位直接移除，是否补充自动目录由调用方决定。 */
-function replaceTocMarkers(
-  root: Root,
-  headings: readonly WikitextHeadingInfo[],
-  options: FinalizeOptions,
-): boolean {
-  const state = { placed: false };
-  const replace = (children: readonly ElementContent[]): ElementContent[] => {
-    const result: ElementContent[] = [];
-    for (const child of children) {
-      if (child.type !== "element") {
-        result.push(child);
-        continue;
-      }
-      const marker = tocMarker(child);
-      if (marker !== undefined) {
-        const minimum = marker === "auto" ? options.tocMinHeadings : 1;
-        if (!state.placed && headings.length >= minimum) {
-          const toc = buildToc(headings, options.labels, options.tocColumns);
-          if (toc) {
-            result.push(toc);
-            state.placed = true;
-          }
-        }
-        continue;
-      }
-      child.children = replace(child.children);
-      result.push(child);
-    }
-    return result;
-  };
-  root.children = replace(root.children as ElementContent[]);
-  return state.placed;
-}
-
-function containsHeading(node: RootContent | ElementContent): boolean {
-  if (node.type !== "element") {
-    return false;
-  }
-  return headingLevel(node) !== undefined || node.children.some((child) => containsHeading(child));
-}
-
-/**
- * 补充自动目录：在第一个标题所在的顶层块之前插入。
- * 阈值：`auto` 模式按 MediaWiki 的 4 个标题；`marker` 模式的回退只要求有标题。
- */
-function insertAutoToc(
-  root: Root,
-  headings: readonly WikitextHeadingInfo[],
-  labels: WikitextLabels,
-  minimum: number,
-  columns: 1 | 2 | 3,
-): void {
-  if (headings.length < minimum) {
-    return;
-  }
-  const toc = buildToc(headings, labels, columns);
-  if (!toc) {
-    return;
-  }
-  const index = root.children.findIndex((child) => containsHeading(child));
-  if (index < 0) {
-    return;
-  }
-  root.children.splice(index, 0, toc);
-}
-
 function clearHeadingAnchors(node: Element): void {
   // 恢复快照时先移除上一轮生成的备用锚点，再按当前标题重建。
   node.children = node.children.filter(
@@ -573,11 +528,11 @@ function clearHeadingAnchors(node: Element): void {
   }
 }
 
-function collectHeadings(root: Root, strategy: WikitextHeadingIdStrategy): WikitextHeadingInfo[] {
+function collectHeadings(root: Root, strategy: WikitextHeadingIdStrategy) {
   const headings: WikitextHeadingInfo[] = [];
   const used = new Set<string>();
   const nextSuffix = new Map<string, number>();
-  let section = 0;
+  let firstHeadingBlock: RootContent | undefined;
 
   const uniqueId = (base: string): string => {
     // MediaWiki 的 PHP strtolower 只折叠 ASCII 大小写。
@@ -601,13 +556,9 @@ function collectHeadings(root: Root, strategy: WikitextHeadingIdStrategy): Wikit
     if (node.type !== "element") {
       return;
     }
-    // 已生成的目录含 h2 标题，重建标题锚点时不能把它当成正文标题。
-    if (isBuiltToc(node)) {
-      return;
-    }
     const level = headingLevel(node);
     if (level !== undefined) {
-      section++;
+      const section = headings.length + 1;
       const meta = (node.data as { wikitext?: { id?: string } } | undefined)?.wikitext;
       const nodeId = meta?.id ?? `heading-${section}`;
       clearHeadingAnchors(node);
@@ -636,35 +587,75 @@ function collectHeadings(root: Root, strategy: WikitextHeadingIdStrategy): Wikit
   };
   for (const child of root.children) {
     visit(child);
+    if (headings.length > 0) firstHeadingBlock ??= child;
   }
-  return headings;
+  return { headings, firstHeadingBlock };
 }
 
-/** 标题容器只在最终整理时生成，恢复快照时复用同一层包装。 */
-function wrapHeadings(root: Root): void {
-  const wrap = (children: RootContent[]): RootContent[] =>
-    children.map((node) => {
-      if (node.type !== "element" || isBuiltToc(node)) return node;
-      const wrapped = renderData(node).wikitextHeadingWrapper === true;
-      if (wrapped) {
-        for (const child of node.children) {
-          if (child.type === "element") child.children = wrap(child.children) as ElementContent[];
-        }
-        return node;
+/** 恢复快照时沿用已生成目录的列数。显式位置若未进入正文（如隐藏的图片说明），不补自动目录。 */
+function sectionToc(
+  marker: Element | undefined,
+  headings: readonly WikitextHeadingInfo[],
+  options: FinalizeOptions,
+): Element | undefined {
+  const stored = marker && renderData(marker).wikitextToc;
+  if (stored?.marker === "toc") {
+    const columns = stored.columns;
+    return buildToc(headings, options.labels, columns === 2 || columns === 3 ? columns : 1);
+  }
+  if (
+    options.toc === "none" ||
+    (options.toc === "marker" && !marker) ||
+    (options.toc === "auto" && headings.length < options.tocMinHeadings)
+  ) {
+    return undefined;
+  }
+  return buildToc(headings, options.labels, options.tocColumns);
+}
+
+/** 包装正文标题并替换目录占位。自动目录放在包含首个标题的顶层块之前。 */
+function finalizeSections(
+  root: Root,
+  marker: Element | undefined,
+  options: FinalizeOptions,
+): WikitextHeadingInfo[] {
+  const { headings, firstHeadingBlock } = collectHeadings(root, options.headingIdStrategy);
+  const toc = sectionToc(marker, headings, options);
+  const wrap = (children: RootContent[], inHeadingWrapper = false): RootContent[] => {
+    const result: RootContent[] = [];
+    for (const node of children) {
+      if (node === marker) {
+        if (toc) result.push(toc);
+        continue;
       }
-      node.children = wrap(node.children) as ElementContent[];
+      if (node.type !== "element") {
+        result.push(node);
+        continue;
+      }
       const level = headingLevel(node);
-      return level === undefined
-        ? node
-        : {
-            type: "element",
-            tagName: "div",
-            properties: { className: ["mw-heading", `mw-heading${level}`] },
-            children: [node],
-            data: { wikitextHeadingWrapper: true },
-          };
-    });
+      node.children = wrap(
+        node.children,
+        renderData(node).wikitextHeadingWrapper === true,
+      ) as ElementContent[];
+      if (node === firstHeadingBlock && !marker && toc) {
+        result.push(toc);
+      }
+      if (level === undefined || inHeadingWrapper) {
+        result.push(node);
+      } else {
+        result.push({
+          type: "element",
+          tagName: "div",
+          properties: { className: ["mw-heading", `mw-heading${level}`] },
+          children: [node],
+          data: { wikitextHeadingWrapper: true },
+        });
+      }
+    }
+    return result;
+  };
   root.children = wrap(root.children);
+  return headings;
 }
 
 /** 分类底栏的 id 在清洗后写入；`data-mw` 是源码无法注入的内部标记。 */
@@ -703,21 +694,10 @@ function finalizeCategories(root: Root): void {
  * 这是最终 HAST 的唯一整理点。
  */
 export function finalizeHast(root: Root, options: FinalizeOptions): FinalizeResult {
-  root.children = finalizeChildren(root.children as ElementContent[], options);
+  const toc: { marker?: Element } = {};
+  root.children = finalizeChildren(root.children as ElementContent[], options, toc);
   finalizeReferences(root, options.labels);
   finalizeCategories(root);
-  const headings = collectHeadings(root, options.headingIdStrategy);
-  wrapHeadings(root);
-  rebuildBuiltTocs(root, headings, options.labels);
-  const placed = replaceTocMarkers(root, headings, options);
-  if (!placed && options.toc !== "none") {
-    insertAutoToc(
-      root,
-      headings,
-      options.labels,
-      options.toc === "auto" ? options.tocMinHeadings : 1,
-      options.tocColumns,
-    );
-  }
+  const headings = finalizeSections(root, toc.marker, options);
   return { hast: root, headings };
 }

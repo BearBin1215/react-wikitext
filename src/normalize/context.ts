@@ -5,7 +5,7 @@ import type {
   WikitextRange,
   WikitextSyntaxNode,
 } from "../ast/model";
-import { createPositionIndex, type PositionIndex } from "../ast/position";
+import type { PositionIndex } from "../ast/position";
 import type { WikitextSourceId } from "../ast/sourceGraph/types";
 
 /** 块级归一化选项；只有容器需要覆盖默认行为时传入。 */
@@ -53,35 +53,12 @@ export interface NormalizeContext {
   readonly positions: PositionIndex;
   /** 块级嵌套深度预算；超过时抛 `SOURCE_TOO_COMPLEX`，不再静默截断。 */
   readonly maxDepth: number;
+  /** 首个显式目录标记，其所在行按块级结构处理。 */
+  readonly explicitToc: WikitextSyntaxNode | undefined;
   /** 归一化阶段产生的诊断；由解析器工厂收集进快照。 */
   readonly diagnostics: WikitextDiagnostic[];
   /** 把当前容器内的源码节点按块级规则归一化。 */
   readonly buildBlocks: NormalizeBlockBuilder;
-}
-
-/** 创建归一化上下文的选项。 */
-interface CreateNormalizeContextOptions {
-  /** 已由解析器补齐的块级嵌套深度预算。 */
-  readonly maxDepth: number;
-  /** 归一化阶段收集诊断的可写数组。 */
-  readonly diagnostics: WikitextDiagnostic[];
-  readonly buildBlocks: NormalizeBlockBuilder;
-  /** 语义 origin 引用的文本源。 */
-  readonly sourceId: WikitextSourceId;
-}
-
-export function createNormalizeContext(
-  source: string,
-  options: CreateNormalizeContextOptions,
-): NormalizeContext {
-  return {
-    source,
-    sourceId: options.sourceId,
-    positions: createPositionIndex(source),
-    maxDepth: options.maxDepth,
-    diagnostics: options.diagnostics,
-    buildBlocks: options.buildBlocks,
-  };
 }
 
 type NodeLocation =

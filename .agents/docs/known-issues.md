@@ -10,17 +10,6 @@
 
 修复时应保留主题样式的低特异性和宿主覆盖能力，避免影响站点原有目录或只使用 `components.css` 的视图。用[皮肤对照方法](./mediawiki-skins.md#复核方法)检查鼠标和空格键能否反复折叠、展开，链接能否跳转至本实例的第二个同名标题。还需复核独立主题和其余四种皮肤。
 
-## 展开编译未完整沿用单次解析预算
-
-[解析选项](../../website/docs/zh/api/parse.mdx)允许单次调用覆盖解析器默认值。编译器将本次生效的预算写入 `snapshot.meta.limits`，但在[解析展开结果和回退到原页面](../../src/expand/compiler.ts)时遗漏了部分选项。以下两种表现均可用空模板表和输入 `{ key: "p", revision: "1", text: "x" }` 复现。
-
-| 条件 | 实际结果 | 验收条件 |
-| --- | --- | --- |
-| 使用默认解析器，编译时传入 `parseOptions: { maxSemanticNodes: 1 }`，允许回退 | 返回 `fallback`，快照记录上限为 1，语义树却含根、段落、文本共 3 个节点。 | 回退也应遵守本次预算。原文同样超限时，整次调用失败。 |
-| 创建解析器时设置 `defaults: { maxSyntaxNodes: 1 }`，编译时设置 `parseOptions: { maxSyntaxNodes: 10 }` 和 `failureMode: "throw"` | 单次直接解析成功，编译却抛出 `FINAL_PARSE_FAILED`。底层错误显示最终解析仍采用上限 1。 | 页面和展开结果均能在上限 10 内解析时，应完成编译。 |
-
-最终语法编译只显式传递了长度预算。回退构建原页面语义树时只传入诊断数组。[解析器工厂](../../src/parser/index.ts)会对省略的预算重新取默认值。回归用例应同时覆盖调高、调低预算和缓存命中，保留[失败处理测试](../../tests/expand/failures.test.ts)中可正常回退的情形。
-
 ## 多步映射将删除区间计入覆盖范围
 
 将 `Template:T` 的正文设为 `a<noinclude>x</noinclude>b\r\nc`，编译 `{{T}}`。用 `mapSourceSpan` 将模板原文（`template`）的完整区间映射到有效正文（`effective`），目标文本为 `ab\nc`。

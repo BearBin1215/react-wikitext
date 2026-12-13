@@ -17,12 +17,15 @@ By default, the library does not map internal wiki links to your site's routes, 
 | External with label `[https://… label]` | Sanitized `<a>` whose label is `label`                      |
 | Bare external `https://…`               | `<a>` whose label is the URL text                           |
 | Unlabeled external `[https://…]`        | `<a>` with `[N]` in document order                          |
+| Page-less fragment `[[#Section]]`       | In-page link to a heading in the current view               |
 
 External links allow only `http:`, `https:`, and `mailto:`; addresses that cannot be parsed safely degrade to blocked, readable text. Absolute HTTP(S) / mailto links default to `rel="nofollow"` with no `target`; set `policy.externalLinkTarget` to `"_blank"` to open a new window.
 
 Internal links without an explicit label display the target text; links with a leading colon (such as `[[:Category:Foo]]`) drop that colon.
 
-Internal links whose target equals the `pageName` used at parse time render as MediaWiki self links: `a.mw-selflink.selflink` carries no address, and a fragment turns it into an in-page `a.mw-selflink-fragment` link. These links do not call `resolveLink`, except in the `Special:` namespace.
+When a link label contains another link, the outer link ends before the inner link; neither the inner link nor following text is nested or rewrapped in it. If the inner link starts the label, the outer link remains empty rather than receiving invented visible text. A footnote marker inside a link is emitted as an independent navigation unit so its citation number and backlink remain usable.
+
+Internal links whose target equals the `pageName` used at parse time render as MediaWiki self links: `a.mw-selflink.selflink` carries no address, and a fragment turns it into an in-page `a.mw-selflink-fragment` link. These links do not call `resolveLink`, except in the `Special:` namespace. A page-less fragment such as `[[#Section|jump]]` also targets a heading in the current view, even when no `pageName` was set while parsing. Its resolver request omits `page` and includes `fragment`; returning `undefined` uses the local fragment, a returned address can provide custom routing, and `null` disables navigation.
 
 ### resolveLink
 
@@ -31,6 +34,7 @@ import type { WikitextLinkResolver } from "react-wikitext/hast";
 
 const resolveLink: WikitextLinkResolver = (request) => {
   if (request.kind === "internal") {
+    if (request.page === undefined && request.fragment !== undefined) return undefined;
     const page = request.page ?? request.target.replace(/^:/u, "");
     return {
       href: `/wiki/${encodeURIComponent(page)}${request.fragment ? `#${request.fragment}` : ""}`,
@@ -41,7 +45,7 @@ const resolveLink: WikitextLinkResolver = (request) => {
 };
 ```
 
-Return values, the nullability contract, and the additional link targets are documented in [`/hast`](../api/prepare.mdx#resolvers). Resolvers return plain data, not React elements; to take over link appearance and interaction, use [`semanticComponents.link`](../api/view.mdx#semantic-components).
+Other return values, the nullability contract, and additional link targets are documented in [`/hast`](../api/prepare.mdx#resolvers). Resolvers return plain data, not React elements; to take over link appearance and interaction, use [`semanticComponents.link`](../api/view.mdx#semantic-components).
 
 The example below gives internal links a site path while external links keep the default handling:
 
@@ -58,6 +62,7 @@ export default function Demo() {
       prepareOptions={{
         resolveLink: (request) => {
           if (request.kind !== "internal") return undefined;
+          if (request.page === undefined && request.fragment !== undefined) return undefined;
           const page = request.page ?? request.target.replace(/^:/u, "");
           const fragment = request.fragment ? `#${request.fragment}` : "";
           return { href: `/guide/${encodeURIComponent(page)}${fragment}`, target: "_self" };

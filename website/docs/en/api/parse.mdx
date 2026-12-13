@@ -63,7 +63,7 @@ interface WikitextParseOptions {
 | `maxSourceLength`  | Maximum length after LF normalization                                                             |
 | `maxSyntaxNodes`   | Maximum syntax tree nodes                                                                         |
 | `maxSemanticNodes` | Maximum semantic AST nodes                                                                        |
-| `maxDepth`         | Maximum syntax tree depth                                                                         |
+| `maxDepth`         | Maximum syntax and semantic tree depth                                                            |
 | `retainSyntax`     | Keep the upstream token syntax tree in the document (debugging only)                              |
 
 Effective budgets merge by precedence: per-call options override factory `defaults`, and `defaults` override the shared defaults. CRLF / CR is normalized to LF before parsing, and budgets are checked after normalization. Budgets must be positive integers; `0`, negative numbers, fractions, `NaN`, and `Infinity` all throw `INVALID_CONFIG`.

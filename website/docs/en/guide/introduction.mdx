@@ -44,7 +44,7 @@ See [Rendering behavior](./rendering.mdx) and [Syntax support](./syntax-support.
 
 ## Deliberate limits
 
-The default pipeline does not evaluate templates or parser functions. `/expand` is an optional stage that handles only a supported pure wikitext subset using source supplied by the host; it does not run Lua, read site state, or make network requests itself. The library makes no network requests, does not load images by default, and leaves internal links non-navigable.
+The default pipeline does not evaluate templates or parser functions. `/expand` is an optional stage that handles only a supported pure wikitext subset using source supplied by the host; it does not run Lua, read site state, or make network requests itself. Images do not load by default. Local fragments work without configuration. The host provides routes to other pages.
 
 It is not a MediaWiki implementation and includes no editor or virtual list. The site API, editing, full extension semantics, and pagination belong to the host. See [Rendering behavior](./rendering.mdx) for details.
 

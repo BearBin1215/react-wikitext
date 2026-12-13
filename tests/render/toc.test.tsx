@@ -1,4 +1,4 @@
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup, renderToString } from "react-dom/server";
 import type { Root } from "hast";
 import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
@@ -9,6 +9,7 @@ import {
 } from "@/hast";
 import { WikitextView } from "@/view";
 import { parse, prepare, renderView } from "../helpers/parse";
+import { expectStableHydration } from "../helpers/hydration";
 
 const FOUR_HEADINGS = "== A ==\n=== A1 ===\n== B ==\n== C ==";
 
@@ -63,6 +64,101 @@ describe("table of contents", () => {
     expect(html).toContain('class="toc"');
     expect(html.indexOf("lead")).toBeLessThan(html.indexOf('class="toc"'));
     expect(html.indexOf('class="toc"')).toBeLessThan(html.indexOf('id="A"'));
+  });
+
+  it.each([
+    ["A__TOC__B__TOC__C", ["A", "toc", "BC"]],
+    ["__TOC__ B", ["toc", " B"]],
+    ["A __TOC__", ["A ", "toc"]],
+    ["A\nB__TOC__C\nD", ["A", "B", "toc", "C", "D"]],
+    ["A\n__TOC__\nB", ["A", "toc", "B"]],
+    ["A\n\n__TOC__\n\nB", ["A", "toc", "B"]],
+    ["A\n __TOC__\nB", ["A", "toc", "B"]],
+    ["A__TOC__B\n__TOC__\nC", ["A", "toc", "B", "C"]],
+    ["A__TOC__B\n\nC__TOC__D", ["A", "toc", "B", "CD"]],
+    ["A\n__TOC__\nB\n__TOC__\nC", ["A", "toc", "B", "C"]],
+    ["A\n__TOC__\nB\n__TOC__\n__TOC__\nC", ["A", "toc", "B", "<br>C"]],
+    ["A__TOC__B\n__TOC__\n\nC", ["A", "toc", "B", "<br>C"]],
+  ])("keeps the first TOC in reading order without empty paragraphs: %s", (source, expected) => {
+    const container = document.createElement("div");
+    container.innerHTML = renderView(`${source}\n== H ==`);
+    expect(
+      Array.from(container.querySelectorAll(".wikitext-view > *"), (node) =>
+        node.tagName === "P" ? node.innerHTML : node.classList[0],
+      ),
+    ).toEqual([...expected, "mw-heading"]);
+  });
+
+  it.each([
+    ["A__TOC__B__TOC__C", false],
+    ["A__TOC__B__TOC__C\n== H ==", true],
+    ["A__TOC__B__TOC__C\n__NOTOC__\n== H ==", false],
+  ])("preserves paragraph boundaries without visible controls: %s", (source, disabled) => {
+    const container = document.createElement("div");
+    container.innerHTML = renderView(source, {}, disabled ? { toc: false } : {});
+    expect(
+      Array.from(container.querySelectorAll(".wikitext-view > p"), (p) => p.textContent),
+    ).toEqual(["A", "BC"]);
+    expect(container.querySelector(".toc")).toBeNull();
+  });
+
+  it.each([
+    ["A__TOC__B__TOC__C", "p", "BC"],
+    ["'''A__TOC__B'''", "p > b", "B"],
+    ["<p>A__TOC__B</p>", "p", "B"],
+    ["[[X|A__TOC__B]]", "p > a", "B"],
+  ])("preserves formatting and hydrates the restored TOC: %s", async (source, selector, after) => {
+    const snapshot = prepare(`${source}\n== H ==`, { resolveLink: () => ({ href: "/wiki/X" }) });
+    const restored = restoreWikitextRenderSnapshot(serializeWikitextRenderSnapshot(snapshot));
+    const view = <WikitextView snapshot={restored} idPrefix="test-" />;
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(view);
+    expect(
+      Array.from(
+        container.querySelectorAll(`.wikitext-view > ${selector}`),
+        (node) => node.textContent,
+      ),
+    ).toEqual(["A", after]);
+    expect(container.querySelectorAll(".wikitext-view > p + .toc + p")).toHaveLength(1);
+    expect(container.querySelector(".toc a")?.getAttribute("href")).toBe("#test-H");
+    await expectStableHydration(container, view, ".wikitext-view > p, .toc, a");
+  });
+
+  it("does not reopen an outer link across a TOC after a nested link", async () => {
+    const snapshot = prepare("[https://example.org a [[X|label]] b__TOC__c]\n== H ==", {
+      resolveLink: ({ kind }) => (kind === "internal" ? { href: "/wiki/X" } : undefined),
+    });
+    const view = <WikitextView snapshot={snapshot} />;
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(view);
+    expect(Array.from(container.querySelectorAll("p a"), (link) => link.textContent)).toEqual([
+      "a ",
+      "label",
+    ]);
+    expect(container.querySelector(".toc + p")?.innerHTML).toBe("c");
+    await expectStableHydration(container, view, ".toc, p, a");
+  });
+
+  it("keeps a heading containing a TOC marker as one navigation target", async () => {
+    const snapshot = prepare("== A__TOC__B ==\nC__TOC__D");
+    const view = <WikitextView snapshot={snapshot} idPrefix="test-" />;
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(view);
+    expect(container.querySelectorAll(".toc + .mw-heading > h2#test-AB")).toHaveLength(1);
+    expect(container.querySelector(".toc a")?.getAttribute("href")).toBe("#test-AB");
+    expect(container.querySelector("p")?.textContent).toBe("CD");
+    await expectStableHydration(container, view, ".toc, h2");
+  });
+
+  it("keeps a TOC in its file caption without moving hidden markers to the first heading", () => {
+    const container = document.createElement("div");
+    container.innerHTML = renderView(`[[File:X|__TOC__]]\nA__TOC__B\n${FOUR_HEADINGS}`);
+    expect(container.querySelector(".toc")).toBeNull();
+    expect(container.querySelector("p")?.textContent).toMatch(/ AB$/u);
+    container.innerHTML = renderView(`[[File:X|thumb|__TOC__]]\nA__TOC__B\n${FOUR_HEADINGS}`);
+    expect(container.querySelectorAll(".toc")).toHaveLength(1);
+    expect(container.querySelector("figcaption > .toc")).not.toBeNull();
+    expect(container.querySelector("p")?.textContent).toBe("AB");
   });
 
   it("lets __NOTOC__ suppress automatic and explicit TOCs", () => {

@@ -1,6 +1,7 @@
 import type { Element, ElementContent, Properties, Text } from "hast";
 import type {
   WikitextAttribute,
+  WikitextBehaviorSwitch,
   WikitextDiagnostic,
   WikitextDiagnosticCode,
   WikitextNode,
@@ -8,12 +9,7 @@ import type {
 } from "../ast/model";
 import { getSourceText } from "../ast/query";
 import { sanitizedAttributesToProps } from "./sanitize";
-import type {
-  WikitextHastData,
-  WikitextHastMeta,
-  WikitextToHastContext,
-  WikitextTocMode,
-} from "./types";
+import type { WikitextHastData, WikitextHastMeta, WikitextToHastContext } from "./types";
 
 /** 引用状态在 context 上的私有槽位。 */
 export const REFERENCE_STATE = Symbol("wikitext.references");
@@ -57,11 +53,6 @@ export interface LinkState {
   nextAutonumber: number;
 }
 
-/** 目录模式；在转换开始时固定。 */
-interface TocState {
-  readonly mode: WikitextTocMode;
-}
-
 /**
  * 转换阶段的内部上下文：公共回调 + 本次转换的私有状态与递归入口。
  * 只在本模块与各个 `toHast` 子模块之间使用，不进入公共类型。
@@ -69,7 +60,7 @@ interface TocState {
 export type BuildContext = WikitextToHastContext & {
   readonly [REFERENCE_STATE]: ReferenceState;
   readonly [LINK_STATE]: LinkState;
-  readonly [TOC_STATE]: TocState;
+  readonly [TOC_STATE]: WikitextBehaviorSwitch | undefined;
   readonly authorizedImages: Set<string>;
   readonly diagnostics: WikitextDiagnostic[];
   readonly convert: (node: WikitextNode) => ElementContent | ElementContent[] | null;

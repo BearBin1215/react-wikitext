@@ -20,20 +20,6 @@ export {
 } from "./types";
 export { hashText } from "./graph";
 export {
-  EMPTY_OUTPUT,
-  concatOutputs,
-  generatedOutput,
-  literalOutput,
-  outputLength,
-  outputText,
-  tagInvocation,
-  transformOutput,
-  trimOutput,
-  type WikitextOutput,
-  type WikitextOutputMark,
-  type WikitextOutputPiece,
-} from "./output";
-export {
   findRenderedNodes,
   findSource,
   findSourceByRole,

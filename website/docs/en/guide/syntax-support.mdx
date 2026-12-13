@@ -20,7 +20,7 @@ With `/expand`, resolvers, `handlers`, or component overrides, output changes. R
 | Leading spaces                    | Render | `<pre>`         | Strips one leading space per line; inline markup still parses; not in `blockquote`, table-start lines, or cell first lines |
 | `<!-- comment -->`                | Ignore | No output       |                                                                                                                            |
 | `[[Category:…]]`                  | Render | Category footer | Not in the body; sort keys are hidden                                                                                      |
-| `__TOC__`, `__NOTOC__`            | Render | TOC control     | Only affects the TOC                                                                                                       |
+| `__TOC__`, `__NOTOC__`            | Render | TOC control     | The first `__TOC__` sets the TOC position and splits surrounding text                                                      |
 | `#REDIRECT` on the first line     | Render | Redirect banner | Skips the body; does not load the target                                                                                   |
 
 ## Lists and tables
@@ -41,6 +41,7 @@ With `/expand`, resolvers, `handlers`, or component overrides, output changes. R
 | ----------------------------- | ----------- | -------------------------------------------- | ---------------------------------------------------------------------- |
 | `[[Page]]`                    | Render      | Non-navigable `<span class="wikitext-link">` | Becomes `<a>` when `resolveLink` returns `href`                        |
 | `[[Page\|label]]`             | Render      | Same, label is `label`                       | Namespace prefixes follow the parse result                             |
+| `[[#H\|jump]]`                | Render      | Link to heading `H` in this view             | Works without `pageName`. Override with `resolveLink`.                 |
 | `[https://example.com label]` | Render      | `<a>` with `rel` and `target`                | Only `http:`, `https:`, `mailto:`                                      |
 | Bare `https://…`              | Render      | `<a>` labelled with the URL                  |                                                                        |
 | `[https://example.com]`       | Render      | `<a>` labelled `[N]`                         | Numbering is independent of references                                 |

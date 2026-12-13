@@ -25,7 +25,8 @@ export interface WikitextOutputMark {
 export interface WikitextOutput {
   readonly pieces: readonly WikitextOutputPiece[];
   readonly marks: readonly WikitextOutputMark[];
-  readonly unresolved: boolean;
+  /** 待获取的依赖会触发下一轮求值，保留的调用则按失败策略处理。 */
+  readonly unresolved: false | "pending" | "preserved";
 }
 
 /** 空输出；共用以减少分配。 */
@@ -125,7 +126,7 @@ function appendPiece(pieces: WikitextOutputPiece[], piece: WikitextOutputPiece):
 export function concatOutputs(outputs: readonly WikitextOutput[]): WikitextOutput {
   let pieces: WikitextOutputPiece[] | undefined;
   let marks: WikitextOutputMark[] | undefined;
-  let unresolved = false;
+  let unresolved: WikitextOutput["unresolved"] = false;
   let offset = 0;
   for (const output of outputs) {
     if (output.pieces.length > 0) {
@@ -140,7 +141,8 @@ export function concatOutputs(outputs: readonly WikitextOutput[]): WikitextOutpu
         marks.push({ ...mark, start: mark.start + offset, end: mark.end + offset });
       }
     }
-    unresolved ||= output.unresolved;
+    // 同一表达式仍在等待模板时，先完成本轮获取，再判断保留调用的影响。
+    if (output.unresolved && unresolved !== "pending") unresolved = output.unresolved;
     offset += outputLength(output);
   }
   return {
@@ -199,35 +201,6 @@ export function trimOutput(output: WikitextOutput): WikitextOutput {
     }))
     .filter((mark) => mark.end > mark.start);
   return { pieces, marks, unresolved: output.unresolved };
-}
-
-/**
- * 用函数结果替换整段输出。
- *
- * 结果无法逐字符对应时只保留调用位置，精度不低于 `enclosing-invocation`。
- * @param text 函数结果。
- * @param anchor 产生结果的调用范围。
- * @param unresolved 是否包含未解决依赖。
- */
-export function transformOutput(
-  text: string,
-  anchor: WikitextSourceSpan,
-  unresolved: boolean,
-): WikitextOutput {
-  if (!text) {
-    return { pieces: [], marks: [], unresolved };
-  }
-  return {
-    pieces: [
-      {
-        text,
-        anchor,
-        precision: "enclosing-invocation",
-      },
-    ],
-    marks: [],
-    unresolved,
-  };
 }
 
 /** 给所有片段补上调用标记；用于把结果归属到产生它的调用。 */

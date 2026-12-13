@@ -52,6 +52,11 @@ function nonNegative(value: unknown, name: string, fallback: number): number {
   return value;
 }
 
+/** 所有语法编译共用本次解析的生效预算，语义节点上限只在 build 时使用。 */
+export function syntaxLimits({ maxSourceLength, maxSyntaxNodes, maxDepth }: ResolvedParseLimits) {
+  return { maxSourceLength, maxSyntaxNodes, maxDepth };
+}
+
 /** 解析预算的缓存键；同一组预算可以复用页面语法程序。 */
 export function limitsKey(limits: ResolvedParseLimits): string {
   return `${limits.maxSourceLength}:${limits.maxSyntaxNodes}:${limits.maxSemanticNodes}:${limits.maxDepth}`;
