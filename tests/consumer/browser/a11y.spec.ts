@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
+const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const EVIDENCE_DIR = resolve("test-results/a11y");
 
 /**
@@ -96,6 +96,42 @@ async function scan(page: Page, name: string): Promise<void> {
   ).toBe(true);
 }
 
+async function expectTreeTargetSizes(page: Page): Promise<void> {
+  const rows = await page.locator(".wikitext-tree__row").evaluateAll((elements) =>
+    elements.map((element) => {
+      const { width, height } = element.getBoundingClientRect();
+      return { width, height };
+    }),
+  );
+  expect(rows.length).toBeGreaterThan(0);
+  expect(rows.every(({ width, height }) => width >= 24 && height >= 24)).toBe(true);
+
+  const toggles = await page.locator(".wikitext-tree__toggle").evaluateAll((elements) =>
+    elements.map((element) => {
+      const { width, height } = element.getBoundingClientRect();
+      return { width, height };
+    }),
+  );
+  expect(toggles.length).toBeGreaterThan(0);
+  expect(toggles.every(({ width, height }) => width >= 24 && height >= 24)).toBe(true);
+
+  const indentation = await page.locator(".wikitext-tree__children").evaluateAll((groups) =>
+    groups.flatMap((group) => {
+      const parentRow = group.parentElement?.querySelector<HTMLElement>(
+        ":scope > .wikitext-tree__row",
+      );
+      const childRow = group.querySelector<HTMLElement>(
+        ":scope > [role='treeitem'] > .wikitext-tree__row",
+      );
+      return parentRow && childRow
+        ? [childRow.getBoundingClientRect().left - parentRow.getBoundingClientRect().left]
+        : [];
+    }),
+  );
+  expect(indentation.length).toBeGreaterThan(0);
+  expect(indentation.every((offset) => offset >= 24)).toBe(true);
+}
+
 async function focused(page: Page): Promise<Focused> {
   return page.evaluate(() => {
     const element = globalThis.document.activeElement as HTMLElement | null;
@@ -137,13 +173,16 @@ async function tabUntil(page: Page, predicate: (value: Focused) => boolean): Pro
 }
 
 test.describe("@a11y", () => {
-  test("light theme fixture has no WCAG 2.1 A/AA violations", async ({ page }, testInfo) => {
+  test("light theme fixture passes WCAG 2.1 A/AA and 2.2 AA axe rules", async ({
+    page,
+  }, testInfo) => {
     const errors = collectErrors(page);
     await page.goto("/a11y/");
     await expect(page.locator(".wikitext-view").first()).toBeVisible();
     await expect(page.locator(".toc").first()).toBeVisible();
     await expect(page.locator("[role='doc-endnotes']").first()).toBeVisible();
     await scan(page, "light");
+    await expectTreeTargetSizes(page);
     const row = page.locator(".wikitext-tree__row:not(.is-selected)").first();
     await row.hover();
     await expect(row.locator(".wikitext-tree__type").first()).toHaveCSS("color", "rgb(31, 35, 40)");
@@ -154,7 +193,9 @@ test.describe("@a11y", () => {
     expect(errors).toEqual([]);
   });
 
-  test("explicit dark theme has no WCAG 2.1 A/AA violations", async ({ page }, testInfo) => {
+  test("explicit dark theme passes WCAG 2.1 A/AA and 2.2 AA axe rules", async ({
+    page,
+  }, testInfo) => {
     const errors = collectErrors(page);
     await page.goto("/a11y/dark.html");
     const main = page.locator("main[data-wikitext-theme='dark']");
@@ -163,6 +204,7 @@ test.describe("@a11y", () => {
       .poll(() => main.evaluate((element) => getComputedStyle(element).backgroundColor))
       .toBe("rgb(13, 17, 23)");
     await scan(page, "dark");
+    await expectTreeTargetSizes(page);
     const row = page.locator(".wikitext-tree__row:not(.is-selected)").first();
     await row.hover();
     await expect(row.locator(".wikitext-tree__type").first()).toHaveCSS(

@@ -79,13 +79,14 @@
 }
 
 .wikitext-tree__children {
-  margin-left: 0.5em;
-  padding-left: 1em;
+  margin-left: 12px;
+  padding-left: 12px;
   border-left: 1px solid var(--wikitext-border);
 }
 
 .wikitext-tree__row {
   display: flex;
+  min-height: 24px;
   align-items: center;
   gap: 0.15em;
   border-radius: 3px;
@@ -124,8 +125,8 @@
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 1.4em;
-  height: 1.4em;
+  width: 24px;
+  height: 24px;
   border-radius: 3px;
   color: var(--wikitext-muted);
   cursor: pointer;
@@ -139,7 +140,7 @@
 
 .wikitext-tree__spacer {
   flex: none;
-  width: 1.4em;
+  width: 24px;
 }
 
 .wikitext-tree__label {
