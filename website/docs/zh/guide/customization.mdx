@@ -50,7 +50,18 @@ import "react-wikitext/components.css";
 
 该入口只处理未展开模板、文件占位、自定义画廊、扩展源码面板、未知节点、渲染错误及库生成的结构辅助样式，不修改普通段落、标题、列表、表格或 MediaWiki 媒体、引用、目录和分类的基础外观。
 
-需要在小工具的局部区域使用本库主题时，导入 `styles.css` 并只给该区域添加 `wikitext-theme`，即可与宿主正文并存。
+站点的目录和预览中的目录各自独立。Vector 2022 的侧栏不会自动收录预览标题。仅沿用皮肤样式时，预览目录可能缺少可见的折叠控件，Minerva 也可能在窄屏隐藏目录。宿主自行提供导航时，可用 `prepareOptions={{ toc: false }}` 关闭正文目录，读取[渲染快照中的标题](#标题锚点)。
+
+如果预览需要独立的正文主题，可导入 `styles.css`，只在预览视图上启用 `wikitext-theme`。Minerva 的折叠规则与库主题相反，叠加后可能始终看不到目录条目。将视图放在 `.wiki-preview` 容器内，在主题之后添加以下规则可恢复展开状态。
+
+```css
+.wiki-preview .wikitext-theme .toc > .toctogglecheckbox:not(:checked) ~ ul {
+  visibility: visible;
+  height: auto;
+}
+```
+
+站点脚本也可能改变预览结构。小工具可以监听 `wikipage.content` 来挂载组件。挂载后，避免对包含 React 视图的区域再次触发该钩子。例如 Timeless 会移动表格节点，随后 React 删除表格时可能失败。
 
 ### 覆盖优先级
 

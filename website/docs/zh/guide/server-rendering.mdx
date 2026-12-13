@@ -1,6 +1,6 @@
 ---
 title: 服务端与框架
-description: 服务端准备渲染快照、跨边界传输、Next.js App Router 与 hydration 注意事项。
+description: 在服务端准备和传输渲染快照，保持客户端 hydration 与标题锚点一致。
 ---
 
 # 服务端与框架
@@ -116,9 +116,9 @@ const html = template.replace("__WIKITEXT__", JSON.stringify(payload).replace(/<
 ## Hydration 与锚点
 
 - `headingIdStrategy: "instance"` 使用 `useId` 生成实例前缀，服务端与客户端渲染同一棵树时保持一致。
-- 如果服务端与客户端结构不同，或同一页有多个实例，显式传入 `idPrefix` 固定前缀。
+- 同页有多个实例时，可以为每个实例指定不同的 `idPrefix`。同一实例在两端应使用相同的前缀和渲染结构。
 - 需要与宿主约定裸锚点（例如已有 `#Section` 链接）时，使用 `headingIdStrategy: "mediawiki"`；它假设页面只有一个实例。
-- `headingIdStrategy: "none"` 不写 id，也不生成目录链接，适合不需要锚点的嵌入式展示。
+- `headingIdStrategy: "none"` 不生成标题锚点，目录条目以纯文本显示。目录控件和引用导航仍可使用自己的 `id`。
 
 ## 缓存
 

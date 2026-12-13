@@ -1,56 +1,54 @@
 ---
 title: Troubleshooting
-description: Common display and build issues, plus a fixed triage order.
+description: Use diagnostics, rendering options, and minimal examples to investigate display and build problems.
 ---
 
 # Troubleshooting
 
 ## Triage
 
-The following checks usually locate the problem:
-
-1. Read the placeholder label: `labels` distinguishes "not evaluated", "blocked", and "unknown structure".
-2. Read `snapshot.diagnostics`: each record has `stage`, `code`, and a source position.
-3. Reduce to the smallest source and options; remove custom plugins and components to reproduce.
+1. Use the placeholder text to distinguish unevaluated calls, blocked content, and unknown structures. Check `labels` if the host customizes this text.
+2. Check `stage` and `code` in `snapshot.diagnostics`. When present, `location` identifies the source range.
+3. Temporarily remove custom plugins and components, then reduce the source and options to the smallest example that reproduces the problem.
 
 If you are unsure whether a placeholder is expected, compare it with the [default output in the overview](./introduction.mdx#default-output) and [syntax support](./syntax-support.mdx).
 
 ## Display
 
-| Symptom                                        | Cause                                                                                                                    | Fix                                                                                                                                      |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Template area shows a placeholder              | The default pipeline does not evaluate templates                                                                         | Use [`/expand`](./templates.mdx), or override `semanticComponents.template`                                                              |
-| Parser function shows a placeholder            | Same; not evaluated by default                                                                                           | Supported pure wikitext functions work through `/expand`; others stay placeholders                                                       |
-| Image slot shows a placeholder plus caption    | No `resolveImage`, or it returned `null` / `undefined`                                                                   | The placeholder is `labels.filePlaceholder` plus the file name; return a validated `src`; enable `allowRelativeImages` for relative URLs |
-| Internal links are not clickable               | Default output is non-navigable text                                                                                     | Return `href` from `resolveLink`                                                                                                         |
-| External links become plain text               | Protocol is not allowlisted                                                                                              | Use `http:`, `https:`, or `mailto:`                                                                                                      |
-| HTML becomes a source card                     | Unknown or unbalanced tag                                                                                                | Check support; custom semantic nodes need `handlers`                                                                                     |
-| Dangerous tags leave only a hint               | `script`, `iframe`, etc. are blocked                                                                                     | Expected; do not relax `stripTags` just to display them                                                                                  |
-| A whole table becomes a source card            | A nested wikitext table has unmatched `{\|` / `\|}` markers                                                              | Complete the `\|}` markers; a properly paired nested table renders normally                                                              |
-| Paragraphs merge                               | A single newline collapses to a space                                                                                    | Use two blank lines to split                                                                                                             |
-| No table of contents                           | Fewer than four headings and no `__TOC__` / `__FORCETOC__`; or `__NOTOC__`, `headingIdStrategy: "none"`, or `toc: false` | Check heading count, behavior switches, and the `toc` option; use `__TOC__` to pin the position                                          |
-| The reference section is not at `<references>` | The group has no references, or `group` differs from the `<ref>` group                                                   | Check that both group names match; groups without a placeholder are appended after the body and before categories                        |
-| Categories are missing from the body           | They are collected into the footer                                                                                       | Expected; label text comes from `labels.categories`                                                                                      |
-| Heading anchors collide                        | Multiple instances share bare ids                                                                                        | Use the default `instance` strategy, or pass `idPrefix`                                                                                  |
+| Symptom                                        | Cause                                                                             | Fix                                                                                                                                       |
+| ---------------------------------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Template area shows a placeholder              | The default pipeline does not evaluate templates                                  | Use [`/expand`](./templates.mdx), or override `semanticComponents.template`                                                               |
+| Parser function shows a placeholder            | Same; not evaluated by default                                                    | Supported pure wikitext functions work through `/expand`; others stay placeholders                                                        |
+| Image slot shows a placeholder plus caption    | No `resolveImage`, or it returned `null` / `undefined`                            | The placeholder is `labels.filePlaceholder` plus the file name; return a validated `src`; enable `allowRelativeImages` for relative URLs  |
+| Internal links are not clickable               | Default output is non-navigable text                                              | Return `href` from `resolveLink`                                                                                                          |
+| External links become plain text               | Protocol is not allowlisted                                                       | Use `http:`, `https:`, or `mailto:`                                                                                                       |
+| HTML becomes a source card                     | Unknown or unbalanced tag                                                         | Check support; custom semantic nodes need `handlers`                                                                                      |
+| Dangerous tags leave only a hint               | `script`, `iframe`, etc. are blocked                                              | Expected; do not relax `stripTags` just to display them                                                                                   |
+| A whole table becomes a source card            | A closing marker is missing or the boundaries of the inner table are unclear      | Check each `\|}`. Put the inner `{\|` at the start of the next line, separate from the cell marker                                        |
+| Paragraphs merge                               | A single newline collapses to a space                                             | Leave one blank line between paragraphs (two consecutive newlines)                                                                        |
+| No table of contents                           | No headings, too few for the automatic TOC, or `__NOTOC__` or `toc: false` is set | Check `toc` and behavior switches. Use `__TOC__` to set the position. `headingIdStrategy: "none"` only disables heading IDs and TOC links |
+| The reference section is not at `<references>` | The group has no references, or `group` differs from the `<ref>` group            | Check that both group names match; groups without a placeholder are appended after the body and before categories                         |
+| Categories are missing from the body           | They are collected into the footer                                                | Expected; label text comes from `labels.categories`                                                                                       |
+| Heading anchors collide                        | Multiple instances use bare anchors or the same prefix                            | Use the default `instance` strategy. If you set `idPrefix`, use a different value for each instance                                       |
 
 See [Syntax support](./syntax-support.mdx) for the full default output.
 
 ## Runtime and build
 
-| Symptom                                                 | Cause                                                                          | Fix                                                                                                    |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| `ASYNC_PLUGIN_IN_SYNC_PATH`                             | Async plugin on the sync path                                                  | Use `prepareWikitextAsync`, or prepare outside React                                                   |
-| Parsing happens on every render                         | Inline `parseOptions` / `prepareOptions` objects                               | Move them out of the component or stabilize with `useMemo`                                             |
-| `PARSER_UNAVAILABLE`                                    | The `wikiparser-node` browser bundle did not initialize `globalThis.Parser`    | Ensure the side-effect import runs; avoid duplicate copies or manual dependency pruning                |
-| `Cannot find module 'react-wikitext/styles.css'`        | CSS not handled by the bundler, or the build lacks `dist/styles.css`           | Let the bundler handle package CSS; confirm resolution to `dist/styles.css`                            |
-| Next.js Server Component throws a `createContext` error | A React entry was called from the server in an environment with RSC boundaries | Confirm the build ships `"use client"`; use [server preparation](./server-rendering.mdx) on the server |
-| Hydration mismatch or drifting anchors                  | Server and client trees differ, or no id prefix is fixed                       | Render the same tree; pass `idPrefix`; consider the `mediawiki` strategy                               |
-| `WikitextError("INVALID_DOCUMENT")`                     | A parse snapshot was passed to `prepare` or `WikitextView`                     | Call `prepareWikitext` first to obtain a render snapshot; the view rejects parse snapshots             |
-| CJS environment fails to load                           | Runtime too old, or bundler ignores `exports`                                  | Use Node `^22.13` or `>=24.11` and a bundler that supports conditional exports                         |
+| Symptom                                                 | Cause                                                                          | Fix                                                                                                        |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `ASYNC_PLUGIN_IN_SYNC_PATH`                             | An async plugin ran on the sync path                                           | Call `prepareWikitextAsync` outside the component and pass the result to `WikitextView`                    |
+| Parsing or preparation runs on every render             | The component creates new options objects on each render                       | Keep `parseOptions` stable to reuse the parse result. Also stabilize `prepareOptions` to reuse preparation |
+| `PARSER_UNAVAILABLE`                                    | The `wikiparser-node` browser bundle did not initialize `globalThis.Parser`    | Ensure the side-effect import runs; avoid duplicate copies or manual dependency pruning                    |
+| `Cannot find module 'react-wikitext/styles.css'`        | CSS not handled by the bundler, or the build lacks `dist/styles.css`           | Let the bundler handle package CSS; confirm resolution to `dist/styles.css`                                |
+| Next.js Server Component throws a `createContext` error | A React entry was called from the server in an environment with RSC boundaries | Confirm the build ships `"use client"`; use [server preparation](./server-rendering.mdx) on the server     |
+| Hydration mismatch or drifting anchors                  | Server and client trees, snapshots, or instance prefixes differ                | Match the inputs and component tree on both sides. If you set `idPrefix`, check that the values match      |
+| `INVALID_DOCUMENT`                                      | Wrong snapshot type, missing fields, or an incompatible schema version         | Pass the parse snapshot to `prepareWikitext` and the resulting render snapshot to `WikitextView`           |
+| CJS environment fails to load                           | Runtime too old, or bundler ignores `exports`                                  | Use Node `^22.13` or `>=24.11` and a bundler that supports conditional exports                             |
 
 ## Reading diagnostics
 
-Errors carry `code`; prepare errors also carry `stage`. Never branch on `message` text. The full list of error codes, stages, and handling advice is in [Errors and diagnostics](../api/errors.mdx).
+Use `code` to identify the error. Preparation errors also include the failing `stage`. The wording of `message` can change. See [Errors and diagnostics](../api/errors.mdx) for the full list of codes and advice on handling them.
 
 ```ts
 for (const diagnostic of prepared.diagnostics) {
@@ -60,10 +58,9 @@ for (const diagnostic of prepared.diagnostics) {
 
 - `stage` shares `WikitextStage` with errors; common values are `wikitext`, `hast`, `rehype`, `sanitize`, and `finalize`.
 - `severity: "error"` means content was badly damaged, not that the call failed; the page may still render successfully.
-- A diagnostic never aborts the whole page; a render failure replaces only the affected top-level block.
-- View failures are reported through `onRenderError`; the placeholder title comes from `labels.renderFailed`.
+- During client rendering, `onRenderError` reports exceptions from child components. The error boundary replaces the affected top-level block with a placeholder titled `labels.renderFailed`.
 - `<Wikitext>` exposes diagnostics through `onPrepared`; the explicit pipeline reads `prepared.diagnostics` directly.
-- `meta` records the effective `policy`, `labels`, `headingIdStrategy`, authorized images, and parse budgets (`limits`), which helps confirm that config actually applied.
+- Check the render snapshot’s `meta` for the effective `policy`, `labels`, `headingIdStrategy`, authorized images, and parse budgets (`limits`).
 
 ## Still stuck
 

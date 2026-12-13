@@ -50,7 +50,18 @@ import "react-wikitext/components.css";
 
 This entry styles unexpanded templates, file placeholders, custom galleries, extension source panels, unknown nodes, render errors, and library-generated structural helpers. It does not change the base appearance of regular paragraphs, headings, lists, tables, or MediaWiki media, references, TOCs, and categories.
 
-To use this library's theme in one gadget region, import `styles.css` and add `wikitext-theme` only to that region. Its styles can coexist with the host article.
+The page and the preview have separate tables of contents. The Vector 2022 sidebar does not automatically include preview headings. With skin styles alone, the preview may lack a visible toggle, and Minerva may hide the TOC on narrow screens. If the host provides navigation, use `prepareOptions={{ toc: false }}` to disable the inline TOC and read the [headings from the render snapshot](#heading-anchors).
+
+To give the preview its own body theme, import `styles.css` and apply `wikitext-theme` only to the preview. Minerva and the library interpret the checked state in opposite ways. Together they can hide the entries in both states. Wrap the view in a `.wiki-preview` container and add this rule after the theme to make the expanded list visible.
+
+```css
+.wiki-preview .wikitext-theme .toc > .toctogglecheckbox:not(:checked) ~ ul {
+  visibility: visible;
+  height: auto;
+}
+```
+
+Site scripts can also change the preview DOM. A gadget can listen for `wikipage.content` to mount a component. Once mounted, avoid firing the hook again on a region that includes the React view. For example, Timeless moves table nodes, which can cause React to fail when it later removes a table.
 
 ### Override priority
 

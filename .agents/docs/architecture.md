@@ -1,225 +1,49 @@
-# 总体架构
+# 架构与职责
 
-文档类型：实现说明（Informative）
+React Wikitext 将一段 wikitext 转换成可嵌入宿主页面的 React 内容。宿主决定页面路由、文件地址、模板来源和运行环境。库在缺少站点数据时保留可读内容，不推断页面是否存在，也不主动访问站点。
 
-适用范围：库与 playground 的职责边界、处理管线、模块依赖、数据模型、诊断、安全与性能。
-
-公共接口见[文档站 API 参考](../../website/docs/zh/api/index.mdx)；渲染行为见[渲染规范](./rendering-spec.md)；上游解析器细节见[解析器接入](./parser-integration.md)。
-
-## 1. 目标与职责
-
-目标是提供 React 优先的 wikitext 渲染器：解析事实、wiki 语义与 HTML 展示分层，普通调用与 unified 集成都复用同一套转换实现。
-
-库负责：
-
-- 把源码解析为不可变、可序列化的 `WikitextParsedSnapshot`，包含语义 AST 和可选的源码语法树。
-- 把解析结果准备为 `WikitextRenderSnapshot`，包含插件处理后的语义树、HAST、逻辑标题锚点、policy 与 labels。
-- 把准备结果渲染为 React 元素，或提供给其他 HAST consumer。
-- 通过子路径隔离 parser、React 与 HAST/unified 工具。
-
-playground 负责：
-
-- 源码编辑、语义/语法树切换、节点检查、预览、API 探查、诊断与复现导出。
-- AST 树与节点检查器来自公开的 `/devtools`，playground 只负责布局与会话状态。
-- 输入源与解析/准备/视图选项解耦；Worker 解析、防抖与过期结果丢弃。
-- 源码、树、预览之间的定位与选中；URL 状态与 localStorage 草稿。
-
-明确不做：
-
-- 内建 Lua 运行时、站点扩展、远程模板抓取、站点状态相关函数，以及模板重定向与完整标题规范化。
-- 与 MediaWiki 像素级一致；内建远程图片抓取、文件仓库、分类数据服务或 wiki 页面跳转。
-- 内建的 SSR/RSC 数据流、登录、存储、协作、编辑器 SDK。
-- 大文档虚拟列表；大文档通过解析/准备预算与宿主 Worker 控制规模。
-- 自定义展开函数 hook 与独立构建期展开后端。
-
-模板与部分解析器函数可以在渲染前展开，但展开只使用宿主注入的源码，属于[可选前置阶段](#32-可选展开与编译器)，不改变默认处理链。未完成能力统一登记在[路线图](./roadmap.md)。
-
-## 2. 系统上下文
-
-库按解析、语义、准备与视图分层，外部通过子路径使用；playground 只通过公共入口消费库。阶段划分与入口职责见下一节。
-
-## 3. 处理管线
-
-### 3.1 阶段与职责
-
-| 阶段 | 入口 | 输入 → 输出 | 负责 | 不负责 |
-| --- | --- | --- | --- | --- |
-| 可选展开 | `/expand` | 页面源码与版本 → `WikitextCompilation` | 按调用结构展开模板与受支持的解析器函数，产出带来源图的解析快照 | 求值 Lua、站点状态函数、远程抓取 |
-| 实时预览 | `/preview` | 输入 + executor → 渲染快照 | 防抖、请求版本、旧结果保留、取消 | 解析、编译、渲染期启动工作 |
-| Worker | `/worker` | 编译请求 → 序列化渲染快照 | 复用编译器执行 compile 与 prepare | 创建 Worker、鉴权、同步硬中断 |
-| 解析 | `/parse` | 源码 → `WikitextParsedSnapshot` | LF 归一化、预算、语法树校验、语义归一化、诊断 | 显示结构、HTML 清洗 |
-| 准备 | `/hast`、`/unified` | `WikitextParsedSnapshot` → `WikitextRenderSnapshot` | 插件、resolver、HAST 转换、清洗、最终整理 | 解析源码、React 渲染 |
-| 视图 | `/view`、根入口 | `WikitextRenderSnapshot` → React | 组件映射、实例 id、错误隔离 | 解析、运行插件或 resolver |
-| 调试 | `/devtools` | `WikitextParsedSnapshot` 或 `WikitextRenderSnapshot` → React 调试面板 | AST 树、节点详情与选择恢复 | 解析、准备、正式渲染 |
-
-固定处理链为 parser → 可选的源码语法树 → 强类型 wiki 语义 AST → HAST → React。结构归一化在语义阶段完成；HAST 只表达 HTML 结构；React 只做组件映射与实例化。
-
-### 3.2 可选展开与编译器
-
-`/expand` 位于固定处理链之前，独立于 `/parse`、`/hast` 与 `/view`：
+## 两条输入路径
 
 ```text
-页面原文 + 版本
-  └─ CRLF 归一化（登记变换片段）─────────▶ 归一化文本源
-  └─ 页面语法编译（只编译调用结构）
-  └─ 按需任务图求值 ── demand ──▶ provider 批量获取
-  └─ 模板预处理（include 过滤 + 语法程序缓存）
-  └─ 装配展开源码（片段关系 + 调用出现位置）──▶ 来源图
-  └─ 最终语法编译与语义构建 ─────────────▶ WikitextParsedSnapshot
+页面源码 → 同步解析 → 解析快照
+带版本的页面源码 → 异步展开 → 解析展开文本 → 解析快照
+
+解析快照 → 准备 → 渲染快照 → React 视图
 ```
 
-- 展开在源码语法树上按不可变 frame、参数 thunk 与确定顺序的需求轮次求值；不使用语义 AST 作为输入。最终结果重新解析，因此展开产生的表格、标题、链接等仍由后续语义阶段形成。
-- 每次编译通过 `provider.open` 固定一个模板来源快照；模板表 helper 在构造时复制并校验。库不发起网络请求，也不内建 Lua、站点扩展或依赖站点状态的函数。返回的模板源码按不可信 wikitext 处理，最终仍经过同一清洗流程。
-- 默认对可恢复失败保留对应调用并记录 `expand` 阶段诊断；最终源码解析失败退回原始 LF 快照并保留 `attemptedSourceId`，`failureMode: "throw"` 改为整次抛错。原始解析失败、硬资源上限、取消与不兼容 parser 始终失败。
-- 诊断使用带来源的主 `location`：模板体失败指向模板有效正文，页面调用位置作为相关来源；调用记录、片段关系与语义节点 origin 共用同一来源图。嵌套调用各自登记作用域、父调用与全部输出出现位置。
-- 求值分轮进行：纯计算先推进，未编译模板记录需求并推迟本轮；调度器按 provider 快照去重、按 `getMany` 或 `get` 批量获取，再按固定任务地址提交并重新求值。输出、调用状态与诊断不依赖网络返回顺序。
-- 缓存按用途分层：模板获取按 provider 快照 `key`+`revision`+标题；模板语法程序按 `parser.key`+快照 `key`/`revision`+标题+页面名；页面语法编译按 `parser.key`+生效预算+输入 `key`/`revision`。容量同时受条目与字节约束。
-- 支持范围、预算、缓存与错误语义见[文档站 expand 页面](../../website/docs/zh/api/expand.mdx)。
+默认情况下，[源码组件 `Wikitext`](../../src/Wikitext.tsx)同步解析并准备内容，再交给视图渲染。需要展开模板时，宿主先调用[异步编译器](./expansion.md)，再将结果中的解析快照交给准备阶段。
 
-### 3.3 解析与语义归一化
+两条路径共用快照格式。解析快照保存语义树和来源信息，渲染快照还保存准备好的 HTML 树。切换文案时可以复用解析快照，切换组件时可以复用渲染快照。
 
-`createWikitextParser(adapter)` 统一执行源码归一化、预算合并、语法树校验、语义转换与诊断整理；它只负责串联各阶段，不加载默认上游解析器。`createWikiparser` 才组合默认适配器并加载 `wikiparser-node` 浏览器 bundle。
+## 按所需信息选择修改位置
 
-默认适配器把上游 token 树转换为本包定义的 `WikitextSyntaxRoot`：保留真实 token 类型、标量 props、属性及 `[start, end)` 区间，结合文本顺序与上游相对位置构造 range，再由 LF 源码行索引计算 unist position；定位与缓存规则见[解析器接入](./parser-integration.md#43-range-重建)。解析器工厂负责合并预算、校验适配器返回的结构与 range，并把生效值写入 `resolveOptions()` 与快照 `meta.limits`；优先级与检查点见[解析器接入](./parser-integration.md#6-预算)。
+| 判断所需的信息 | 负责的阶段 | 判断示例 |
+| --- | --- | --- |
+| 上游识别出的 token、属性和源码范围 | [解析器适配](./parser-integration.md) | 区分链接中省略的标签和显式空标签，保留空参数的插入位置。 |
+| 依赖模板内容或调用作用域的文本 | [展开](./expansion.md) | 模板可以产生半行表格标记，须与页面其余文本拼接后再识别表格。 |
+| 由源码行、标记和容器决定的 wiki 结构 | [语义归一化](./semantics.md) | 区分单元格的首行和续行，确定哪些文字属于段落。 |
+| 依赖插件输出、站点回调或整篇文档的 HTML 结构 | [准备](./rendering.md) | 引用列表是否切断段落取决于该组此前是否有脚注。目录取决于清洗后剩余的标题。 |
+| 依赖挂载位置或宿主组件的行为 | [React 视图](./rendering.md#组件与实例隔离) | 同一渲染快照挂载两次，两个目录应分别跳转到各自的标题。 |
 
-`buildSemanticTree` 把源码语法树转换为判别联合的 wiki 语义 AST：
+源码语法树记录解析器识别的结构。默认解析器在构建语义树时需要这棵树，`retainSyntax` 只控制解析快照是否保存它。语义 AST 用带类型的节点表示 wiki 结构。HAST 是描述 HTML 的树，供清洗、整理和 React 映射使用。视图无需重新读取源码来推断结构。
 
-- 在阶段内完成段落切分、流式引号状态机、HTML 配对、列表分组与表格归一化；React 层不扫描源码识别结构。
-- 文本实体只在此阶段解码一次；后续转换与 React 渲染不得再次把语义文本当作 HTML 实体解码。
-- 模板参数、文件参数、链接目标、扩展标签内容结构化读取，后续阶段不用 `source.slice()` 推断字段。
-- 语义节点保存 `origin`；生成节点不伪造位置。
+## 入口与依赖方向
 
-源码语法树属于解析器适配层，`retainSyntax` 默认关闭，只有 playground、oracle（开发期上游对照，见[解析器接入](./parser-integration.md#7-oracle-与回归)）与显式调试需要时才进入公共快照；语义节点的 `origin` 与查询函数不依赖它，`/expand` 通过 `parser.compile` 构建语法，`retainSyntax` 在那里只控制是否公开。
+入口划分使宿主可以在服务端或 Worker 中生成快照，在浏览器中只加载展示所需的代码。各入口的用途见[入口总览](../../website/docs/zh/api/index.mdx)。修改依赖时尤其需要检查以下边界。
 
-### 3.4 准备、HAST 与最终整理
+- [通用解析器工厂](../../src/parser/index.ts)组合适配器和语义归一化。`/ast` 导出该工厂，使用自定义适配器时无需初始化默认解析器。只有[默认适配器的加载模块](../../src/parse/loadParser.ts)导入上游浏览器包，根入口与 `/parse` 会加载它。
+- `/expand` 和 `/unified` 接受宿主注入的解析器。展开器单独加载上游表达式求值器，以免连带加载默认解析器。准备层从定义数据的模块直接导入所需值，避免经 `/ast` 汇总入口引入解析流程。
+- 解析、展开、准备和 Worker 消息处理均无需 React 或页面 DOM。`/preview` 提供 React 调度，`/worker` 提供消息处理，两端通过[可序列化协议](../../src/worker/protocol.ts)协作。
+- `/view` 只接收已经准备的渲染快照。`/devtools` 独立读取快照，正式视图无需加载调试组件。[内部验收台](./preview.md#验收台与调试面板)通过包的公开入口使用库，编辑器和会话状态留在验收台内。
 
-`prepareWikitext(document, options)` 的固定顺序：
+调整运行时依赖后，先检查[源码导入约束](../../tests/parser/static.test.ts)，再用[产物隔离测试](../../tests/consumer/)验证实际加载结果。仅类型导入与运行时导入的影响不同。
 
-1. 补全 labels、policy、resolver、handlers 与标题策略。
-2. 校验输入 schema 版本，克隆语义树作为工作树。
-3. 执行 `wikitextPlugins`；VFile 消息按 `wikitext` 阶段收集。
-4. 校验语义工作树的结构、节点数量与嵌套深度，重新分配快照内唯一 id，并清除该 root 的查询缓存。
-5. 调用 resolver，把语义 AST 转换为 HAST；同时收集引用、分类与目录占位。
-6. 执行 `rehypePlugins`，再按 `rehype` 阶段收集 VFile 消息。
-7. 使用 `hast-util-sanitize` 与 wiki schema 做最终清洗。
-8. 由库执行最终整理：安全链接/图片属性、图片授权校验、引用 id、逻辑标题锚点与目录。
+## 跨阶段约束
 
-`prepareWikitextAsync` 使用同一流程，仅允许异步插件；同步路径遇到异步插件抛出 `ASYNC_PLUGIN_IN_SYNC_PATH`，不静默降级。原始解析快照不会被插件修改；插件查询同一工作树后插入节点时，缓存会在重新编号后失效，后续查询返回当前结构和 id。
+调用方将**快照**视为只读数据。准备阶段复制语义树，插件可以修改副本。节点编号只在所属树中有效。跨树或跨版本定位需保留[文本源和范围](./snapshots.md)。
 
-`/unified` 的 `createWikitextProcessor` 复用相同的设置补全、工作树校验、转换、清洗整理与快照装配。处理器在内部按「解析 → 语义插件 → 转 HAST → HAST 插件 → 清洗与最终整理」拼装 unified，`useWikitext` / `useHast` 只把插件追加到对应阶段，最终阶段由库追加，宿主插件无法排在清洗之后。每次 `run` / `runSync` 创建新的 VFile，运行之间不共享状态。
+页面和模板都属于**不可信输入**。插件、站点回调、自定义组件及快照来源由宿主授权。所有进入默认视图的 HAST 都要完成[清洗与最终整理](./rendering.md#清洗与最终整理)。恢复快照时再次清洗也无法认证数据来源。
 
-HAST 使用标准 `element`、`text`、`root` 节点。语义关联记录在可序列化的 `data.wikitext` 中；需要源码定位的元素同时输出 `data-node-id` 属性。转换阶段生成引用区、分类底栏与 `__TOC__` 占位；最终整理统一决定链接/图片属性、引用 id、标题锚点与目录生成。两者都只使用受清洗白名单约束的元素和属性。最终整理只由库控制，调用方不能把内容插到安全阶段之后。
+上游解析耗时、语义节点数与最终 DOM 规模没有固定比例。各阶段分别设置**规模限制**。超限时不得截断作者内容来构造看似成功的快照。具体上限由[预算定义](../../src/ast/limits.ts)和[展开选项](../../src/expand/options.ts)维护。需要响应用户输入时，另行安排[调度和取消](./preview.md)。
 
-### 3.5 React
-
-`WikitextView` 只消费 `WikitextRenderSnapshot`：渲染期间不解析、不运行插件或 resolver。`WikitextFragment` 在同一 Context 内渲染准备结果中的节点；跨文档节点会抛错。HTML 标签与 wiki 语义组件分层覆盖；实例 id 只在视图层映射。
-
-## 4. 模块划分与依赖
-
-目录按职责划分：`ast/` 是模型、查询、来源图与序列化；`normalize/` 负责语义构建；`parser/` 与 `parse/` 分别承担编排与默认适配器；`expand/` 是编译器；`hast/` 负责准备与清洗；React 相关入口是 `view/`、`preview/` 与 `worker/`；其余为 `unified/`、`devtools/`、`configs/`、`shared/`、`types/` 与 `styles/`。文件级结构以 `src/` 为准，不在文档中维护。
-
-依赖方向：
-
-- `ast/model` 及其纯数据/工具模块是基础层；`parser/` 是唯一组合 `normalize/build` 的模块，`/ast` 与 `/parse` 都从它导出工厂。`normalize` 只依赖 ast 的普通数据与查询，以及 `shared` 的 HTML 标签词表；不依赖 React、DOM 或 parser。
-- `parser` 只依赖 `ast` 与 `normalize`；`parse` 可以依赖 `ast`、`configs` 与 `parser`；只有 `parse/loadParser.ts` 加载 IIFE。
-- `expand` 依赖 `ast`、`parser` 的类型（`WikitextParser` 由调用方注入），以及上游 `dist/vendor/expr.js` 的纯函数求值器；不 import `parse`、`loadParser`、React、`hast`、`unified` 或 `view`，也不加载默认 IIFE。
-- `hast` 依赖 `ast`、`shared`、打包的 unified/hast 工具与 `inline-style-parser`；不依赖 parser、`normalize`、React 或 `/ast` 桶。
-- `unified` 依赖 `hast` 的共享阶段模块与 `ast`，不隐式创建默认 parser。
-- `view` 依赖 `ast`、`shared`、React 与打包的 `hast-util-to-jsx-runtime`（`@types/hast` 只用于类型），不 import `parse`、`configs` 或 `loadParser`，也不通过值导入获取清洗实现。
-- `devtools` 依赖 `ast` 的普通数据与查询以及 React，不依赖 parser、`normalize`、`hast`、`unified` 或 `view`；playground 通过公共入口复用这些组件。
-- 根入口的 `Wikitext` 组件依赖 `parse`、`hast`、`view`，会加载 parser；`/view` 入口只依赖 `view`、`ast` 与 React，不加载 parser。
-- `src/` 不依赖 CodeMirror 或 playground；核心解析/准备不依赖 DOM。
-- playground 只通过 `@pg/*` 引用自身、通过 package 公共入口引用库；禁止 `@/` 或更深层导入。
-- `/devtools` 是公开调试入口，不进入正式渲染链；根入口、`/view` 与 `/hast` 都不依赖它。
-- 库样式只使用 `.wikitext-*`；MediaWiki 兼容 class 是受控例外，见[渲染规范](./rendering-spec.md#14-样式)。
-
-静态导入检查、入口隔离测试与 consumer 隔离脚本持续检查这些边界，具体用例以 `tests/` 为准。
-
-## 5. 数据模型与源码映射
-
-完整类型以[文档站 ast 页面](../../website/docs/zh/api/ast.mdx)为准，这里只说明职责。
-
-- 解析快照 `WikitextParsedSnapshot`：`kind: "parsed"`、快照 id、活动 source id、来源图、活动源码、语义 AST、可选源码语法树、meta 与诊断。它是原始事实，准备阶段不会修改。
-- 渲染快照 `WikitextRenderSnapshot`：`kind: "render"`，继承同一来源图与活动源码，另含插件处理后的语义工作树、最终 HAST、逻辑标题锚点、meta（含已解析 policy、labels 与 `authorizedImages`）与合并诊断。
-- 编译结果 `WikitextCompilation`：状态、输入/实际输出/失败尝试的 source id、解析快照、依赖清单与统计；诊断与来源图只保存在其 `snapshot`。
-- 序列化只输出普通对象；恢复函数校验 schema、`meta` 形状与固定 HAST 预算，渲染快照恢复后重新执行清洗与最终整理。快照内的 `policy`、`labels` 与 `authorizedImages` 属于可信边界：重新清洗只用于重建派生结构，不能把第三方 HAST 变成可信内容。序列化不能作为安全证明，只应接收本库产生的可信数据。
-
-源码映射与标识：
-
-- 所有 span 是带 `sourceId` 的 UTF-16 `[start, end)`；line/column 由 `getSourcePosition` 从所属文本源按需计算，节点与诊断不另存一份 position。
-- 语义节点带 `origin`（`sourceId` + `start`/`end`，可选 `syntaxId`），生成节点省略；HAST 节点通过 `data.wikitext.origin` 关联语义来源。
-- 来源图登记输入原文、LF 文本、模板原文、有效正文与展开结果，以及片段关系与调用记录；关系通过 id 引用，索引与查询方法不进入序列化数据。
-- 片段关系区分 `copy`、`normalize`、`delete`、`generated`、`invocation` 与 `value`；`precision` 为 `exact` 或 `enclosing-invocation`，多阶段组合不提升精度。
-- `mapSourceSpan` 返回多段匹配、未映射子范围与覆盖率；`locateRenderedNode` / `findRenderedNodes` 与 `getSourcePosition` 共享同一来源图实现。
-- `id` 是快照内唯一的路径式标识，不承诺跨编辑稳定。准备阶段插件复制/插入节点后会重新分配 id，并使该工作树的节点列表与 id 索引缓存失效；插件已持有的旧数组或 Map 不会实时更新。
-- `getSourceText(snapshot, node)` 读取来源源码；`toPlainText(node)` 读取转换后的语义内容。
-- HAST 的 `data.wikitext.id` 指向渲染快照中的语义节点；`sourceAttributes` 启用时额外输出 `data-wikitext-{snapshot,node,source,start,end}`。视图用该 id 建立语义索引与 HAST 索引，源码 HTML 无法注入这些保留属性。
-- 标题逻辑锚点在准备阶段生成；`headingIdStrategy` 的三种取值与实例前缀映射见[渲染规范 §12.2](./rendering-spec.md#122-实例-id)。
-- 调用记录保存自身文本源、作用域身份、父调用、状态与全部输出出现位置；同一模板的范围可以对应多个展开位置。
-
-## 6. 诊断与错误
-
-诊断统一使用 `WikitextDiagnostic`，按阶段归属：
-
-| 阶段 | 主要来源 |
-| --- | --- |
-| `parse` | 语义归一化中的嵌套表格降级与未知语法节点 |
-| `expand` | 展开过程中的可恢复失败 |
-| `wikitext` | wiki 插件通过 VFile 报告的消息 |
-| `hast` | 扩展标签降级、未知语义节点、图片占位、禁止 HTML、样式声明丢弃、引用错误与行为开关 |
-| `rehype` | rehype 插件消息 |
-| `sanitize` | 插件写入的非法内联样式 |
-| `finalize` | 未授权图片移除（`UNAUTHORIZED_IMAGE`） |
-
-- 诊断码的固定词表是 `KnownWikitextDiagnosticCode`；`WikitextDiagnosticCode` 还允许插件传入自定义字符串。
-- `prepare` 只出现在错误对象上，表示失败发生在准备调度层；诊断不使用该阶段值。
-- 解析阶段的降级诊断写入 `WikitextParsedSnapshot.diagnostics`，准备阶段合并进渲染快照诊断。
-- 展开诊断保留带来源的 `location`，并合并进 `snapshot.diagnostics`；调用记录与输出位置在 `snapshot.graph` 上。
-- `/unified` 处理器在进入 HAST 阶段时收集 wiki 消息，在最终阶段只收集此后的 rehype 消息，避免同一消息按错误阶段重复出现。
-- 没有 handler 的语义节点产生 `UNKNOWN_NODE`，并降级为安全卡片。
-
-`WikitextError` 是基类；`WikitextParseError`、`WikitextExpandError` 与 `WikitextPrepareError` 分别覆盖解析、展开与准备阶段。单节点渲染失败由内部块级错误边界隔离，展示该节点源码，并通过 `onRenderError` 回调；转换/插件错误属于准备阶段，不能交给 React 错误边界恢复。错误码与触发条件见[文档站错误页面](../../website/docs/zh/api/errors.mdx)。
-
-## 7. 安全模型
-
-- 不使用 `dangerouslySetInnerHTML`；库不执行 wikitext 中的 HTML 或脚本。
-- 展开阶段的模板源码同样按不可信 wikitext 处理：只做文本拼接与重新解析，不使用 `eval`，不内建 Lua，不跳过后续语义归一化与清洗。
-- resolver 只能返回 wikitext 字符串或普通数据；模板源码和展开结果都不能绕过 HAST 清洗、URL 校验或图片授权。
-- rehype 插件之后统一调用 `hast-util-sanitize`，使用固定标签集合、属性白名单、协议白名单、`stripTags` 与受控 class 模式；不允许无条件关闭清洗。标签分类与属性白名单见[渲染规范 §10](./rendering-spec.md#10-html-白名单配对与禁止内容)，链接与图片规则见[渲染规范 §6](./rendering-spec.md#6-链接与图片)。
-- 默认不启用图片；resolver 产物、源码 HTML `img` 与插件 `img` 分别按 policy 授权，未授权时移除并产生诊断，细则见[渲染规范 §6.4](./rendering-spec.md#64-图片授权)。
-- 默认相对链接规则与 policy 默认值见[文档站 prepare 页面](../../website/docs/zh/api/prepare.mdx)。
-- 自定义组件与插件属于可信程序；库保证它们收到的数据经过约定处理，但不会再次清洗任意自定义组件输出的 HTML。
-- 库自身不发起网络请求、不依赖远程字体或 CDN；内联样式只来自源码 HTML、插件的白名单声明与目录折叠 checkbox 的固定 `display:none`，`url()` 一类声明会被丢弃，不会借样式加载资源；resolver 授权的图片由浏览器按普通 `<img>` 加载。
-
-## 8. 性能与规模
-
-目标：
-
-- 20 KB 的常规样例在输入时不阻塞界面。
-- 50 KB 的文档在 Worker 与折叠策略下可用。
-- 100 KB 的文档必须有明确上限和错误提示。
-
-措施：
-
-- 解析预算覆盖源码长度、语法/语义节点数与深度，均可按解析选项覆盖；默认值见[文档站 parse 页面](../../website/docs/zh/api/parse.mdx)，合并规则与检查点见[解析器接入](./parser-integration.md#6-预算)。上游 token 解析仍会同步完成，预算只能提前停止本包语法树构造，不能保证中途取消。
-- 展开预算覆盖求值深度、调用次数与展开长度；模板源码与 include 过滤后的有效源码都受源码长度上限约束。默认值见[文档站 expand 页面](../../website/docs/zh/api/expand.mdx)。
-- 准备阶段对插件处理后的工作树再次执行固定的节点数与深度预算，防止插件扩大树规模；最终 HAST 与恢复渲染快照共用同一组固定 HAST 预算，prepare 的合法产物总能被 restore 接受。最终 HAST 节点数超限时，先省略语义 wiki 表格行末的库生成空补位格并记录警告；省略后仍超限、深度超限或无法省略时失败。
-- 归一化只建立一次源码行索引（与位置换算共用行起点），列表按二分定位行与节点窗口；块级深度由 `NormalizeContext.maxDepth` 统一约束，超限抛 `SOURCE_TOO_COMPLEX` 而不是静默截断或抛原生 `RangeError`。
-- 公共快照不保存 `flat`、Map 或父指针；`flattenNodes` 与按 id 索引通过 `WeakMap` 惰性创建，视图的语义/HAST 索引在渲染时按 `snapshot` 重新建立，跨传输后可重建。
-- 准备阶段克隆语义树，保护原始快照；同一解析快照可用不同 resolver/labels/policy 多次准备。
-- 同步 parser 无法中途取消；`/preview` 提供防抖、请求身份、旧结果保留与过期结果丢弃，Worker 执行器复用宿主创建的 Worker 与同一协议。
-- 编译器 API 是异步的，支持 `signal`；等待 provider 时可以取消，同步 parser 执行期间不能保证立即停止。大规模展开仍应由宿主放入 Worker。
-- playground 保留自有 Worker 调度（解析一次、按选项多次准备），只复用公共编译、快照与图查询。
-- AST 树默认展开两层，子节点仅在展开时渲染；搜索按需遍历。
-- 预览只渲染支持的节点；未知节点降级为轻量源码卡片。
-- 性能数据以 `pnpm bench` 输出为准，不在文档中维护固定数值；编译器与准备管线的阶段计时通过 `profile` 选项按实例采集，默认关闭，不共享模块状态。
-
-## 9. 运行时与交付边界
-
-- 浏览器优先；解析、归一化与 HAST 转换均不依赖 DOM，可在 Node 测试环境执行。
-- `wikiparser-node` 与 React 保持 external：`wikiparser-node` 是运行时依赖，React 是 peer 依赖；unified、vfile、HAST 清洗与 JSX 工具及其传递依赖打包进库产物，作为开发依赖安装。CJS 产物强制按浏览器条件解析，不残留 `node:*` 内置模块引用。打包范围与原因见 `tsdown.config.ts`。
-- parser 精确锁定单一版本，不提供兼容区间；浏览器加载后 `globalThis.Parser` 是单例，多版本并存会互相覆盖，当前不支持。`loadParser` 在模块加载时立即捕获。
-- CodeMirror 只在 playground 中使用；Worker 由宿主创建，`/worker` 只提供 handler 与协议，不进入默认渲染链。
-- 交付物是 `dist/` 库产物；playground 不构建、不部署、不发布。
-- 不内建 SSR/RSC 数据流：React 入口是客户端组件（产物带 `"use client"`），服务端渲染通过 `/parse` + `/hast` 预准备快照、再用 `/view` 恢复实现。
-- npm 包由 `dist/` 与许可证文件组成；发布流程见 `.github/workflows/publish.yml`，合规要求见[开发约定](./development.md)。
+可以继续展示的降级结果会在快照中附带**诊断**。严重性描述内容受损程度，即使为 `error` 也可能有可用快照。无法生成有效产物时，调用抛错或异步请求失败。组件渲染异常由视图单独处理。新增错误时先确定调用方在哪一层能够恢复，再检查[错误与诊断约定](../../website/docs/zh/api/errors.mdx)。

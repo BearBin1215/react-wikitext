@@ -1,64 +1,40 @@
 ---
 title: 参与与反馈
-description: 报告问题、运行文档站、修改文档与提交前检查。
+description: 如何提供可复现的问题报告、验证本地改动、更新双语文档和比较性能结果。
 ---
 
 # 参与与反馈
 
-报告问题时先准备可复现信息；参与文档或代码改动前，先看提交前检查。
-
 ## 报告问题
 
-在 GitHub 仓库提交 issue 时，附上下面的信息能显著缩短定位时间：
+先查阅[语法支持矩阵](../guide/syntax-support.mdx)和[渲染行为](../guide/rendering.mdx)。若实际结果与预期不符，请在[问题跟踪页](https://github.com/BearBin1215/react-wikitext/issues)提供能够独立复现的示例。
 
-- 最小 wikitext 源码与 `pageName`。
-- 使用的入口与关键选项（`parseOptions`、`prepareOptions`、`policy`、`labels`）。
-- 库版本、`parserVersion`、React 与打包器版本。
-- 完整错误对象的 `code`、`stage` 与 `cause`，以及 `snapshot.diagnostics`。
-- 期望输出与实际输出；如果涉及样式，附上屏幕截图或 DOM 片段。
+- 保留触发问题的最短源码、页面名和站点配置。涉及空白或定位时，请保留原始缩进与换行格式。
+- 注明库版本、所用入口、解析器版本和相关选项。仅在特定环境出现时，补充 React、浏览器、Node 或打包器版本。
+- 说明预期结果、实际结果和复现步骤。调用失败时提供错误码、阶段和底层异常。调用成功但内容异常时，附上快照中相关的诊断。排版问题可附 DOM 片段或截图。
 
-请先确认问题不是[渲染行为](../guide/rendering.mdx)或[支持矩阵](../guide/syntax-support.mdx)中标注的行为。
+提交前请移除私有页面内容和访问凭据。若问题依赖模板或回调，可以用能重现相同现象的本地数据代替。
 
-## 运行文档站
+## 在本地验证改动
 
-文档使用 Rspress，源码位于 `website/`：
+按仓库的[贡献指南](https://github.com/BearBin1215/react-wikitext/blob/main/CONTRIBUTING.md)准备开发环境并执行提交前检查。在仓库根目录运行 `pnpm install` 后，使用 `pnpm play` 预览源码渲染结果，使用 `pnpm build` 构建库产物。
 
-```bash
-pnpm install
-pnpm docs:dev     # 本地预览
-pnpm docs:build   # 构建到 website/doc_build/
-pnpm docs:preview # 预览构建产物
-```
+## 更新文档
 
-- 中文内容在 `website/docs/zh/`，英文在 `website/docs/en/`；新增页面时两边都要补齐。
-- 目录结构由各目录的 `_meta.json` 与顶部的 `_nav.json` 决定。
-- 指南中的可运行示例使用 ` ```tsx preview ` 代码块；示例通过包公共入口导入，由 `@rspress/plugin-preview` 渲染。
-- 首页在线示例由 `website/theme/HomeExample.tsx` 在客户端按需加载库源码。
+使用指南说明如何完成任务，[API 参考](../api/index.mdx)说明接口及默认行为。若说明与运行结果冲突，请同时提供预期依据和复现示例，便于判断应当修订说明还是修复实现。
 
-## 文档站的 AI 入口
+中文和英文内容分别位于 `website/docs/zh/` 与 `website/docs/en/`。修改时保持两种语言的章节、示例和术语对应。新增页面时同步检查 `_meta.json` 和 `_nav.json`。可运行示例使用 ` ```tsx preview ` 代码块，从包的公开入口导入所需功能。
 
-文档站每次构建都会发布供 AI 工具读取的纯文本文件：
-
-- [llms.txt](/zh/llms.txt)：各页面的说明与链接索引。
-- [llms-full.txt](/zh/llms-full.txt)：中文站全部页面合并后的文本。
-
-英文版对应 `/llms.txt` 与 `/llms-full.txt`。在页面地址后追加 `.md` 也可以获取该页的纯 Markdown 版本；每页标题下方还提供「复制 Markdown」等入口。把文档站域名和这些路径一起提供给 AI 工具即可。
-
-## 修改文档
-
-- 行为、默认值与导出以 `src/` 与 `tests/` 为准；文档不复制容易漂移的完整测试清单或固定性能数字。
-- 指南负责“怎么做”，参考负责“有什么”；同一个事实只写一处，其他页面链接过去。
-- 代码片段应能独立理解；涉及安全边界时明确标注“可信代码”或“不可信输入”。
-- 中英文段落保持一一对应，术语保持一致：解析快照、渲染快照、解析回调、策略、文案。
-
-## 提交前检查
-
-提交前要运行哪些检查、什么情况下追加检查，以及环境要求，都写在仓库根目录的 [`CONTRIBUTING.md`](https://github.com/BearBin1215/react-wikitext/blob/main/CONTRIBUTING.md)。改动文档时还要运行 `pnpm docs:build`，确认页面与链接可构建。
+在仓库根目录运行 `pnpm docs:dev` 预览，提交前运行 `pnpm docs:build` 检查页面、链接与锚点。需要检查构建结果时，运行 `pnpm docs:preview`。
 
 ## 性能测量
 
-`pnpm bench` 分别采样 parse、prepare、render 与 expand，把样本、中位数与四分位区间写入 `test-results/bench/report.json` 和 `summary.md`。对比改动前后的数据时，记录输入、解析器版本与运行环境；耗时变化不作为绝对门槛。
+运行 `pnpm bench` 后，在 `test-results/bench/` 中查看 `summary.md` 和 `report.json`。比较同一输入在相同环境下的中位数和四分位区间，并注明解析器版本。不同设备上的单次耗时不宜直接比较。
+
+## 文档的纯文本版本
+
+[llms.txt](/zh/llms.txt) 提供中文页面索引，[llms-full.txt](/zh/llms-full.txt) 汇总中文全文。英文版分别位于 `/llms.txt` 和 `/llms-full.txt`。在单个页面地址后追加 `.md` 可获取该页的 Markdown 文本。
 
 ## 许可
 
-提交内容按仓库的 GPL-3.0-or-later 许可分发；新增第三方代码或资源时，需要同步更新 `NOTICE` 与 `THIRD_PARTY_LICENSES`。
+提交内容按项目的 GPL-3.0-or-later 许可分发。引入第三方代码或资源时，请同步更新 `NOTICE` 和 `THIRD_PARTY_LICENSES`。

@@ -1,11 +1,17 @@
-# 条目样本测试语料
+# 合成条目样本
 
-这些 `.wikitext` 文件是合成的条目形态样本，只用于解析、IR、range 和渲染回归测试，不随 npm 包发布；`package.json` 的 `files` 只包含 `dist`。
+本目录保存多种语法组合在同一条目中的回归输入。[测试加载器](../../helpers/sampleCorpus.ts)和[验收台样本目录](../../../playground/src/catalog/sources.ts)共同读取 [manifest.json](./manifest.json) 与对应的 `.wikitext` 文件。样本不随 npm 包发布。
 
-- 正文全部是描述样本自身的占位文字，不保留任何条目型内容，也不引用第三方 wiki 的正文与许可。
-- 文件名与模板名按语法形态命名（`tables-templates`、`links-lists`、`blocks-and-file`、`definition-lists`、`quote-hide-ext`），不指向任何具体主题。
-- `manifest.json` 记录文件名、用作 `pageName` 的标题和该篇覆盖的语法点。
-- 文本按 LF 归一化；升级 `wikiparser-node` 时用于 oracle 对比。
-- 重复的语法只留一处代表：同构表格合并成两张，成串外链保留两三条，长段落压缩成一句说明。
+## 维护样本
 
-新增样本时先确认语法点没有被现有五篇覆盖，再同步 `manifest.json` 的 `notes`。
+单一语法的边界条件适合放在对应模块的测试中。当问题依赖多种语法的相邻位置或嵌套关系时，再补充条目样本。例如，可以用表格单元格中的列表和紧随其后的模板检查容器边界。
+
+1. 根据清单中的 `notes` 检查已有覆盖，保留能够复现相互影响的最短正文。使用描述语法形态的文件名与合成占位文字，不复制第三方条目。
+2. 文件使用 LF 换行。保留影响解析的缩进、尾随空格、空参数和空行。不要对这类文件统一整理空白。
+3. 同步维护清单中的 `file`、`title` 和 `notes`。`file` 指向样本文件，渲染测试以 `title` 作为页面名，`notes` 说明需要保留的语法组合。
+
+## 验证结果
+
+在仓库根目录运行 `pnpm test tests/samples`。[区间测试](../../samples/corpus.test.ts)在默认、精简和中文维基配置下对照上游语法树。[渲染测试](../../samples/render.test.tsx)使用中文维基配置检查服务端输出和 DOM。需要验证与站点的具体显示差异时，另加 [MediaWiki 对照用例](../mediawiki/README.md)。
+
+新增或重命名样本后，在 `pnpm play` 启动的验收台中确认样本可选、标题正确且能加载正文。无需另存一份验收台专用的源码。

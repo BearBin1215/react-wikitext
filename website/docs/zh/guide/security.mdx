@@ -1,6 +1,6 @@
 ---
 title: 安全模型
-description: 默认安全边界、最终清洗顺序，以及宿主需要自行处理的部分。
+description: 默认清洗顺序、链接与图片的授权条件，以及宿主的信任边界。
 ---
 
 # 安全模型
@@ -52,16 +52,16 @@ wikitextPlugins
 
 ### 属性与 URL 白名单
 
-- 源码 HTML 只保留 `class`、`title`、`dir`、`lang`、白名单内的 `style` 与表格相关属性。
+- 源码 HTML 按标签过滤属性。通用属性包括 `class`、`title`、`dir`、`lang` 和受限的 `style`。表格、列表、图片等还可保留相应的专用属性。
 - `id`、事件属性与 `srcdoc` 不会进入 DOM；`style` 只保留排版与外观相关的白名单声明。
-- `href` 只允许 `http:`、`https:`、`mailto:`；`src` 只允许 `http:`、`https:`。
+- 带协议的链接只允许 `http:`、`https:` 和 `mailto:`，图片只允许 `http:` 和 `https:`。默认允许相对链接，禁用相对图片地址。
 - 校验前会先解码实体，避免 `&#106;avascript:` 之类的绕过。
 - `class` 只经过 `[A-Za-z0-9_-]` 安全字符集过滤；`colspan` / `rowspan` 等有范围限制。
 
 ### 图片授权
 
-- 没有 `resolveImage` 时不会生成 `<img>`。
-- 只有解析回调返回并通过 URL 校验的 `src` 会被授权；最终整理会删除未授权图片。
+- 默认策略下，wiki 文件需要 `resolveImage` 提供通过校验的地址才能显示为图片。
+- 源码 HTML 和插件中的图片分别受 `allowSourceImages` 与 `allowPluginImages` 控制，默认均关闭。所有图片地址都要通过 URL 校验，未获授权的图片会被移除。
 - 授权图片带 `loading="lazy"` 与 `decoding="async"`。
 - 库不发起网络请求；图片由浏览器按普通 `<img>` 加载。
 
@@ -105,7 +105,7 @@ resolver 返回的是数据，而不是 React 输出。库会校验链接和图�
 
 - 放宽 `extraTags` 或减少 `stripTags` 会扩大可输出范围。
 - `allowRelativeLinks` / `allowRelativeImages` 会改变 URL 校验。
-- `allowPluginImages` 允许 rehype 插件插入图片，仍受协议校验限制。
+- 允许插件插入图片不会同时授权源码 HTML 中的图片。启用 `allowSourceImages` 时，站点解析配置也需能识别 `img` 标签。
 
 修改前请确认威胁模型；默认值面向不可信 wikitext。
 

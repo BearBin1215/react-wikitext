@@ -1,11 +1,28 @@
 # MediaWiki 渲染对照
 
-`cases.json` 记录站点版本、语言和 wikitext 输入，`expected/` 保存对应的 MediaWiki `action=parse` HTML。测试直接挂载 React 视图，比较标签层级、兼容类名、文本和引用导航，并检查段落和标题里行内元素之间的空格。运行 `pnpm test tests/oracle` 即可离线验证。
+从仓库根目录运行 `pnpm test tests/oracle/mediawiki.test.tsx` 即可离线比较 React 视图和已保存的站点 HTML。日常验证无需启动 MediaWiki。
 
-录制用 MediaWiki 1.43.11、中文（`zh`）、脚本路径 `/w` 的空站点。配置 `$wgParserEnableLegacyHeadingDOM = false`，请求使用 `vector-2022` 皮肤，以录制现代标题 DOM。更新样本后运行以下命令，并审阅 HTML 差异；录制器会拒绝旧标题结构。
+## 选择录制环境
+
+两组输入共用 [expected/](./expected/)，用例名必须跨文件唯一。每个名字对应一个同名的 `.html` 文件。
+
+- [常规用例](./cases.json)来自 MediaWiki 1.43.11 中文空站点，脚本路径为 `/w`。该组使用现代标题结构。
+- [HTML 容器用例](./html-containers.json)来自 MediaWiki 1.48.0-wmf.8 英文环境，用于比较开闭标签所在行、内部段落和单元格缩进。
+
+[录制脚本](./record.mjs)只读取 `cases.json`。更新常规用例时，在本地录制站点设置 `$wgParserEnableLegacyHeadingDOM = false`，确认版本和语言与清单一致，再执行以下命令。
 
 ```sh
 pnpm oracle:mediawiki http://localhost:8080/w/api.php
 ```
 
-增补用例时优先选择有明确 MediaWiki 行为、且曾出现分歧的输入。移除用例时一并删除对应的 HTML。标题用例同时比较主锚点与备用锚点。已知差异见[路线图](../../../.agents/docs/roadmap.md)，其他属性、链接地址、实例前缀和预格式化空白由 `tests/render/` 单独检查。引用错误及其诊断由 `tests/render/references.test.tsx` 检查；错误文案可通过 `labels` 定制，不与站点系统消息逐字比较。
+脚本使用 `vector-2022` 皮肤请求 `action=parse`，移除外层正文容器，在所有请求成功后写入预期文件。录制会刷新整组输出。逐项审阅差异，删除输入时也要删除对应的 HTML。
+
+`vector-2022` 将目录放在完整页面的正文之外，API 返回的目录标记不能用于比较 `div.toc`。对照正文目录时，另用 `useskin=vector` 请求同一输入，同时检查 `sections`、`showtoc` 和标记两侧的段落。保留现有录制皮肤，避免混合两种预期。详见[皮肤与正文兼容性](../../../.agents/docs/mediawiki-skins.md#目录出现的条件与位置)。
+
+更新 HTML 容器用例需从清单注明的环境单独取得对应输出。无法复现该环境时，应保留原样本。来自其他版本或语言的输出需要独立标明来源，避免混入现有基线。
+
+## 判断差异
+
+[对照测试](../../oracle/mediawiki.test.tsx)直接挂载 React 视图，合并相邻文本节点，比较标签层级、兼容类名、文本和引用导航。段落与 `h2` 另查行内内容间的空格。名称以 `heading` 开头的用例还比较主锚点和备用锚点。
+
+[结构比较](../../helpers/mediawikiDom.ts)会折叠空白，忽略 `wikitext-` 前缀类名和 `new`。精确的预格式化空白、链接地址、实例前缀与属性需要在[渲染测试](../../render/)中单独验证。保留有意差异的依据见[兼容性路线图](../../../.agents/docs/roadmap.md)。

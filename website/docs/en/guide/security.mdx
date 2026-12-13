@@ -1,6 +1,6 @@
 ---
 title: Security Model
-description: Default security boundaries, sanitization order, and host responsibilities.
+description: How sanitization, link and image policies, and host trust boundaries work together.
 ---
 
 # Security Model
@@ -52,16 +52,16 @@ wikitextPlugins
 
 ### Attribute and URL whitelists
 
-- Source HTML keeps only `class`, `title`, `dir`, `lang`, whitelisted `style`, and table-related attributes.
+- Source HTML attributes are filtered by tag. Common attributes include `class`, `title`, `dir`, `lang`, and restricted `style`. Tables, lists, and images can also retain specific attributes.
 - `id`, event attributes, and `srcdoc` never reach the DOM; `style` keeps only whitelisted layout and appearance declarations.
-- `href` allows only `http:`, `https:`, and `mailto:`; `src` allows only `http:` and `https:`.
+- Links with a scheme allow only `http:`, `https:`, and `mailto:`. Images allow only `http:` and `https:`. Relative links are enabled by default and relative image URLs are disabled.
 - Entities are decoded before validation, preventing bypasses such as `&#106;avascript:`.
 - `class` is checked against the `[A-Za-z0-9_-]` safe character set; `colspan` / `rowspan` and similar values have bounds.
 
 ### Image authorization
 
-- Without `resolveImage`, no `<img>` is generated.
-- Only a `src` returned by the resolver and validated is authorized; finalization removes unauthorized images.
+- Under the default policy, a wiki file renders as an image only when `resolveImage` returns a valid URL.
+- Source HTML images and plugin images have separate settings, `allowSourceImages` and `allowPluginImages`. Both default to off. All image URLs are validated and unauthorized images are removed.
 - Authorized images carry `loading="lazy"` and `decoding="async"`.
 - The library makes no network requests; the browser loads images as ordinary `<img>` elements.
 
@@ -105,7 +105,7 @@ Resolver URLs are protocol-checked, but whether they point to the right page or 
 
 - Widening `extraTags` or reducing `stripTags` expands what can be emitted.
 - `allowRelativeLinks` / `allowRelativeImages` change URL validation.
-- `allowPluginImages` lets rehype plugins insert images, still subject to protocol validation.
+- Allowing plugin images does not authorize images from source HTML. If you enable `allowSourceImages`, the site parser configuration must also recognize `img` tags.
 
 Confirm your threat model before changing these; the defaults target untrusted wikitext.
 

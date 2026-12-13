@@ -1,6 +1,6 @@
 ---
 title: Rendering Behavior
-description: What the default pipeline outputs, and the stable behavior boundaries.
+description: How paragraphs, tables, files, references, and the table of contents render by default and when fallbacks apply.
 ---
 
 # Rendering Behavior
@@ -51,7 +51,7 @@ The default pipeline handles common constructs as follows. See [Syntax support](
 
 | Construct                               | Default behavior                                                                                                        | Details                                                                 |
 | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Paragraphs, inline formatting, headings | Two or more blank lines split paragraphs; headings emit `<h1>`–`<h6>` and join the TOC                                  | [Text and blocks](./syntax-support.mdx#text-and-blocks)                 |
+| Paragraphs, inline formatting, headings | One blank line separates paragraphs. Headings render as `<h1>`–`<h6>` and join the TOC                                  | [Text and blocks](./syntax-support.mdx#text-and-blocks)                 |
 | Lists and definition lists              | `*` / `#` produce nested lists; `;` / `:` produce definition lists                                                      | [Lists and tables](./syntax-support.mdx#lists-and-tables)               |
 | Tables                                  | `wikitable` gets the MediaWiki 1.43 appearance; plain tables keep the browser default and scroll horizontally on mobile | [Lists and tables](./syntax-support.mdx#lists-and-tables)               |
 | Internal, external, and bare links      | Internal links are not navigable by default; external links validate protocols; `javascript:` becomes readable text     | [Links and images](./links-and-images.mdx)                              |
@@ -75,7 +75,7 @@ File nodes render as a placeholder by default:
 - Thumbnails, framed images, and images with horizontal alignment use a block `<figure>`; plain inline files use `<span>` and do not become block-level merely because they are alone on a line. Thumbnails float right by default (left in RTL); `mw-halign-*` overrides this.
 - Inline files do not display their caption; block files always emit a `figcaption` (possibly empty). Captions come from the real subtree, so links and template placeholders inside them render recursively.
 - Without a usable `link=`, a `File:{name}` address from `resolveLink` wraps the image in `a.mw-file-description`.
-- Only a `src` returned by `resolveImage` and validated as `http:` / `https:` produces `<img loading="lazy" decoding="async">`; dimensions are clamped to 1–4096.
+- A file renders as `<img loading="lazy" decoding="async">` when `resolveImage` returns a valid `src`. The default policy allows `http:` and `https:`. Relative URLs require `allowRelativeImages`. Dimensions are clamped to 1–4096.
 - The library never contacts `upload.wikimedia.org` or any image URL on its own.
 
 ## References
@@ -91,13 +91,13 @@ File nodes render as a placeholder by default:
 
 - Once a page has four headings, a table of contents is generated before the top-level block that contains the first heading (headings may live inside block HTML).
 - The `toc` prepare option adjusts `minHeadings`, `columns`, or disables the TOC.
-- `__TOC__` forces a table of contents at its marker; `__FORCETOC__` forces an automatic one; `__NOTOC__` disables it anywhere and takes precedence.
+- When headings exist, `__TOC__` specifies the TOC position and `__FORCETOC__` forces an automatic TOC. `__NOTOC__` takes precedence anywhere in the source. Place `__TOC__` on its own line. A marker in the middle of a paragraph moves the TOC to the end of the paragraph, and repeating it in the same paragraph can cause hydration to fail.
 - The table includes levels, numbers, text, and links to HTML5 primary anchors. See the [anchor rules](./customization.mdx#heading-anchors); with `headingIdStrategy: "none"` it contains text only.
-- It has no scroll synchronization, collapse script, or sticky behavior; collapsing is handled by a CSS checkbox, with MediaWiki 1.43-compatible toggle markup.
+- The TOC follows the inline structure used by MediaWiki 1.43. The full theme uses CSS and a checkbox for folding. It provides no scroll synchronization, collapse script, or sticky behavior. When embedding a view, check [how skin styles affect TOC controls](./customization.mdx#using-a-mediawiki-sites-styles).
 
 ## Categories and redirects
 
-- Categories stay out of the body and are collected in source order into `div#catlinks.catlinks` at the end. Namespace prefixes are removed, underscores become spaces, and sort keys are not displayed. The label and items become links when `resolveLink` resolves them.
+- Categories appear in source order in a single `div.catlinks` at the end of the view. By default, its `catlinks` ID includes the instance prefix. Namespace prefixes are removed, underscores become spaces, and sort keys are not displayed. The label and items become links when `resolveLink` resolves them.
 - A first-line `#REDIRECT` renders a redirect banner and skips the rest of the body. It does not load the target page.
 
 ## HTML
@@ -115,7 +115,9 @@ The default output of `<nowiki>`, `<pre>`, `<ref>`, `<references>`, `<math>`, `<
 
 ## Unknown structures and degradation
 
-Unrecognized semantic nodes, complex HTML that cannot be paired safely, and wikitext tables with unmatched markers render as source cards and record diagnostics. If one block fails to render, the error boundary replaces only that top-level block; the rest of the page continues. `onRenderError` reports the failing node.
+Unrecognized semantic nodes and complex HTML with unmatched tags render as source cards and produce diagnostics. This can also happen when a nested wikitext table starts on the same line as the cell marker, even if the source has matching opening and closing markers. Put the inner table’s `{|` at the start of the next line.
+
+If a child component throws during client rendering, the error boundary replaces only the affected top-level block. The rest of the page remains visible. Use `onRenderError` to inspect the error and the associated node.
 
 ## Accessibility
 
@@ -123,27 +125,27 @@ The library emits semantic structure, but it is not a complete accessibility lay
 
 - The root container only sets the `lang` and `dir` you pass; otherwise it inherits from the host.
 - Headings use real `<h1>`–`<h6>` elements; see [Styling and components](./customization.mdx) for anchor strategies.
-- The TOC is a `div[role="navigation"]` with `aria-labelledby` text from `labels.toc`, including the MediaWiki 1.43 toggle markup.
+- The TOC uses `div[role="navigation"]` with `aria-labelledby` pointing to the heading supplied by `labels.toc`.
 - The reference section has `role="doc-endnotes"`; reference links use an `aria-label` of the form "Reference N".
 - The category area uses `role="navigation"` with a visible label, and table `<th>` cells get `scope="col"` by default.
 - Image `alt` comes from `resolveImage`'s `alt`, the `alt=` parameter, or the caption text, falling back to the file name.
 - Some hints (blocked HTML, degraded tables, redirects) use `role="note"` text.
-- The library does not manage focus, provide skip links, or use live regions; pin `idPrefix` on pages with multiple instances.
+- The library does not manage focus, provide skip links, or use live regions. The default `instance` strategy isolates anchors across views on the same page.
 - There is no screen-reader test suite or accessibility certification; verify against your target standard.
 
 ## Stable limitations
 
-These limits come from parser capabilities or project scope and will not disappear as development continues:
+The table describes what the default view supports and which tasks the host handles.
 
-| Limitation                              | Explanation                                                                                                           |
-| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Templates and Lua are not executed      | The default pipeline only uses placeholders; `/expand` supports pure wikitext templates and selected parser functions |
-| Images are not loaded by default        | A host resolver must authorize them                                                                                   |
-| Unmatched nested wikitext table markers | The whole table degrades; matched nested tables and nested HTML `<table>` work                                        |
-| Limited table of contents               | No scroll synchronization or sticky behavior; collapsing is CSS-only                                                  |
-| Synchronous parse limits                | Dense 100 KB text can block the main thread; use a worker                                                             |
-| No editor SDK                           | No CodeMirror, editing transactions, bidirectional selection, or source rewriting                                     |
-| No virtualization                       | Large documents rely on host pagination or worker scheduling                                                          |
+| Limitation                           | Explanation                                                                                                           |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| Templates and Lua are not executed   | The default pipeline only uses placeholders; `/expand` supports pure wikitext templates and selected parser functions |
+| Images are not loaded by default     | A host resolver must authorize them                                                                                   |
+| Ambiguous nesting in wikitext tables | The table becomes a source card. Recognizable nested tables and nested HTML `<table>` elements render normally.       |
+| Limited table of contents            | No scroll synchronization or sticky behavior; collapsing is CSS-only                                                  |
+| Synchronous parse limits             | Dense 100 KB text can block the main thread; use a worker                                                             |
+| No editor SDK                        | No CodeMirror, editing transactions, bidirectional selection, or source rewriting                                     |
+| No virtualization                    | Large documents rely on host pagination or worker scheduling                                                          |
 
 ## Differences from MediaWiki
 

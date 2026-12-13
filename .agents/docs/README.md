@@ -1,45 +1,34 @@
-# React Wikitext 开发文档
+# 开发文档
 
-用 React 渲染 wikitext 的组件库，附带内部验收台。库产物构建到 `dist/` 并发布到 npm；playground 只用于内部验证，不构建、不部署、不进入 npm 包。
+首次参与开发，请先按[贡献指南](../../CONTRIBUTING.md)运行项目，再阅读[架构与职责](./architecture.md)。公共接口、默认值和使用示例见[文档站 API 参考](../../website/docs/zh/api/index.mdx)。
 
-本目录面向维护者与 agent，不随包发布。消费方文档是根目录的 [README](../../README.md) 与[文档站](../../website/docs/zh/)，贡献者入口是 [CONTRIBUTING](../../CONTRIBUTING.md)。
+排查渲染问题时，沿处理顺序对照语法树、语义树、HTML 树和实际 DOM，找出最早出现偏差的阶段。若使用了模板展开，先核对展开后的正文。
 
-## 文档职责
+## 按任务查阅
 
-| 文档 | 回答的问题 | 读者 |
+| 维护任务 | 阅读入口 | 验证依据 |
 | --- | --- | --- |
-| [文档站 API 参考](../../website/docs/zh/api/index.mdx) | 导出了什么，类型、选项、默认值与错误码是什么 | 使用者、维护者 |
-| [总体架构](./architecture.md) | 系统边界、处理管线、模块依赖、安全与性能约束 | 维护者 |
-| [渲染规范](./rendering-spec.md) | 语义结构如何转换为 HAST 与 DOM，各结构如何展示 | 渲染层维护者 |
-| [解析器接入](./parser-integration.md) | 上游解析器如何加载，range 与属性如何重建，升级时检查什么 | 解析层维护者 |
-| [开发约定](./development.md) | 配置文件无法表达的验收、测试与合规约定 | 贡献者、发布者 |
-| [设计决策](./decisions.md) | 为什么这样设计，哪些方案被否决，有哪些已知风险 | 维护者 |
-| [路线图](./roadmap.md) | 还有哪些未完成能力与稳定限制 | 维护者、使用者 |
+| 确定新功能所属阶段，调整入口依赖 | [架构与职责](./architecture.md) | [模块依赖检查](../../tests/parser/static.test.ts) |
+| 排查源码选区偏移、节点错配或缓存恢复失败 | [快照与源码定位](./snapshots.md) | [来源映射用例](../../tests/expand/sourceGraph.test.ts) |
+| 接入站点配置、修正语法区间或升级上游解析器 | [解析器接入](./parser-integration.md) | [语法区间对照](../../tests/oracle/range.test.ts) |
+| 修改模板求值、来源版本、缓存或取消行为 | [模板展开](./expansion.md) | [编译器用例](../../tests/expand/compiler.test.ts) |
+| 新增语义节点，修正段落、列表、HTML 配对或表格结构 | [语义归一化](./semantics.md) | [MediaWiki 渲染对照](../../tests/fixtures/mediawiki/README.md) |
+| 修改插件、链接、图片、导航、组件或样式 | [渲染与视图](./rendering.md) | [准备管线](../../tests/pipeline/)与[渲染用例](../../tests/render/) |
+| 区分正文与皮肤差异，排查嵌入站点后的目录和表格问题 | [MediaWiki 皮肤与正文兼容性](./mediawiki-skins.md) | [站点预览小工具](../../tests/consumer/mediawiki-preview/README.md) |
+| 排查预览显示旧页面、Worker 消息错配或选中状态丢失 | [预览与验收台](./preview.md) | [预览调度用例](../../tests/preview/) |
+| 复现已确认的站点渲染偏差，查找修复验收条件 | [待对齐的 MediaWiki 渲染差异](./mediawiki-differences.md) | [站点录制环境](../../tests/fixtures/mediawiki/README.md)与文中的对照输入 |
+| 判断与站点的差异是否需要修正 | [MediaWiki 兼容性路线图](./roadmap.md) | [语法支持矩阵](../../website/docs/zh/guide/syntax-support.mdx) |
+| 选择测试、复核无障碍表现或解释性能变化 | [验证方法](./verification.md) | [提交前检查](../../CONTRIBUTING.md#提交前检查) |
+| 调整包入口、兼容范围或发布版本 | [构建与发布](./release.md) | [产物消费测试](../../tests/consumer/) |
+| 排查主题冲突、解析预算、来源映射、诊断定位和正文丢失 | [已知问题](./known-issues.md) | 各条目中的最小输入和预期结果 |
 
-文档站的中英文页面一一对应。改动公共导出时，同步更新两边的 API 页面与 `tests/api/exports.test.ts` 的导出面。
+## 文档与实现不一致时
 
-单一来源规则：
+1. 固定源码、页面名、站点配置和相关选项。使用公开入口复现，保留最早出现差异的语法区间、树结构或渲染结果。
+2. 对照公开约定、设计目的和独立证据。解析器的区间对照可以说明 token 的位置，站点录制可以说明特定环境下的显示行为。二者都无法单独决定库的安全策略或宿主职责。
+3. 说明有误时修订相应页面。已确认应对齐的站点行为记入[渲染差异](./mediawiki-differences.md)，其他实现偏差记入[已知问题](./known-issues.md)。写明复现条件、影响、依据和验收方法。涉及公共约定取舍的事项，在[兼容性路线图](./roadmap.md)列出待决定的问题及影响范围。
+4. 修复后以回归用例保留证据，移除失效的问题条目。仍需维护的设计理由写在约束生效的章节，版本履历由提交和发布说明保存。
 
-- 公共接口（导出、类型、选项、默认值、错误码）以文档站 API 参考与 `src/` 为准，内部文档不复述接口清单。
-- 命令、构建参数、CI 步骤与发布流程以配置文件为准；[开发约定](./development.md)只写脚本里查不到的内容，[CONTRIBUTING](../../CONTRIBUTING.md) 只保留贡献入口与提交前清单。
-- 渲染行为与 DOM 结构只写在[渲染规范](./rendering-spec.md)；架构文档只说明阶段职责。
-- 未完成能力只登记在[路线图](./roadmap.md)；[设计决策](./decisions.md) 记录原因、被否方案、风险与已采纳的能力边界。
-- 实际行为以 `src/` 与 `tests/` 为准，文档中的代码片段只用于说明结构。
+## 信息归属
 
-## 推荐阅读路径
-
-- 初次接手：[总体架构](./architecture.md) → [开发约定](./development.md) → [文档站 API 参考](../../website/docs/zh/api/index.mdx)。
-- 修改显示行为：先读[渲染规范](./rendering-spec.md)，再查文档站 API 参考中的组件、resolver 与 policy。
-- 修改解析或升级 `wikiparser-node`：读[解析器接入](./parser-integration.md)，按版本升级清单执行。
-- 接入 unified 或自定义 HAST 处理：读文档站的 [unified](../../website/docs/zh/api/unified.mdx) 页面；最终清洗与整理只能由库完成。
-- 需要在渲染前展开模板或部分解析器函数：读文档站的 [expand](../../website/docs/zh/api/expand.mdx) 页面。
-- 需要查看解析结果或节点详情：读文档站的 [devtools](../../website/docs/zh/api/devtools.mdx) 页面。
-- 查“为什么这样做”：[设计决策](./decisions.md)；查“还不能做什么”：[路线图](./roadmap.md)。
-- 实现实时预览或 Worker 执行：读文档站的 [preview](../../website/docs/zh/api/preview.mdx) 与 [worker](../../website/docs/zh/api/worker.mdx)，调度与取消约束见[总体架构](./architecture.md#8-性能与规模)。
-
-## 文档约定
-
-- 只写“当前怎么做”和“如何验收”。已完成的一次性方案不保留：结论写入规范与决策，过程留在提交记录。
-- 不维护容易漂移的完整测试清单、固定性能数值与重复的能力表；测试以 `tests/` 为准，数值以 `pnpm bench` 输出为准。
-- 规范文档不写 TODO。
-- 决策记录不复述代码或实施文档已经表达的现状。
+[贡献指南](../../CONTRIBUTING.md)列出本地命令和提交条件。本目录说明跨模块约束、常见误判和验收依据。具体字段、算法分支与固定数值直接链接到定义或测试。使用者能观察到的行为变化应同步更新[中文站](../../website/docs/zh/)和[英文站](../../website/docs/en/)。

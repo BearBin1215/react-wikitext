@@ -1,64 +1,40 @@
 ---
 title: Contributing and Feedback
-description: Report issues, run the documentation site, edit docs, and run pre-submit checks.
+description: Report a reproducible issue, check local changes, update both documentation languages, and compare benchmark results.
 ---
 
 # Contributing and Feedback
 
-Prepare reproducible details before filing an issue, and check the pre-submit steps before changing code or docs.
-
 ## Reporting issues
 
-An issue that includes the following is much faster to triage:
+Check [Syntax support](../guide/syntax-support.mdx) and [Rendering behavior](../guide/rendering.mdx) first. If the result differs from what you expect, share a self-contained example in the [issue tracker](https://github.com/BearBin1215/react-wikitext/issues).
 
-- The smallest wikitext source and its `pageName`.
-- The entry and relevant options (`parseOptions`, `prepareOptions`, `policy`, `labels`).
-- Library version, `parserVersion`, React, and bundler versions.
-- The error `code`, `stage`, and `cause`, plus `snapshot.diagnostics`.
-- Expected versus actual output; for styling, a screenshot or DOM fragment.
+- Include the shortest source that reproduces the problem, the page name, and the site configuration. Preserve indentation and line endings when reporting whitespace or source location issues.
+- Specify the library version, entry point, parser version, and relevant options. For environment-specific issues, include the React, browser, Node, or bundler version as appropriate.
+- Describe the steps, expected result, and actual result. If a call fails, include the error code, stage, and underlying exception. If it succeeds but produces unexpected content, include the relevant snapshot diagnostics. A DOM fragment or screenshot helps with layout issues.
 
-First confirm the behavior is not already covered by [known limitations](../guide/rendering.mdx) or [syntax support](../guide/syntax-support.mdx).
+Remove private page content and credentials before posting. If the issue depends on templates or callbacks, use local data that reproduces the same behavior.
 
-## Running the docs site
+## Checking local changes
 
-The documentation uses Rspress and lives in `website/`:
+Follow the repository’s [contributing guide](https://github.com/BearBin1215/react-wikitext/blob/main/CONTRIBUTING.md) for environment setup and pre-submit checks. After running `pnpm install` in the repository root, use `pnpm play` to preview rendering from source or `pnpm build` to build the library.
 
-```bash
-pnpm install
-pnpm docs:dev     # local preview
-pnpm docs:build   # build into website/doc_build/
-pnpm docs:preview # preview the build
-```
+## Updating the documentation
 
-- Chinese content is in `website/docs/zh/`, English in `website/docs/en/`; add both when creating a page.
-- Navigation comes from each directory's `_meta.json` and the top-level `_nav.json`.
-- Runnable guide examples use ` ```tsx preview ` blocks; they import through public package entries and are rendered by `@rspress/plugin-preview`.
-- The home page example is loaded on the client by `website/theme/HomeExample.tsx`.
+Guides explain how to complete a task. The [API reference](../api/index.mdx) defines interfaces and defaults. If the documented and observed results differ, include both the basis for the expected behavior and a reproducible example so maintainers can identify which needs correction.
 
-## AI entry points for this site
+Chinese and English pages live in `website/docs/zh/` and `website/docs/en/`. Keep sections, examples, and terminology consistent across languages. Check `_meta.json` and `_nav.json` when adding a page. Use ` ```tsx preview ` blocks for runnable examples and import from public package entries.
 
-Each build publishes plain-text files for AI tools:
-
-- [llms.txt](/llms.txt): an index with descriptions and links for every page.
-- [llms-full.txt](/llms-full.txt): all pages of this language merged into one file.
-
-The Chinese site publishes the same files under `/zh/`. Appending `.md` to a page URL returns that page as Markdown, and each page title also offers copy-Markdown and related actions. Combine these paths with the site domain before handing them to an AI tool.
-
-## Editing docs
-
-- Behavior, defaults, and exports follow `src/` and `tests/`; do not copy full test inventories or fixed performance numbers into the docs.
-- Guides answer "how", reference answers "what"; state a fact once and link to it elsewhere.
-- Snippets should stand alone; call out trusted code and untrusted input around security boundaries.
-- Keep Chinese and English sections in one-to-one correspondence, and keep terminology stable: parse snapshot, render snapshot, resolver, policy, labels.
-
-## Pre-submit checks
-
-The checks to run, when to add more, and the environment requirements are listed in [`CONTRIBUTING.md`](https://github.com/BearBin1215/react-wikitext/blob/main/CONTRIBUTING.md). For documentation changes, also run `pnpm docs:build` to confirm that pages and links build.
+Run `pnpm docs:dev` from the repository root for a local preview. Before submitting, run `pnpm docs:build` to check pages, links, and anchors. Use `pnpm docs:preview` to inspect the built site.
 
 ## Performance measurements
 
-`pnpm bench` writes samples, medians, and IQR into `test-results/bench/report.json` and `summary.md`. When comparing before/after results, record the input, parser version, and environment; timing changes are not an absolute gate.
+Run `pnpm bench` and review `summary.md` and `report.json` in `test-results/bench/`. Compare medians and interquartile ranges for the same input in the same environment. Record the parser version and avoid drawing conclusions from individual timings on different devices.
+
+## Plain-text documentation
+
+[llms.txt](/llms.txt) indexes the English pages, and [llms-full.txt](/llms-full.txt) contains the full English text. The Chinese equivalents are `/zh/llms.txt` and `/zh/llms-full.txt`. Append `.md` to a page URL to get its Markdown source.
 
 ## License
 
-Contributions are distributed under the repository's GPL-3.0-or-later license. New third-party code or assets must update `NOTICE` and `THIRD_PARTY_LICENSES`.
+Contributions are distributed under the project’s GPL-3.0-or-later license. Update `NOTICE` and `THIRD_PARTY_LICENSES` when adding third-party code or assets.

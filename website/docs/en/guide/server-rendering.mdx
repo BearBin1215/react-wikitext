@@ -1,6 +1,6 @@
 ---
 title: Server Rendering
-description: Prepare render snapshots on the server, transfer them, use Next.js App Router, and keep hydration stable.
+description: Prepare and transfer server-rendered snapshots while keeping hydration and heading anchors consistent.
 ---
 
 # Server Rendering
@@ -116,9 +116,9 @@ const html = template.replace("__WIKITEXT__", JSON.stringify(payload).replace(/<
 ## Hydration and anchors
 
 - `headingIdStrategy: "instance"` uses a `useId` prefix; it matches when the server and client render the same tree.
-- If the trees differ, or a page has multiple instances, pass an explicit `idPrefix`.
+- For multiple instances on one page, you can give each a distinct `idPrefix`. Use the same prefix and render tree for that instance on the server and client.
 - Use `headingIdStrategy: "mediawiki"` when the host already links to bare anchors such as `#Section`; it assumes a single instance per page.
-- `headingIdStrategy: "none"` writes no ids and generates no TOC links, which suits embedded content without anchors.
+- `headingIdStrategy: "none"` omits heading IDs and renders TOC entries as plain text. TOC controls and reference navigation can still have their own IDs.
 
 ## Caching
 
