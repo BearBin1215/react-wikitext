@@ -467,8 +467,9 @@ export function normalizeList(
     // 先检查前缀深度，避免为超深列表构造几层虚拟块后才递归。
     assertDepth(context, blockDepth + chars.length);
     const normalizedPrefix = line.chars.replace(/;/gu, ":");
+    const samePrefix = normalizedPrefix === previousPrefix;
     // 同层的 dt/dd 共享 dl；层级变化时按 MediaWiki getCommon 比较原前缀与上次规范化前缀。
-    let common = normalizedPrefix === previousPrefix ? chars.length : 0;
+    let common = samePrefix ? chars.length : 0;
     while (
       common < chars.length &&
       common < previousPrefix.length &&
@@ -507,26 +508,39 @@ export function normalizeList(
     }
 
     const deepest = stack[chars.length - 1]!;
+    // 定义分隔符在新打开的第一个 `;` 处分拆；前缀未变化时则在当前最深的 `;` 处分拆。
+    let splitDepth = -1;
+    if (samePrefix) {
+      if (deepest.char === ";") {
+        splitDepth = chars.length - 1;
+      }
+    } else {
+      splitDepth = chars.findIndex((char, depth) => depth >= common && char === ";");
+    }
+    const separator =
+      splitDepth >= 0 ? findDefinitionSeparator(nodes, line.contentStart, line.end) : undefined;
+    const term = separator && splitDepth >= 0 ? stack[splitDepth]! : deepest;
     if (line.leadingComments.length > 0) {
-      deepest.item.leadingComments = line.leadingComments.map((comment) =>
+      term.item.leadingComments = line.leadingComments.map((comment) =>
         commentNode(context, comment),
       );
     }
-    const separator =
-      deepest.char === ";"
-        ? findDefinitionSeparator(nodes, line.contentStart, line.end)
-        : undefined;
     let lastItem = deepest.item;
     if (separator) {
-      deepest.item.range = { start: line.contentStart, end: separator.range[0] };
+      term.item.range = { start: line.contentStart, end: separator.range[0] };
       const item: VirtualItem = {
         tag: "dd",
-        range: { start: separator.range[1], end: line.end },
-        children: [],
+        children: term.item.children.splice(0),
       };
-      deepest.block.items.push(item);
-      stack[chars.length - 1] = { block: deepest.block, item, char: ":" };
-      lastItem = item;
+      term.block.items.push(item);
+      stack[splitDepth] = { block: term.block, item, char: ":" };
+      if (splitDepth + 1 < chars.length) {
+        deepest.item.range = { start: separator.range[1], end: line.end };
+        lastItem = deepest.item;
+      } else {
+        item.range = { start: separator.range[1], end: line.end };
+        lastItem = item;
+      }
     } else {
       deepest.item.range = { start: line.contentStart, end: line.end };
     }
