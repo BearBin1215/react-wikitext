@@ -1,7 +1,7 @@
 import { runWorkerPreview } from "../worker-preview.mjs";
 import { summarize } from "./hast";
 
-const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+const worker = new Worker(new URL("../worker.mjs", import.meta.url), { type: "module" });
 void runWorkerPreview(worker, summarize).then(
   (result: unknown) => {
     (globalThis as { consumerResult?: unknown }).consumerResult = result;

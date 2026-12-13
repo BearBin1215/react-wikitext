@@ -119,7 +119,7 @@ interface WikitextTemplateSnapshot {
 - `null` means missing; `undefined`, a wrong type, or a thrown error is treated as a fetch failure (`TEMPLATE_RESOLVE_FAILED`).
 - `createTemplateTableProvider` validates and copies once; update the table by creating a new version.
 - Remote providers own auth, redirects, site data, rate limits and I/O; the library never guesses site URLs.
-- `release` is called once after success, failure or cancellation; `dispose` never destroys a host provider.
+- `release` runs after each compilation; if that snapshot still backs a shared fetch, release waits until the fetch settles. `dispose` never destroys a host provider.
 
 ## Compilation result
 
@@ -173,9 +173,9 @@ const position = getSourcePosition(snapshot.graph, span);
 
 ## Caching and scheduling
 
-The page, template-program and fetch caches are LRU-bounded by `cache.maxEntries` / `cache.maxBytes`; the internal title cache keeps a fixed entry cap. A new provider `revision`, a different parser identity, or changed input content invalidates the relevant entries; transient fetch failures are not reused across compilations.
+The page, template-program and fetch caches are LRU-bounded by `cache.maxEntries` / `cache.maxBytes`; the internal title cache keeps a fixed entry cap. Cache keys account for input identity, page name, effective parse limits and provider revision. `invalidate()` gives new compiles a fresh set of pending fetches and program caches while retaining fetched templates; `clearCache()` also clears fetched templates and related statistics. Compiles already in progress can finish after a reset, but late results do not repopulate the new caches.
 
-Evaluation results do not depend on network completion order; `concurrency: 1` and larger values produce identical output. Concurrent compilations share unfinished fetches for the same provider snapshot; cancelling one compile only removes that subscriber, and the underlying request is aborted after the last subscriber leaves.
+Evaluation results do not depend on network completion order; `concurrency: 1` and larger values produce identical output. Concurrent compiles share unfinished fetches for the same provider key, revision and title batch. The `request.signal` passed to `get` / `getMany` belongs to the shared batch. Cancelling one compile ends only its own wait; the provider request is aborted after every subscribing compile has left. Providers should settle reads promptly after cancellation so old requests do not keep snapshots open.
 
 ## Resource limits
 

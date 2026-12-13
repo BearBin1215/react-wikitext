@@ -78,10 +78,10 @@ interface WikitextPreviewResult {
 
 - The first input runs immediately; later edits of the same input key are debounced.
 - `run()` skips the current debounce delay and runs the latest input again. The next edit still uses `debounceMs`.
-- A key change cancels the old run and isolates old page results; executor, effective options and source revision changes also start a new request.
+- A key change cancels the old run and hides the previous page's snapshot and error; executor, effective options and source revision changes also start a new request.
 - Effect cleanup, unmount, Strict Mode replays and out-of-order results never commit stale snapshots.
 - Both synchronous executor exceptions and rejected promises set the status to `error`, retaining the last successful snapshot. The next successful run clears the error.
-- A previous snapshot may stay visible while scheduling, but its identity and revision do not change. Clicking it locates the old revision; hosts must not treat it as a range in the current input.
+- During scheduling or a failure, an edit with the same key may retain its previous snapshot without changing its identity or revision. Clicking it locates the old revision; hosts must not treat it as a range in the current input.
 - Render never calls the executor, creates a compiler or starts provider requests. For SSR, the host compiles `initialSnapshot` ahead of time and keeps it consistent with the client.
 
 ## Worker transport

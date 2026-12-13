@@ -51,6 +51,77 @@ describe("preview scheduling controls", () => {
     expect(result.current.displayedRevision).toBe("3");
   });
 
+  it("keeps a failed retry's snapshot on the same page only, even when revisions match", async () => {
+    const firstError = new Error("first page failed");
+    const secondError = new Error("second page failed");
+    const executor = vi
+      .fn<WikitextPreviewExecutor>()
+      .mockResolvedValueOnce(snapshot)
+      .mockRejectedValueOnce(firstError)
+      .mockRejectedValueOnce(secondError);
+    const renders: ReturnType<typeof useWikitextPreview>[] = [];
+    const { result, rerender } = renderHook(
+      (key: string) => {
+        const preview = useWikitextPreview({ input: { ...input("1"), key }, executor });
+        renders.push(preview);
+        return preview;
+      },
+      { initialProps: "first" },
+    );
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    act(() => result.current.run());
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(result.current).toMatchObject({ status: "error", snapshot, error: firstError });
+
+    renders.length = 0;
+    rerender("second");
+    for (const preview of renders) {
+      expect(preview.snapshot).toBeUndefined();
+      expect(preview.displayedRevision).toBeUndefined();
+      expect(preview.error).toBeUndefined();
+      expect(preview.status).not.toBe("error");
+    }
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(result.current).toMatchObject({ status: "error", error: secondError });
+    expect(result.current.snapshot).toBeUndefined();
+    expect(result.current.displayedRevision).toBeUndefined();
+  });
+
+  it("starts immediately when returning before the intervening page runs", async () => {
+    const executor = vi.fn<WikitextPreviewExecutor>(async () => snapshot);
+    const { result, rerender } = renderHook(
+      (key: string) => useWikitextPreview({ input: { ...input("1"), key }, executor }),
+      { initialProps: "first" },
+    );
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    rerender("second");
+    rerender("first");
+    expect(result.current.snapshot).toBeUndefined();
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(executor).toHaveBeenCalledTimes(2);
+    expect(result.current.status).toBe("ready");
+  });
+
+  it("honors cancel after run in the same event and accepts a later retry", async () => {
+    const executor = vi.fn<WikitextPreviewExecutor>(async () => snapshot);
+    const { result, rerender } = renderHook(
+      (revision: string) => useWikitextPreview({ input: input(revision), executor }),
+      { initialProps: "1" },
+    );
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    rerender("2");
+    act(() => {
+      result.current.run();
+      result.current.cancel();
+    });
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    expect(result.current).toMatchObject({ status: "idle", snapshot, displayedRevision: "1" });
+    expect(executor).toHaveBeenCalledTimes(1);
+    act(() => result.current.run());
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(result.current.displayedRevision).toBe("2");
+  });
+
   it.each(["throw", "reject"] as const)(
     "retains the snapshot after executor %s and allows retry",
     async (failure) => {

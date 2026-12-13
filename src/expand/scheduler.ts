@@ -26,11 +26,11 @@ type TemplateFetchResult = TemplateFetchMeta &
 /** 共享的未完成获取任务；键包含 provider 来源与版本。 */
 interface BatchTask {
   readonly promise: Promise<readonly TemplateFetchResult[]>;
-  readonly subscribers: Set<AbortSignal | undefined>;
+  subscribers: number;
   readonly controller: AbortController;
 }
 
-/** 同一 provider 快照的未完成任务表；由 compiler 持有并在实例间共享。 */
+/** 同一编译器的并发编译共享未完成的批次。 */
 export type SharedFetchTasks = Map<string, BatchTask>;
 
 function abortError(signal: AbortSignal): WikitextExpandError {
@@ -39,23 +39,25 @@ function abortError(signal: AbortSignal): WikitextExpandError {
   });
 }
 
-function throwIfAborted(signal: AbortSignal | undefined): void {
+export function throwIfAborted(signal: AbortSignal | undefined): void {
   if (signal?.aborted) {
     throw abortError(signal);
   }
 }
 
-/** 等待一个 Promise，但不让第一个订阅者的取消影响共享任务。 */
-function raceAbort<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-  if (!signal) {
-    return promise;
-  }
-  if (signal.aborted) {
-    return Promise.reject(abortError(signal));
-  }
+/** 即使提供方忽略取消信号，也要结束本次等待并处理迟到的拒绝。 */
+export function raceAbort<T>(
+  promise: Promise<T>,
+  signal: AbortSignal,
+  cancel?: () => void,
+): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const onAbort = (): void => reject(abortError(signal));
-    signal.addEventListener("abort", onAbort, { once: true });
+    const onAbort = (): void => {
+      reject(abortError(signal));
+      cancel?.();
+    };
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
     promise.then(
       (value) => {
         signal.removeEventListener("abort", onAbort);
@@ -69,6 +71,14 @@ function raceAbort<T>(promise: Promise<T>, signal: AbortSignal | undefined): Pro
       },
     );
   });
+}
+
+export async function releaseSnapshot(snapshot: WikitextTemplateSnapshot): Promise<void> {
+  try {
+    await snapshot.release?.();
+  } catch {
+    // 释放失败不应掩盖编译结果或原始错误。
+  }
 }
 
 /** 有界并发执行器；保持提交顺序稳定。 */
@@ -96,13 +106,14 @@ async function mapPool<T, R>(
 
 /** 获取缓存值；`null` 表示明确缺失，与失败区分。 */
 type TemplateFetchCache = WikitextLruCache<WikitextTemplateSource | null>;
+type RequestFor = (title: string, batchSignal: AbortSignal) => WikitextTemplateRequest;
 
 interface TemplateFetcherOptions {
   readonly snapshot: WikitextTemplateSnapshot;
-  readonly cache: TemplateFetchCache;
+  /** 编译器重置缓存后，旧请求不能读写当前缓存。 */
+  readonly getCache: () => TemplateFetchCache | undefined;
   readonly concurrency: number;
   readonly batchSize: number;
-  /** 编译器持有的共享任务表；并发编译可以订阅同一个未完成请求。 */
   readonly shared: SharedFetchTasks;
   /** 编译级统计；只记录实际发出的请求。 */
   readonly onRequest: (count: number) => void;
@@ -115,16 +126,14 @@ interface TemplateFetcherOptions {
  * 退出时才中断基础任务。同一 provider 快照的未完成任务由编译器共享。
  */
 export class TemplateFetcher {
-  private readonly pending: SharedFetchTasks;
-  private disposed = false;
+  private activeRequests = 0;
+  private closed = false;
 
-  constructor(private readonly options: TemplateFetcherOptions) {
-    this.pending = options.shared;
-  }
+  constructor(private readonly options: TemplateFetcherOptions) {}
 
   /** 读取已缓存结果；`undefined` 表示需要获取。 */
-  peek(title: string): TemplateFetchResult | undefined {
-    const cached = this.options.cache.peek(this.cacheKey(title));
+  private cachedResult(title: string): TemplateFetchResult | undefined {
+    const cached = this.options.getCache()?.get(this.cacheKey(title));
     if (cached === undefined) {
       return undefined;
     }
@@ -141,17 +150,14 @@ export class TemplateFetcher {
    */
   async fetch(
     titles: readonly string[],
-    requestFor: (title: string) => WikitextTemplateRequest,
-    signal?: AbortSignal,
+    requestFor: RequestFor,
+    signal: AbortSignal,
   ): Promise<Map<string, TemplateFetchResult>> {
     throwIfAborted(signal);
-    if (this.disposed) {
-      throw new WikitextExpandError("DISPOSED", "The compiler has been disposed.");
-    }
     const results = new Map<string, TemplateFetchResult>();
     const missing: string[] = [];
     for (const title of new Set(titles)) {
-      const cached = this.peek(title);
+      const cached = this.cachedResult(title);
       if (cached) {
         results.set(title, cached);
       } else {
@@ -196,60 +202,70 @@ export class TemplateFetcher {
     return `${this.options.snapshot.key}\u0000${this.options.snapshot.revision}\u0000${title}`;
   }
 
-  private async runBatch(
+  private runBatch(
     batch: readonly string[],
-    requestFor: (title: string) => WikitextTemplateRequest,
-    signal: AbortSignal | undefined,
+    requestFor: RequestFor,
+    signal: AbortSignal,
   ): Promise<readonly TemplateFetchResult[]> {
+    throwIfAborted(signal);
     const key = this.taskKey(batch);
-    const existing = this.pending.get(key);
-    if (existing) {
-      return this.subscribe(existing, signal);
+    const { shared } = this.options;
+    const existing = shared.get(key);
+    if (existing && !existing.controller.signal.aborted) {
+      return this.trackSubscription(this.subscribe(existing, signal));
     }
     const controller = new AbortController();
+    this.activeRequests++;
     const promise = this.execute(batch, requestFor, controller.signal).finally(() => {
-      this.pending.delete(key);
+      // 取消后可立即重试，旧批次完成时不能移除同名的新批次。
+      if (shared.get(key) === task) shared.delete(key);
+      this.activeRequests--;
+      if (this.closed && this.activeRequests === 0) void releaseSnapshot(this.options.snapshot);
     });
-    const task: BatchTask = { controller, subscribers: new Set(), promise };
-    this.pending.set(key, task);
-    return this.subscribe(task, signal);
+    const task: BatchTask = { controller, subscribers: 0, promise };
+    shared.set(key, task);
+    return this.trackSubscription(this.subscribe(task, signal));
   }
 
-  private async subscribe(
-    task: BatchTask,
-    signal: AbortSignal | undefined,
-  ): Promise<readonly TemplateFetchResult[]> {
-    task.subscribers.add(signal);
-    const onAbort = (): void => {
-      task.subscribers.delete(signal);
-      if (task.subscribers.size === 0) {
-        task.controller.abort(signal?.reason);
-      }
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-    try {
-      return await raceAbort(task.promise, signal);
-    } finally {
-      signal?.removeEventListener("abort", onAbort);
-      task.subscribers.delete(signal);
-    }
+  /** 等待共享任务的编译仍可能继续读取后续模板，因此先保留自己的快照。 */
+  private trackSubscription<T>(promise: Promise<T>): Promise<T> {
+    this.activeRequests++;
+    return promise.finally(() => {
+      this.activeRequests--;
+      if (this.closed && this.activeRequests === 0) void releaseSnapshot(this.options.snapshot);
+    });
+  }
+
+  private subscribe(task: BatchTask, signal: AbortSignal): Promise<readonly TemplateFetchResult[]> {
+    task.subscribers++;
+    return raceAbort(task.promise, signal, () => {
+      if (--task.subscribers === 0) task.controller.abort(signal.reason);
+    });
   }
 
   private async execute(
     batch: readonly string[],
-    requestFor: (title: string) => WikitextTemplateRequest,
+    requestFor: RequestFor,
     signal: AbortSignal,
   ): Promise<readonly TemplateFetchResult[]> {
-    const requests = batch.map((title) => requestFor(title));
+    const requests = batch.map((title) => requestFor(title, signal));
     this.options.onRequest(batch.length);
     try {
       if (this.options.snapshot.getMany) {
-        const response = await this.options.snapshot.getMany(batch, requests);
+        const response = await raceAbort(
+          Promise.resolve(this.options.snapshot.getMany(batch, requests)),
+          signal,
+        );
+        throwIfAborted(signal);
         return this.fromBatch(batch, response);
       }
       // batchesFor 在没有 getMany 时为每个标题单独创建批次。
       const title = batch[0]!;
-      const response = await this.options.snapshot.get(title, requests[0]!);
+      const response = await raceAbort(
+        Promise.resolve(this.options.snapshot.get(title, requests[0]!)),
+        signal,
+      );
+      throwIfAborted(signal);
       return [this.fromSingle(title, response)];
     } catch (error) {
       if (signal.aborted) {
@@ -286,7 +302,7 @@ export class TemplateFetcher {
     response: WikitextTemplateSource | null | undefined,
   ): TemplateFetchResult {
     if (response === null) {
-      this.options.cache.set(this.cacheKey(title), null);
+      this.options.getCache()?.set(this.cacheKey(title), null);
       return { title, ok: false, code: "TEMPLATE_NOT_FOUND", cached: false };
     }
     if (typeof response !== "object" || typeof response.source !== "string") {
@@ -302,16 +318,13 @@ export class TemplateFetcher {
       source: response.source,
       ...(response.revision === undefined ? {} : { revision: response.revision }),
     };
-    this.options.cache.set(this.cacheKey(title), normalized);
+    this.options.getCache()?.set(this.cacheKey(title), normalized);
     return { title, ok: true, source: normalized, cached: false };
   }
 
-  /** 取消本实例可见的未完成请求；共享任务只在没有订阅者时中断。 */
-  dispose(): void {
-    this.disposed = true;
-    for (const [key, task] of this.pending) {
-      task.controller.abort();
-      this.pending.delete(key);
-    }
+  /** 其他编译仍在使用本会话的批次时，由最后完成的批次释放会话。 */
+  release(): Promise<void> | void {
+    this.closed = true;
+    if (this.activeRequests === 0) return releaseSnapshot(this.options.snapshot);
   }
 }

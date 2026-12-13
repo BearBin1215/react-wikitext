@@ -43,11 +43,6 @@ export class WikitextLruCache<Value> {
     return entry.value;
   }
 
-  /** 只查询、不计入命中统计；用于并发任务去重。 */
-  peek(key: string): Value | undefined {
-    return this.entries.get(key)?.value;
-  }
-
   set(key: string, value: Value): void {
     const size = this.sizeOf(value);
     if (!Number.isSafeInteger(size) || size < 0) {

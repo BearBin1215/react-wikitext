@@ -8,6 +8,8 @@ import type {
 } from "./types";
 
 interface PreviewState {
+  readonly key: string;
+  readonly status: WikitextPreviewStatus;
   readonly snapshot?: WikitextRenderSnapshot;
   readonly displayedRevision?: string;
   readonly error?: Error;
@@ -23,8 +25,8 @@ function asError(value: unknown): Error {
  * 统一的实时预览调度。
  *
  * 渲染期不调用 executor、不创建 compiler、不启动 provider 请求；全部工作都在
- * effect 中发起。请求身份单调递增，effect cleanup、unmount、Strict Mode 重放与
- * 乱序返回都不会提交过期结果。
+ * effect 中发起。每次执行携带单调递增的请求身份；effect cleanup 会取消旧执行，
+ * 即使 executor 忽略取消信号，迟到结果也不会覆盖当前预览状态。
  * @param options 输入、执行器与防抖配置。
  */
 export function useWikitextPreview(options: WikitextPreviewOptions): WikitextPreviewResult {
@@ -35,19 +37,19 @@ export function useWikitextPreview(options: WikitextPreviewOptions): WikitextPre
     initialSnapshot,
     compileOptions,
   } = options;
+  const { key, revision, text } = input;
   const [state, setState] = useState<PreviewState>(() =>
-    initialSnapshot ? { snapshot: initialSnapshot, displayedRevision: input.revision } : {},
+    initialSnapshot
+      ? { key, status: "ready", snapshot: initialSnapshot, displayedRevision: revision }
+      : { key, status: "idle" },
   );
-  const [status, setStatus] = useState<WikitextPreviewStatus>(initialSnapshot ? "ready" : "idle");
   const [nonce, setNonce] = useState(0);
 
   const requestIdRef = useRef(0);
   const runNonceRef = useRef(nonce);
-  const controllerRef = useRef<AbortController | null>(null);
-  const keyRef = useRef<string | undefined>(undefined);
-  const mountedRef = useRef(true);
+  const cancelRef = useRef<(() => void) | null>(null);
+  const lastRunKeyRef = useRef<string | undefined>(undefined);
 
-  const { key, revision, text } = input;
   const requestInput = useMemo(() => ({ key, revision, text }), [key, revision, text]);
   const hasOptions = compileOptions !== undefined;
   const { pageName, retainSyntax, budget } = compileOptions ?? {};
@@ -84,34 +86,26 @@ export function useWikitextPreview(options: WikitextPreviewOptions): WikitextPre
     ],
   );
 
-  // Strict Mode 会重放 effect：挂载标记必须在 effect 体内重置，不能在 cleanup 里写死。
   useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    const keyChanged = keyRef.current !== requestInput.key;
+    const keyChanged = lastRunKeyRef.current !== requestInput.key;
+    // 切页后即使尚未执行就切回原页，下一次请求也属于首次加载。
+    if (keyChanged) lastRunKeyRef.current = undefined;
     const runRequested = runNonceRef.current !== nonce;
     runNonceRef.current = nonce;
     const id = ++requestIdRef.current;
-    controllerRef.current?.abort();
     const controller = new AbortController();
-    controllerRef.current = controller;
     // effect 创建了可取消的定时任务，此处同步反映任务已排队的状态。
     // oxlint-disable-next-line react/set-state-in-effect
-    setStatus("scheduled");
+    setState((previous) => ({
+      ...(previous.key === requestInput.key ? previous : { key: requestInput.key }),
+      status: "scheduled",
+    }));
 
     // 首次输入与页面切换立即执行；同一输入键的后续编辑才防抖。
     const delay = keyChanged || runRequested ? 0 : Math.max(0, debounceMs);
     const timer = setTimeout(() => {
-      if (requestIdRef.current !== id) {
-        return;
-      }
-      keyRef.current = requestInput.key;
-      setStatus("running");
+      lastRunKeyRef.current = requestInput.key;
+      setState((previous) => ({ ...previous, status: "running" }));
       const execute = async (): Promise<void> => {
         try {
           const snapshot = await executor({
@@ -120,25 +114,29 @@ export function useWikitextPreview(options: WikitextPreviewOptions): WikitextPre
             ...(requestOptions === undefined ? {} : { options: requestOptions }),
             signal: controller.signal,
           });
-          if (!mountedRef.current || requestIdRef.current !== id || controller.signal.aborted) {
-            return;
-          }
-          setState({ snapshot, displayedRevision: requestInput.revision });
-          setStatus("ready");
+          if (controller.signal.aborted) return;
+          setState({
+            key: requestInput.key,
+            status: "ready",
+            snapshot,
+            displayedRevision: requestInput.revision,
+          });
         } catch (error) {
-          if (!mountedRef.current || requestIdRef.current !== id || controller.signal.aborted) {
-            return;
-          }
-          setState((previous) => ({ ...previous, error: asError(error) }));
-          setStatus("error");
+          if (controller.signal.aborted) return;
+          setState((previous) => ({ ...previous, status: "error", error: asError(error) }));
         }
       };
       void execute();
     }, delay);
 
-    return () => {
+    const cancelTask = (): void => {
       clearTimeout(timer);
       controller.abort();
+    };
+    cancelRef.current = cancelTask;
+    return () => {
+      cancelRef.current = null;
+      cancelTask();
     };
   }, [requestInput, requestOptions, executor, debounceMs, nonce]);
 
@@ -147,20 +145,17 @@ export function useWikitextPreview(options: WikitextPreviewOptions): WikitextPre
   }, []);
 
   const cancel = useCallback(() => {
-    requestIdRef.current++;
-    controllerRef.current?.abort();
-    controllerRef.current = null;
-    setStatus("idle");
+    // 同一事件中的 run() 可能还未触发 effect，撤销尚未执行的更新。
+    setNonce(runNonceRef.current);
+    cancelRef.current?.();
+    setState((previous) => ({ ...previous, status: "idle" }));
   }, []);
 
+  // 首次渲染新页面时，调度 effect 还没有清除上一页的结果。
+  const { key: pageKey, ...preview } = state;
   return {
-    ...(state.snapshot === undefined ? {} : { snapshot: state.snapshot }),
-    status,
-    inputRevision: input.revision,
-    ...(state.displayedRevision === undefined
-      ? {}
-      : { displayedRevision: state.displayedRevision }),
-    ...(state.error === undefined ? {} : { error: state.error }),
+    ...(pageKey === key ? preview : { status: "idle" as const }),
+    inputRevision: revision,
     run,
     cancel,
   };

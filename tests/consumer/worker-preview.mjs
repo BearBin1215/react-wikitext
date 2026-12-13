@@ -11,17 +11,18 @@ const request = (key, text, signal) => ({
 export async function runWorkerPreview(worker, summarize) {
   const transport = createWikitextWorkerExecutor(worker);
   try {
-    const [prepared, concurrent] = await Promise.all([
+    const controller = new AbortController();
+    const cancelled = transport.executor(request("cancelled", "{{Hello}}", controller.signal));
+    const previews = Promise.all([
       transport.executor(request("worker", "== Worker ==\n{{Hello|name=Ada}} and [[B|link]].")),
       transport.executor(request("concurrent", "{{Hello|name=Grace}}")),
     ]);
-    const controller = new AbortController();
-    const cancelled = transport.executor(request("cancelled", "cancelled", controller.signal));
     controller.abort();
     const cancellation = await cancelled.then(
       () => "unexpected result",
       (error) => error.name,
     );
+    const [prepared, concurrent] = await previews;
     const failureCode = await transport.executor(request("oversized", "x".repeat(100_001))).then(
       () => "unexpected result",
       (error) => error.code,

@@ -49,7 +49,13 @@ import {
   type WikitextTemplateSnapshot,
   type WikitextTemplateSource,
 } from "./provider";
-import { TemplateFetcher, type SharedFetchTasks } from "./scheduler";
+import {
+  raceAbort,
+  releaseSnapshot,
+  TemplateFetcher,
+  throwIfAborted,
+  type SharedFetchTasks,
+} from "./scheduler";
 import { scanProtectedRegions } from "./syntax";
 import type {
   WikitextCompileCallOptions,
@@ -171,13 +177,17 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
     cacheBytes,
     (entry) => (entry === null ? 8 : entryBytes(entry.source, 16)),
   );
-  const titleCache = new WikitextLruCache<string | null>(TITLE_CACHE_ENTRIES, cacheBytes, (value) =>
-    value === null ? 8 : entryBytes(value, 16),
-  );
-
-  let generation = 0;
+  // 旧编译可以继续求值，但不能订阅新批次或写入新一代的缓存。
+  const createGeneration = () => {
+    const shared: SharedFetchTasks = new Map();
+    const titles = new WikitextLruCache<string | null>(TITLE_CACHE_ENTRIES, cacheBytes, (value) =>
+      value === null ? 8 : entryBytes(value, 16),
+    );
+    return { shared, resolveTitle: createTitleResolver(parser, titles) };
+  };
+  let generation = createGeneration();
   let disposed = false;
-  const sharedTasks: SharedFetchTasks = new Map();
+  const activeCompiles = new Set<AbortController>();
   const totals = {
     compiles: 0,
     programHits: 0,
@@ -187,9 +197,13 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
     batches: 0,
   };
 
-  const resolveTitle = createTitleResolver(parser, titleCache);
+  const invalidate = (): void => {
+    generation = createGeneration();
+    programCache.clear();
+    pageCache.clear();
+  };
 
-  /** 页面语法程序：静态或未变文本复用；缓存命中也要按新预算重新校验。 */
+  /** 仅在页面、版本、上下文名和解析预算都相同时复用页面语法程序。 */
   const pageProgram = (
     input: WikitextInput,
     pageName: string | undefined,
@@ -197,7 +211,13 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
   ): PageProgramEntry => {
     const inputId = inputSourceId(input.key, input.revision);
     const normalizedId = normalizedSourceId(input.key, input.revision);
-    const cacheKey = `${parser.key}\u0000${limitsKey(limits)}\u0000${inputId}`;
+    const cacheKey = JSON.stringify([
+      parser.key,
+      limitsKey(limits),
+      input.key,
+      input.revision,
+      pageName,
+    ]);
     const cached = pageCache.get(cacheKey);
     if (cached) {
       return cached;
@@ -242,21 +262,25 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
     return entry;
   };
 
-  /**
-   * 模板语法程序：归一化、include 过滤与语法编译只做一次。
-   * @param allowWrite 缓存代次已推进时不写回共享缓存。
-   */
+  /** 复用同一版本与解析预算下的模板归一化、include 过滤与语法编译结果。 */
   const templateProgram = (
     title: string,
     source: WikitextTemplateSource,
     snapshot: WikitextTemplateSnapshot,
     pageName: string | undefined,
     limits: ResolvedParseLimits,
-    allowWrite: boolean,
+    cache: WikitextLruCache<TemplateProgramEntry> | undefined,
   ): { entry: TemplateProgramEntry; cached: boolean } => {
     const revision = `${snapshot.revision}.${source.revision ?? hashText(source.source)}`;
-    const cacheKey = `${parser.key}\u0000${snapshot.key}\u0000${revision}\u0000${title}\u0000${pageName ?? ""}`;
-    const cached = programCache.get(cacheKey);
+    const cacheKey = JSON.stringify([
+      parser.key,
+      limitsKey(limits),
+      snapshot.key,
+      revision,
+      title,
+      pageName,
+    ]);
+    const cached = cache?.get(cacheKey);
     if (cached) {
       return { entry: cached, cached: true };
     }
@@ -354,19 +378,15 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
       segments,
       bytes: entryBytes(effective, 1_024) + entryBytes(source.source, 0),
     };
-    if (allowWrite) {
-      programCache.set(cacheKey, entry);
-    }
+    cache?.set(cacheKey, entry);
     return { entry, cached: false };
   };
 
-  const compile = async (
+  const compilePage = async (
     input: WikitextInput,
-    callOptions: WikitextCompileCallOptions = {},
+    callOptions: WikitextCompileCallOptions,
+    signal: AbortSignal,
   ): Promise<WikitextCompilation> => {
-    if (disposed) {
-      throw new WikitextExpandError("DISPOSED", "The compiler has been disposed.");
-    }
     if (!input || typeof input !== "object") {
       invalid("compile requires an input object.");
     }
@@ -385,12 +405,6 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
       callOptions.failureMode !== "throw"
     ) {
       invalid('failureMode must be "preserve" or "throw".');
-    }
-    const signal = callOptions.signal;
-    if (signal?.aborted) {
-      throw new WikitextExpandError("ABORTED", "Template expansion was aborted.", {
-        cause: signal.reason,
-      });
     }
     const started = Date.now();
     let resolved: ReturnType<WikitextParser["resolveOptions"]>;
@@ -425,19 +439,25 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
     }
     const normalizedSource = page.sources[1]!;
 
-    const opened = await provider.open({
-      key: input.key,
-      revision: input.revision,
-      ...(pageName === undefined ? {} : { pageName }),
-      ...(signal === undefined ? {} : { signal }),
+    const opening = Promise.resolve(
+      provider.open({
+        key: input.key,
+        revision: input.revision,
+        ...(pageName === undefined ? {} : { pageName }),
+        signal,
+      }),
+    );
+    const opened = await raceAbort(opening, signal, () => {
+      // 提供方可能在取消后才返回快照，此时没有编译过程负责释放它。
+      void opening.then(releaseSnapshot, () => undefined);
     });
     assertTemplateSnapshot(opened);
     const fetcher = new TemplateFetcher({
       snapshot: opened,
-      cache: fetchCache,
+      getCache: () => (cycle === generation ? fetchCache : undefined),
       concurrency,
       batchSize,
-      shared: sharedTasks,
+      shared: cycle.shared,
       onRequest: (count) => {
         totals.providerRequests += count;
       },
@@ -484,7 +504,8 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
             demandRef.set(demand.title, demand);
           }
         },
-        normalizeTitle: (text, contextPageName) => resolveTitle(text, contextPageName, limits),
+        normalizeTitle: (text, contextPageName) =>
+          cycle.resolveTitle(text, contextPageName, limits),
         diagnostics,
         maxDepth: budgets.maxDepth,
         maxInvocations: budgets.maxInvocations,
@@ -493,6 +514,7 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
       });
 
     try {
+      throwIfAborted(signal);
       let evaluation = measureSync("evaluate", profile, () =>
         buildEvaluator().evaluate(page.program.syntax, normalizedSource),
       );
@@ -500,11 +522,7 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
         if (demandRef.size === 0) {
           break;
         }
-        if (signal?.aborted) {
-          throw new WikitextExpandError("ABORTED", "Template expansion was aborted.", {
-            cause: signal.reason,
-          });
-        }
+        throwIfAborted(signal);
         const pending = [...demandRef.keys()].filter(
           (title) => !programs.has(title) && !failures.has(title),
         );
@@ -527,20 +545,21 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
         const fetched = await measureAsync("fetch", profile, () =>
           fetcher.fetch(
             pending,
-            (title) => {
+            (title, batchSignal) => {
               const demand = demands.get(title)!;
               const request: WikitextTemplateRequest = {
                 title,
                 ...(pageName === undefined ? {} : { pageName }),
                 ...(demand.callerTitle === undefined ? {} : { callerTitle: demand.callerTitle }),
                 location: demand.location,
-                ...(signal === undefined ? {} : { signal }),
+                signal: batchSignal,
               };
               return request;
             },
             signal,
           ),
         );
+        throwIfAborted(signal);
         for (const [title, result] of fetched) {
           dependencies.set(title, {
             title,
@@ -567,7 +586,14 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
           let cached: boolean;
           try {
             ({ entry, cached } = measureSync("template", profile, () =>
-              templateProgram(title, result.source, opened, pageName, limits, cycle === generation),
+              templateProgram(
+                title,
+                result.source,
+                opened,
+                pageName,
+                limits,
+                cycle === generation ? programCache : undefined,
+              ),
             ));
           } catch (error) {
             if (
@@ -784,31 +810,34 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
         stats,
       };
     } finally {
-      // 共享获取任务由 compiler 统一取消；这里只释放本次会话。
-      try {
-        await opened.release?.();
-      } catch {
-        // release 失败不应掩盖编译结果或原始错误。
-      }
+      await fetcher.release();
     }
   };
 
   return {
     parser,
     providerKey: provider.key,
-    compile,
-    invalidate() {
-      generation++;
-      programCache.clear();
-      pageCache.clear();
-      titleCache.clear();
+    async compile(input, callOptions = {}) {
+      if (disposed) {
+        throw new WikitextExpandError("DISPOSED", "The compiler has been disposed.");
+      }
+      const { signal } = callOptions;
+      throwIfAborted(signal);
+      const controller = new AbortController();
+      const cancel = (): void => controller.abort(signal?.reason);
+      activeCompiles.add(controller);
+      signal?.addEventListener("abort", cancel, { once: true });
+      try {
+        return await compilePage(input, callOptions, controller.signal);
+      } finally {
+        signal?.removeEventListener("abort", cancel);
+        activeCompiles.delete(controller);
+      }
     },
+    invalidate,
     clearCache() {
-      generation++;
-      programCache.clear();
-      pageCache.clear();
+      invalidate();
       fetchCache.clear();
-      titleCache.clear();
       totals.programHits = 0;
       totals.programMisses = 0;
     },
@@ -825,16 +854,12 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
       };
     },
     async dispose() {
+      if (disposed) return;
       disposed = true;
-      generation++;
-      for (const task of sharedTasks.values()) {
-        task.controller.abort();
-      }
-      sharedTasks.clear();
-      programCache.clear();
-      pageCache.clear();
+      for (const controller of activeCompiles) controller.abort();
+      activeCompiles.clear();
+      invalidate();
       fetchCache.clear();
-      titleCache.clear();
     },
   };
 }

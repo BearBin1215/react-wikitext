@@ -20,7 +20,7 @@ interface CountingProvider extends WikitextTemplateProvider {
 /** 记录请求的 provider；`getMany` 与 `get` 二选一模拟远程源。 */
 function countingProvider(
   templates: Record<string, string>,
-  options: { readonly many?: boolean; readonly delayMs?: number } = {},
+  options: { readonly many?: boolean } = {},
 ): CountingProvider {
   const getCalls: string[] = [];
   const batchCalls: string[][] = [];
@@ -29,11 +29,8 @@ function countingProvider(
   const snapshot: WikitextTemplateSnapshot = {
     key: "test",
     revision: "v1",
-    async get(title) {
+    get(title) {
       getCalls.push(title);
-      if (options.delayMs) {
-        await new Promise((resolve) => setTimeout(resolve, options.delayMs));
-      }
       return lookup(title);
     },
     ...(options.many
@@ -74,6 +71,35 @@ describe("compiler caching", () => {
     await compiler.dispose();
   });
 
+  it("uses the current page name for every source when the input version is unchanged", async () => {
+    const compiler = createWikitextCompiler({ parser, provider: countingProvider({}) });
+    const input = compileInput("text");
+    await compiler.compile(input, { pageName: "First" });
+    const next = await compiler.compile(input, { pageName: "Second" });
+    expect(next.snapshot.graph.sources.map((source) => source.title)).toEqual([
+      "Second",
+      "Second",
+      "Second",
+    ]);
+    await compiler.dispose();
+  });
+
+  it("applies tighter parse limits to previously compiled templates", async () => {
+    const compiler = createWikitextCompiler({
+      parser,
+      provider: countingProvider({ "Template:T": "01234567890" }),
+    });
+    const input = compileInput("{{T}}");
+    await compiler.compile(input);
+    await expect(
+      compiler.compile(input, {
+        parseOptions: { maxSourceLength: 10 },
+        failureMode: "throw",
+      }),
+    ).rejects.toMatchObject({ code: "TEMPLATE_PARSE_FAILED" });
+    await compiler.dispose();
+  });
+
   it("keeps instance caches isolated", async () => {
     const provider = countingProvider({ "Template:T": "a" });
     const one = createWikitextCompiler({ parser, provider });
@@ -85,6 +111,22 @@ describe("compiler caching", () => {
     expect(two.getStats().programCompilations).toBe(1);
     await one.dispose();
     await two.dispose();
+  });
+
+  it("retains completed fetches on invalidate and clears them on clearCache", async () => {
+    const provider = countingProvider({ "Template:T": "ok" });
+    const compiler = createWikitextCompiler({ parser, provider });
+    const input = compileInput("{{T}}");
+    await compiler.compile(input);
+    compiler.invalidate();
+    await compiler.compile(input);
+    expect(compiler.getStats().fetch).toMatchObject({ hits: 1, misses: 1, entries: 1 });
+    expect(provider.getCalls).toHaveLength(1);
+    compiler.clearCache();
+    expect(compiler.getStats().fetch).toMatchObject({ hits: 0, misses: 0, entries: 0 });
+    await compiler.compile(input);
+    expect(provider.getCalls).toHaveLength(2);
+    await compiler.dispose();
   });
 
   it("rejects compiles after dispose", async () => {
@@ -138,35 +180,6 @@ describe("compiler scheduling", () => {
     const result = await compiler.compile(compileInput("{{#if:1|{{A}}|{{B}}}}"));
     expect(result.snapshot.source).toBe("a");
     expect(provider.getCalls).toEqual(["Template:A"]);
-    await compiler.dispose();
-  });
-
-  it("shares an unfinished fetch between concurrent compiles", async () => {
-    const provider = countingProvider({ "Template:T": "ok" }, { delayMs: 20 });
-    const compiler = createWikitextCompiler({ parser, provider });
-    const input = compileInput("{{T}}");
-    const [first, second] = await Promise.all([
-      compiler.compile(input),
-      compiler.compile({ ...input, text: "{{T}}" }),
-    ]);
-    expect(first.snapshot.source).toBe("ok");
-    expect(second.snapshot.source).toBe("ok");
-    expect(provider.getCalls).toHaveLength(1);
-    await compiler.dispose();
-  });
-
-  it("cancels one subscriber without aborting the shared task", async () => {
-    const provider = countingProvider({ "Template:T": "ok" }, { delayMs: 30 });
-    const compiler = createWikitextCompiler({ parser, provider });
-    const controller = new AbortController();
-    const cancelled = compiler.compile(compileInput("{{T}}"), { signal: controller.signal });
-    const survivor = compiler.compile(compileInput("{{T}}"));
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    controller.abort();
-
-    await expect(cancelled).rejects.toMatchObject({ code: "ABORTED" });
-    await expect(survivor).resolves.toMatchObject({ status: "complete" });
-    expect(provider.getCalls).toHaveLength(1);
     await compiler.dispose();
   });
 

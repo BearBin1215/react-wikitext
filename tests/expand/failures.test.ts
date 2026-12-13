@@ -381,7 +381,7 @@ describe("cancellation", () => {
     });
   });
 
-  it("rejects while waiting for the resolver and passes the signal through", async () => {
+  it("forwards cancellation to the provider when the only subscriber leaves", async () => {
     const controller = new AbortController();
     let settle: ((value: string | null) => void) | undefined;
     let started: (() => void) | undefined;
@@ -401,11 +401,13 @@ describe("cancellation", () => {
       }),
     });
     await startedPromise;
-    expect(seenSignal).toBe(controller.signal);
+    expect(seenSignal?.aborted).toBe(false);
     const reason = new Error("stop");
     controller.abort(reason);
     const error = await promise.catch((failure: unknown) => failure);
     expect(error).toMatchObject({ code: "ABORTED", cause: reason });
+    expect(seenSignal?.aborted).toBe(true);
+    expect(seenSignal?.reason).toBe(reason);
     settle?.("late");
     await Promise.resolve();
   });

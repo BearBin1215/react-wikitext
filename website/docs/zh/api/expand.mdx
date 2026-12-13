@@ -119,7 +119,7 @@ interface WikitextTemplateSnapshot {
 - `null` 表示明确不存在；`undefined`、类型不符或抛出异常都按获取失败处理（`TEMPLATE_RESOLVE_FAILED`）。
 - `createTemplateTableProvider` 在构造时校验并复制一次，后续编译复用；更新表要构造新版本。
 - 远程 provider 负责鉴权、重定向、站点数据、限流与 I/O；库不猜测站点 URL。
-- `release` 在成功、失败与取消后各调用一次；`dispose` 不销毁宿主提供的 provider。
+- `release` 会在每次编译结束后调用；如果该快照仍有共享获取任务在运行，则等任务结束后再释放。`dispose` 不销毁宿主提供的 provider。
 
 ## 编译结果
 
@@ -175,9 +175,9 @@ const position = getSourcePosition(snapshot.graph, span);
 
 ## 缓存与调度
 
-页面、模板程序与获取缓存受 `cache.maxEntries` / `cache.maxBytes` 约束；内部的标题缓存使用固定条目上限。provider 的 `revision`、parser 身份或输入内容变化会使相关缓存失效；瞬态获取失败不会跨编译复用。
+页面、模板程序与获取缓存受 `cache.maxEntries` / `cache.maxBytes` 约束；内部的标题缓存使用固定条目上限。缓存键会考虑输入身份、页面名、实际解析预算与 provider 版本。调用 `invalidate()` 会让新编译使用新的未完成任务与程序缓存，但保留已获取的模板；`clearCache()` 还会清空已获取的模板与相关统计。重置前已经启动的编译可以完成，但不会把迟到的结果写回新缓存。
 
-求值结果不依赖网络返回顺序；`concurrency: 1` 与更大并发产生相同输出。并发编译共享同一 provider 快照的未完成获取任务；取消某次编译只移除该订阅者，全部订阅者取消后才中断底层请求。
+求值结果不依赖网络返回顺序；`concurrency: 1` 与更大并发产生相同输出。并发编译共享同一 provider 来源键、版本与标题批次的未完成获取任务。`get` / `getMany` 收到的 `request.signal` 属于共享批次；取消一个编译只会停止它自己的等待，只有所有编译都不再等待时才会中止提供方请求。提供方应在取消后尽快结束读取，避免旧请求长期占用快照。
 
 ## 资源上限
 

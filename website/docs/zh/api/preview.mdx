@@ -80,10 +80,10 @@ interface WikitextPreviewResult {
 
 - 首次输入立即执行；同一输入 key 的后续编辑防抖。
 - `run()` 跳过当前防抖等待，重新执行最新输入；下一次编辑仍按 `debounceMs` 防抖。
-- key 变化取消旧执行并隔离旧页面结果；executor、有效选项或来源版本变化也触发新请求。
+- key 变化会取消旧执行，并隐藏旧页面的快照与错误；executor、有效选项或来源版本变化也会触发新请求。
 - effect cleanup、unmount、Strict Mode 重放与乱序返回都不会提交过期结果。
 - executor 同步抛错与返回拒绝的 Promise 均使状态变为 `error`，保留最近成功的快照；下一次成功执行清除错误。
-- 调度期间可以保留旧快照，但旧快照的身份与版本不变；用户点击旧结果时返回旧版本定位，宿主不能把它当作当前输入的范围。
+- 同一 key 的编辑处于调度期间或失败后，可以保留旧快照，但其身份与版本不会改变；用户点击旧结果时返回旧版本定位，宿主不能把它当作当前输入的范围。
 - 渲染期不调用 executor、不创建 compiler、不启动 provider 请求；SSR 的 `initialSnapshot` 由宿主提前编译并与客户端一致。
 
 ## Worker transport
