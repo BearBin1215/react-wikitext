@@ -6,7 +6,7 @@
 
 公开类型见[文档站 parse 页面](../../website/docs/zh/api/parse.mdx)；测试分工见[开发约定](./development.md)；未完成事项见[路线图](./roadmap.md)。
 
-解析器精确锁定为 `wikiparser-node@2.2.2`，不提供兼容区间，也不支持多版本并存。升级时按本文第 8 节整体替换，并以 `tests/` 中的 oracle、range 与真实语料 fixture 作为回归基线。
+解析器精确锁定为 `wikiparser-node@2.2.2`，不提供兼容区间，也不支持多版本并存。升级时按本文第 8 节整体替换，并以 `tests/` 中的 oracle、range 与合成样本作为回归基线。
 
 ## 1. 运行时事实
 
