@@ -489,6 +489,8 @@ describe("references", () => {
 
   it.each<[string, string[]]>([
     ["a\n<references/>\n\nb", ["a", "<br/>b"]],
+    ["a\n<references/><references/>\nb", ["a", "b"]],
+    ["a\n <references/> <references/>\n\nb", ["a", "<br/>b"]],
     ["a\n\n<references/>\nb", ["a", "<br/>b"]],
     ["a\n\n<references/>\n\nb", ["a", "<br/>", "b"]],
     ["a\n<references/>\n\n\nb", ["a", "<br/>", "b"]],
@@ -522,14 +524,26 @@ describe("references", () => {
   });
 
   it("resets blank-line counting when the list has content", () => {
-    const html = render("a<ref>source</ref>\n<references/>\n\nb");
-    expect(html).toContain("<p>b</p>");
-    expect(html).not.toContain("<br/>");
+    for (const lists of [
+      "<references/>",
+      '<references group="g"/><references/>',
+      "<references/><references/>",
+    ]) {
+      const html = render("a<ref>source</ref>\n" + lists + "\n\nb");
+      expect(html.match(/class="references"/gu)).toHaveLength(1);
+      expect(html).toContain("<p>b</p>");
+      expect(html).not.toContain("<br/>");
+    }
     const next = render("a<ref>source</ref>\n<references/>\n<references/>\n\nb");
     expect(next).toContain("<p><br/>b</p>");
   });
 
-  it.each(["a\n<references/>\n\nb", "== Heading ==\n\n<references/>\n\nb"])(
+  it.each([
+    "a\n<references/>\n\nb",
+    "== Heading ==\n\n<references/>\n\nb",
+    "a\n <references/><references/>\n\nb",
+    " a<ref>x</ref>\n <references/>\n \n\nb",
+  ])(
     "preserves empty-list spacing through snapshot round trips and hydration in %j",
     async (source) => {
       const parsed = parse(source, { retainSyntax: false });

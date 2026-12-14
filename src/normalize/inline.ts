@@ -6,7 +6,7 @@ import type {
   WikitextSyntaxNode,
   WikitextTemplateParameter,
 } from "../ast/model";
-import type { NormalizeContext } from "./context";
+import type { NormalizeBlockOptions, NormalizeContext } from "./context";
 import { nodeLocation } from "./context";
 import {
   BLOCK_EXT_TAGS,
@@ -198,12 +198,56 @@ function appendGeneratedText(state: InlineState, text: string): void {
   );
 }
 
-interface HtmlFrame {
-  readonly kind: "html";
+/** 分段后可重建的显式格式。开标签的来源只属于它所在的段落。 */
+export interface ParagraphFormat {
   readonly tag: string;
   readonly attributes: readonly WikitextAttribute[];
+}
+
+const FORMATTING_TAGS = new Set([
+  "b",
+  "big",
+  "code",
+  "em",
+  "font",
+  "i",
+  "s",
+  "small",
+  "strong",
+  "u",
+]);
+
+/** 跨段重建时，同标签、同属性的活动格式元素只保留最内侧三层。 */
+function rememberParagraphFormats(
+  formats: ParagraphFormat[],
+  frames: readonly InlineFrame[],
+): void {
+  formats.length = 0;
+  if (frames.length === 0) return;
+  const counts = new Map<string, number>();
+  for (let index = frames.length - 1; index >= 0; index--) {
+    const frame = frames[index]!;
+    if (frame.kind !== "html" || !FORMATTING_TAGS.has(frame.tag)) continue;
+    const { tag, attributes } = frame;
+    if (frames.length > 3) {
+      const sorted = attributes.map(({ name, value }) => [name, value] as const);
+      // oxlint-disable-next-line unicorn/no-array-sort -- ES2022 不支持 toSorted。
+      sorted.sort(([left], [right]) => left.localeCompare(right));
+      const key = JSON.stringify([tag, sorted]);
+      const count = counts.get(key) ?? 0;
+      if (count === 3) continue;
+      counts.set(key, count + 1);
+    }
+    formats.push({ tag, attributes });
+  }
+  // oxlint-disable-next-line unicorn/no-array-reverse -- 恢复嵌套顺序，复用当前容器的格式数组。
+  formats.reverse();
+}
+
+interface HtmlFrame extends ParagraphFormat {
+  readonly kind: "html";
   readonly children: WikitextNode[];
-  readonly syntax: WikitextSyntaxNode;
+  readonly syntax?: WikitextSyntaxNode;
 }
 
 /** 引号状态机的元素帧：`emphasis` 对应 `''`，`strong` 对应 `'''`。 */
@@ -272,12 +316,12 @@ function containerChildren(
   context: NormalizeContext,
   state: InlineState,
   nodes: readonly WikitextSyntaxNode[],
-  trimStart = 0,
+  { trimStart = 0, ...blockOptions }: NormalizeBlockOptions & { trimStart?: number } = {},
 ): WikitextNode[] {
   if (needsBlockNormalization(nodes)) {
     const prepared = trimStart > 0 ? trimSyntaxStart(nodes, trimStart) : nodes;
     const limit = prepared[prepared.length - 1]?.range[1] ?? state.limit;
-    return context.buildBlocks(prepared, limit, state.depth + 1);
+    return context.buildBlocks(prepared, limit, state.depth + 1, blockOptions);
   }
   return state.inline(nodes, { trimStart });
 }
@@ -328,6 +372,9 @@ function frameNode(state: InlineState, frame: CloseableFrame): WikitextNode {
   if (frame.kind === "quote") {
     return quoteNode(state.context, frame.type, frame.children);
   }
+  const origin = frame.syntax
+    ? nodeLocation(state.context, { syntax: frame.syntax }).origin
+    : enclosingOrigin(frame.children);
   return {
     type: "htmlElement",
     id: "",
@@ -336,7 +383,7 @@ function frameNode(state: InlineState, frame: CloseableFrame): WikitextNode {
     selfClosing: false,
     block: false,
     children: frame.children,
-    ...nodeLocation(state.context, { syntax: frame.syntax }),
+    ...(origin ? { origin } : {}),
   };
 }
 
@@ -352,6 +399,11 @@ function closeTopFrame(state: InlineState): void {
     }
     state.quote = quoteStateOf(state.frames);
     return;
+  }
+  // 段首直接遇到闭标签时，没有需要重建的内容。
+  if (frame.kind === "html" && !frame.syntax) {
+    if (frame.children.length === 0) return;
+    state.context.countReconstructedFormat();
   }
   appendNode(state, frameNode(state, frame));
   if (frame.kind === "quote") {
@@ -784,12 +836,9 @@ function fileNode(
   state: InlineState,
 ): WikitextNode {
   const data = parseFileData(context, syntax);
-  const captionNodes = containerChildren(
-    context,
-    state,
-    data.captionNodes,
-    data.captionPrefixLength,
-  );
+  const captionNodes = containerChildren(context, state, data.captionNodes, {
+    trimStart: data.captionPrefixLength,
+  });
   return {
     type: "file",
     id: "",
@@ -821,7 +870,13 @@ function referenceNode(
     ...(group === undefined ? {} : { group }),
     attributes,
     raw: decodeRawText(raw),
-    children: inner && hasBody ? containerChildren(context, state, inner.children) : [],
+    children:
+      inner && hasBody
+        ? containerChildren(context, state, inner.children, {
+            suppressParagraphs: "listItem",
+            blockGapParagraphs: false,
+          })
+        : [],
     ...nodeLocation(context, { syntax }),
   };
 }
@@ -965,7 +1020,9 @@ function inlineConversion(
 export function normalizeInlinePieces(
   context: NormalizeContext,
   pieces: readonly InlinePiece[],
-  options: Pick<InlineOptions, "depth" | "limit" | "quoteLinesEnd"> = {},
+  options: Pick<InlineOptions, "depth" | "limit" | "quoteLinesEnd"> & {
+    formatting?: ParagraphFormat[];
+  } = {},
 ): WikitextNode[] {
   const depth = options.depth ?? 0;
   const limit = options.limit ?? context.source.length;
@@ -978,7 +1035,7 @@ export function normalizeInlinePieces(
     limit,
     quoteLinesEnd,
     root: [],
-    frames: [],
+    frames: options.formatting?.map((format) => ({ ...format, kind: "html", children: [] })) ?? [],
     banned: [],
     quote: "",
   };
@@ -1020,6 +1077,7 @@ export function normalizeInlinePieces(
   }
 
   endQuoteLine(state);
+  if (options.formatting) rememberParagraphFormats(options.formatting, state.frames);
   while (state.frames.length > 0) {
     closeTopFrame(state);
   }
@@ -1035,7 +1093,7 @@ export function hasMeaningfulPieces(pieces: readonly InlinePiece[]): boolean {
 }
 
 /**
- * 从一端裁剪空白，跳过不显示的分类和行为开关。首个目录标记会分段，保留紧邻它的正文空格。
+ * 从一端裁剪空白，尾部注释不阻止裁剪段末换行。首个目录标记会分段，保留紧邻它的正文空格。
  * 裁剪带 `start` 的片段时同步前移起点，保证区间仍指向真实源码。
  */
 function trimSide(context: NormalizeContext, pieces: InlinePiece[], fromEnd: boolean): void {
@@ -1044,7 +1102,8 @@ function trimSide(context: NormalizeContext, pieces: InlinePiece[], fromEnd: boo
     const piece = pieces[index]!;
     if (
       piece.kind === "syntax" &&
-      (piece.syntax.type === "category" ||
+      ((fromEnd && piece.syntax.type === "comment") ||
+        piece.syntax.type === "category" ||
         (piece.syntax.type === "double-underscore" && piece.syntax !== context.explicitToc))
     ) {
       index += fromEnd ? -1 : 1;

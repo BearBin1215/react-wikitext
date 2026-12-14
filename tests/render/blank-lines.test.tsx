@@ -1,7 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { renderedParagraphs, renderView } from "../helpers/parse";
+import { getSourceText } from "@/ast";
+import { parse, renderedParagraphs, renderView } from "../helpers/parse";
 
 describe("blank lines and line breaks", () => {
+  it("keeps internal newlines but excludes paragraph separators from text and source ranges", () => {
+    const source = "A\nB\n\nC";
+    const snapshot = parse(source);
+    expect(snapshot.ast.children.map((node) => getSourceText(snapshot, node))).toEqual([
+      "A\nB",
+      "C",
+    ]);
+    expect(renderView(source)).toContain("<p>A B</p><p>C</p>");
+  });
+
   it("renders a mixed document with MediaWiki br paragraphs", () => {
     expect(
       renderedParagraphs("第一段\n\n第二段\n\n\n第三段\n\n\n\n第四段\n\n\n\n\n第五段"),
@@ -52,6 +63,8 @@ describe("blank lines and line breaks", () => {
   });
 
   it("eats comment-only lines like the preprocessor", () => {
+    expect(renderView("A\n\n<!--c-->\nB")).toContain("<p>A</p><p>B</p>");
+    expect(renderView("A\n<!--c-->\n\nB")).toContain("<p>A</p><p>B</p>");
     expect(renderedParagraphs("A\n\n<!--c-->\n\nB")).toEqual(["A", "<br/>B"]);
     expect(renderedParagraphs("A\n <!--c--> \nB")).toEqual(["A B"]);
     expect(renderedParagraphs("<!--c-->\n\n\nA")).toEqual(["<br/>", "A"]);

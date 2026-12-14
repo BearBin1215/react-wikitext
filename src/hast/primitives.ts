@@ -100,13 +100,55 @@ export function element(
   };
 }
 
+/** 显式 pre 的首个换行若紧接换行实体，站点先略去原文换行，浏览器再略去解码后的换行。 */
+function leadingPreNewlines(context: BuildContext, node: WikitextNode, value: string): number {
+  if (!value.startsWith("\n\n")) return 1;
+  if (node.type === "htmlElement" && node.children[0]) {
+    return sourceOf(context, node.children[0]).startsWith("\n&") ? 2 : 1;
+  }
+  if (node.type === "extension") {
+    const source = sourceOf(context, node);
+    return source.startsWith("\n&", source.indexOf(">") + 1) ? 2 : 1;
+  }
+  return 1;
+}
+
+/** 直接挂载与服务端渲染都只保留浏览器解析站点 HTML 后可见的换行。 */
+export function preElement(
+  context: BuildContext,
+  properties: Properties,
+  children: ElementContent[],
+  node: WikitextNode,
+): Element {
+  let start = 0;
+  let trimmed = false;
+  for (const child of children) {
+    if (child.type !== "text") break;
+    let value = child.value;
+    if (!trimmed && value.startsWith("\n")) {
+      value = value.slice(leadingPreNewlines(context, node, value));
+      trimmed = true;
+    }
+    if (value === "") {
+      start++;
+      continue;
+    }
+    // React 只为单个文本子节点补偿 HTML 解析器略去的换行。多节点时保护首段文本。
+    const first = value === child.value ? child : { ...child, value };
+    children[start] =
+      value.startsWith("\n") && start + 1 < children.length ? element("span", {}, [first]) : first;
+    break;
+  }
+  return element("pre", properties, start ? children.slice(start) : children, node);
+}
+
 /** 拆分并过滤 class 名。 */
 export function classNames(...names: string[]): string[] {
   return names.flatMap((name) => name.split(/\s+/u)).filter(Boolean);
 }
 
 /** 读取节点在所属文本源中的源码。 */
-export function sourceOf(context: BuildContext, node: WikitextNode): string {
+export function sourceOf(context: BuildContext, node: Pick<WikitextNode, "origin">): string {
   return getSourceText(context.document, node);
 }
 

@@ -1,10 +1,11 @@
 import type { Element } from "hast";
 import { renderData } from "./metadata";
 
-/** 引用区用 HAST 元数据识别，源码 HTML 无法注入。 */
+/** 响应式容器和直接输出的 `ol` 都用引用区元数据识别，源码 HTML 无法注入。 */
 export function isReferenceSection(node: Element): boolean {
   return typeof renderData(node).wikitextReferences === "string";
 }
+
 /** MediaWiki 1.43 引用区外层容器与多列 class。 */
 export const REFERENCE_WRAP_CLASS = "mw-references-wrap";
 export const REFERENCE_COLUMNS_CLASS = "mw-references-columns";

@@ -6,6 +6,7 @@ import {
   classNames,
   element,
   mark,
+  preElement,
   reportDegrade,
   sourceOf,
   sourceProperties,
@@ -62,8 +63,8 @@ export function extensionElement(
       // MediaWiki 1.43 的 nowiki 只输出纯文本，不生成包裹元素。
       return textNode(raw);
     case "pre":
-      return element(
-        "pre",
+      return preElement(
+        context,
         { className: ["wikitext-ext-pre"], dataNodeId: node.id },
         [textNode(raw)],
         node,

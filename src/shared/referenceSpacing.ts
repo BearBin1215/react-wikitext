@@ -6,6 +6,8 @@ export interface ReferenceSpacing {
   paragraphOpen: boolean;
   pending: "none" | "open" | "break";
   blankLinesAfter: number;
+  /** 后续文字处于块级边界行，空段落不能并入该行。 */
+  endsAtBlock?: boolean;
 }
 
 export const REFERENCE_SPACING = "wikitextReferenceSpacing";
@@ -23,6 +25,7 @@ export function referenceSpacing(node: WikitextNode): ReferenceSpacing | undefin
         paragraphOpen: value.paragraphOpen,
         pending: value.pending,
         blankLinesAfter: value.blankLinesAfter,
+        endsAtBlock: value.endsAtBlock === true,
       }
     : undefined;
 }

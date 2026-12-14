@@ -31,7 +31,10 @@ function firstToc(node: WikitextSyntaxNode): WikitextSyntaxNode | undefined {
 export function buildSemanticTree(
   syntax: WikitextSyntaxRoot,
   source: string,
-  options: Pick<NormalizeContext, "sourceId" | "maxDepth" | "diagnostics">,
+  options: Pick<
+    NormalizeContext,
+    "sourceId" | "maxDepth" | "diagnostics" | "countReconstructedFormat"
+  >,
 ): WikitextRoot {
   const context: NormalizeContext = {
     ...options,

@@ -271,19 +271,25 @@ function validateSyntaxTree(
   visit(root, 0);
 }
 
+function semanticNodeCounter(limit: number): () => void {
+  let count = 0;
+  return () => {
+    if (++count > limit) {
+      throw new WikitextParseError(
+        "SOURCE_TOO_COMPLEX",
+        `Semantic node count exceeds the limit of ${limit}.`,
+      );
+    }
+  };
+}
+
 function countSemanticTree(
   root: WikitextRoot,
   limits: Pick<ResolvedParseLimits, "maxSemanticNodes" | "maxDepth">,
 ): void {
-  let count = 0;
+  const countNode = semanticNodeCounter(limits.maxSemanticNodes);
   const visit = (node: unknown, depth: number): void => {
-    count++;
-    if (count > limits.maxSemanticNodes) {
-      throw new WikitextParseError(
-        "SOURCE_TOO_COMPLEX",
-        `Semantic node count exceeds the limit of ${limits.maxSemanticNodes}.`,
-      );
-    }
+    countNode();
     if (depth > limits.maxDepth) {
       throw new WikitextParseError(
         "SOURCE_TOO_COMPLEX",
@@ -309,11 +315,12 @@ function buildAst(
   try {
     const ast = buildSemanticTree(syntax, source, {
       maxDepth: limits.maxDepth,
+      countReconstructedFormat: semanticNodeCounter(limits.maxSemanticNodes),
       diagnostics,
       sourceId,
     });
-    assignSemanticIds(ast);
     countSemanticTree(ast, limits);
+    assignSemanticIds(ast);
     return ast;
   } catch (error) {
     if (error instanceof WikitextParseError) {

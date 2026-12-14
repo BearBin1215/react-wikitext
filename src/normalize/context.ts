@@ -10,8 +10,8 @@ import type { WikitextSourceId } from "../ast/sourceGraph/types";
 
 /** 块级归一化选项；只有容器需要覆盖默认行为时传入。 */
 export interface NormalizeBlockOptions {
-  /** 表格单元格以外的内容不生成段落、空行换行或缩进预格式化；块级语法仍正常解析。 */
-  readonly suppressParagraphs?: boolean;
+  /** 表格行间正文始终抑制分段和缩进。列表项与脚注内的 wiki 列表延续此状态，HTML 块可结束它。 */
+  readonly suppressParagraphs?: "table" | "listItem";
   /** 禁用行首空格预格式化；`blockquote` 内容使用。 */
   readonly disablePreformatted?: boolean;
   /**
@@ -53,6 +53,8 @@ export interface NormalizeContext {
   readonly positions: PositionIndex;
   /** 块级嵌套深度预算；超过时抛 `SOURCE_TOO_COMPLEX`，不再静默截断。 */
   readonly maxDepth: number;
+  /** 跨段重建的格式节点数可能随段数和嵌套深度相乘，在构建期间就要检查预算。 */
+  readonly countReconstructedFormat: () => void;
   /** 首个显式目录标记，其所在行按块级结构处理。 */
   readonly explicitToc: WikitextSyntaxNode | undefined;
   /** 归一化阶段产生的诊断；由解析器工厂收集进快照。 */

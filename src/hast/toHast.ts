@@ -15,6 +15,7 @@ import {
   element,
   LINK_STATE,
   mark,
+  preElement,
   REFERENCE_STATE,
   reportDegrade,
   sourceOf,
@@ -37,6 +38,7 @@ import { isBlankAscii } from "../shared/whitespace";
 import { referenceSpacing, type ReferenceSpacing } from "../shared/referenceSpacing";
 import { RENDER_MAX_HAST_NODES } from "../ast/limits";
 import type {
+  WikitextHastData,
   WikitextHastHandler,
   WikitextLinkRequest,
   WikitextResolvedLink,
@@ -231,8 +233,8 @@ function splitParagraphContent(
   converted: readonly ElementContent[],
   node: WikitextNode,
   properties: Properties,
-): ElementContent[] {
-  const paragraphs: ElementContent[] = [];
+): Element[] {
+  const paragraphs: Element[] = [];
   let inline: ElementContent[] = [];
   const flush = (): void => {
     if (inline.some((child) => child.type !== "text" || !isBlankAscii(child.value))) {
@@ -241,7 +243,7 @@ function splitParagraphContent(
     inline = [];
   };
   for (const child of converted) {
-    if (containsReferenceList(child) || (child.type === "element" && child.tagName === "p")) {
+    if (breaksParagraph(child)) {
       flush();
       paragraphs.push(child);
     } else {
@@ -252,12 +254,75 @@ function splitParagraphContent(
   return paragraphs;
 }
 
+function breaksParagraph(child: ElementContent): child is Element {
+  return child.type === "element" && (child.tagName === "p" || containsReferenceList(child));
+}
+
 /** 行内容器可以包住引用列表；其外层段落同样需要在这里断开。 */
 function containsReferenceList(node: ElementContent): boolean {
   return (
     node.type === "element" &&
     (isReferenceSection(node) || node.children.some(containsReferenceList))
   );
+}
+
+/** 只有实际输出引用区的行退出缩进块。空列表留下的空白可以延续缩进块，不能开启它。 */
+function preformattedElement(
+  context: BuildContext,
+  node: Extract<WikitextNode, { type: "preformatted" }>,
+  trailing?: ReferenceSpacing,
+): Element[] {
+  const children = convertChildren(context, node.children);
+  const pre = (content: ElementContent[]) =>
+    preElement(context, { dataNodeId: node.id }, content, node);
+  const blocks: Element[] = [];
+  let start = 0;
+  let line = 0;
+  let blankLines = 0;
+  const flushBlanks = (): void => {
+    for (let count = 2; count <= blankLines; count += 2) {
+      blocks.push(element("p", {}, [element("br", {}, [])]));
+    }
+    blankLines = 0;
+  };
+  let visible = false;
+  let block = false;
+  for (let index = 0; index <= children.length; index++) {
+    const child = children[index];
+    if (child && child.type !== "text") {
+      block ||= breaksParagraph(child);
+      visible = true;
+      continue;
+    }
+    if (child) {
+      const meta = (child.data as WikitextHastData | undefined)?.wikitext;
+      // 只按缩进语法生成的换行分行。原文标签和实体表示的空白仍是内容。
+      if (child.value !== "\n" || !meta?.generated) {
+        visible ||=
+          line > start ||
+          !meta?.origin ||
+          !isBlankAscii(child.value) ||
+          !isBlankAscii(sourceOf(context, meta));
+        continue;
+      }
+    }
+    if (visible && blankLines) flushBlanks();
+    if (block) {
+      if (line > start) blocks.push(pre(children.slice(start, line)));
+      blocks.push(...splitParagraphContent(children.slice(line, index), node, {}));
+      start = index + 1;
+    } else if (child && line === start && !visible) {
+      start = index + 1;
+      blankLines++;
+    }
+    line = index + 1;
+    visible = false;
+    block = false;
+  }
+  if (start < children.length) blocks.push(pre(start === 0 ? children : children.slice(start)));
+  if (trailing) trailing.blankLinesAfter += blankLines;
+  else flushBlanks();
+  return blocks;
 }
 
 function convertChildren(context: BuildContext, nodes: readonly WikitextNode[]): ElementContent[] {
@@ -282,9 +347,14 @@ function convertChildren(context: BuildContext, nodes: readonly WikitextNode[]):
       state.pending = state.paragraphOpen ? "break" : "open";
     }
   };
+  const addBlankLines = (state: ReferenceSpacing, lines: number): void => {
+    // 足够触发固定 HAST 预算后停止，避免插件数据带来无界循环。
+    const count = Math.min(lines, RENDER_MAX_HAST_NODES * 2);
+    for (let index = 0; index < count; index++) blankLine(state);
+  };
   for (const child of nodes) {
     const spacing =
-      child.type === "extension" && child.name === "references"
+      child.type === "paragraph" || (child.type === "extension" && child.name === "references")
         ? referenceSpacing(child)
         : undefined;
     if (gap && !spacing && isBlankParagraph(child)) {
@@ -293,7 +363,7 @@ function convertChildren(context: BuildContext, nodes: readonly WikitextNode[]):
     }
     let leadingBlank: ElementContent[] | undefined;
     if (gap && !spacing && !isIgnorableInline(child)) {
-      if (child.type === "paragraph") {
+      if (child.type === "paragraph" && !gap.endsAtBlock) {
         if (gap.pending === "break") {
           flushBlank();
         }
@@ -304,17 +374,14 @@ function convertChildren(context: BuildContext, nodes: readonly WikitextNode[]):
       }
       gap = undefined;
     }
-    const converted = convert(context, child, leadingBlank);
+    const trailing = child.type === "preformatted" ? referenceSpacing(child) : undefined;
+    const converted = convert(context, child, leadingBlank, trailing);
     if (spacing) {
       const empty = converted === null || (Array.isArray(converted) && converted.length === 0);
       if (empty) {
         gap ??= spacing;
-        blankLine(gap);
-        // 足够触发固定 HAST 预算后停止，避免插件数据带来无界循环。
-        const count = Math.min(spacing.blankLinesAfter, RENDER_MAX_HAST_NODES * 2);
-        for (let index = 0; index < count; index++) {
-          blankLine(gap);
-        }
+        gap.endsAtBlock = spacing.endsAtBlock;
+        addBlankLines(gap, 1 + spacing.blankLinesAfter);
         continue;
       }
       flushBlank();
@@ -324,6 +391,10 @@ function convertChildren(context: BuildContext, nodes: readonly WikitextNode[]):
       result.push(...converted);
     } else if (converted) {
       result.push(converted);
+    }
+    if (trailing && trailing.blankLinesAfter > 0) {
+      gap = trailing;
+      addBlankLines(gap, trailing.blankLinesAfter);
     }
   }
   flushBlank();
@@ -1009,7 +1080,7 @@ function htmlElement(
       );
     }
     if (node.tag === "pre") {
-      return element("pre", { ...properties }, children, node);
+      return preElement(context, properties, children, node);
     }
     return element(node.tag, properties, children, node);
   }
@@ -1058,6 +1129,7 @@ function convert(
   context: BuildContext,
   node: WikitextNode,
   leadingBlank?: ElementContent[],
+  trailing?: ReferenceSpacing,
 ): ElementContent | ElementContent[] | null {
   // handler 可以覆盖任意语义类型（包括内建类型）；返回 undefined 表示回退到内建规则。
   const custom = context.handlers?.[node.type] as WikitextHastHandler | undefined;
@@ -1085,7 +1157,7 @@ function convert(
     case "lineBreak":
       return element("br", {}, [], node);
     case "preformatted":
-      return element("pre", { dataNodeId: node.id }, convertChildren(context, node.children), node);
+      return preformattedElement(context, node, trailing);
     case "link":
       return linkElement(context, node);
     case "file":

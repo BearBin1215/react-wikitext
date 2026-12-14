@@ -20,6 +20,69 @@ function render(source: string, config?: ParserConfig): string {
 }
 
 describe("inline HTML pairing", () => {
+  it.each(["b", "i", "strong", "em", "code", "small", "big", "s", "u", "font"])(
+    "reconstructs <%s> in each paragraph up to its closing tag",
+    (tag) => {
+      expect(renderedParagraphs(`<${tag}>A\n\nB</${tag}>C`)).toEqual([
+        `<${tag}>A</${tag}>`,
+        `<${tag}>B</${tag}>C`,
+      ]);
+      expect(renderedParagraphs(`<${tag}>A\nB</${tag}>`)).toEqual([`<${tag}>A B</${tag}>`]);
+    },
+  );
+
+  it.each(["span", "sup", "sub"])("leaves <%s> in the first paragraph", (tag) => {
+    expect(renderedParagraphs(`<${tag}>A\n\nB</${tag}>`)).toEqual([`<${tag}>A</${tag}>`, "B"]);
+  });
+
+  it("keeps nested formatting, attributes and local source ranges across paragraph breaks", async () => {
+    const source = '<b class="x"><span><i>A\n\nB</i></span>C\n\n</b>D';
+    const snapshot = prepare(source);
+    const second = snapshot.ast.children[1];
+    expect(second && getSourceText(snapshot, second)).toBe("B</i></span>C");
+    const view = <WikitextView snapshot={snapshot} />;
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(view);
+    expect(Array.from(container.querySelectorAll("p"), (p) => p.innerHTML)).toEqual([
+      '<b class="x"><span><i>A</i></span></b>',
+      '<b class="x"><i>B</i>C</b>',
+      "D",
+    ]);
+    await expectStableHydration(container, view, "p, b, i");
+  });
+
+  it("carries formatting over extra blank lines without carrying wiki quotes", () => {
+    expect(renderedParagraphs("<b>''A\n\n\n\nB</b>\n\nC")).toEqual([
+      "<b><i>A</i></b>",
+      "<b><br/></b>",
+      "<b>B</b>",
+      "C",
+    ]);
+  });
+
+  it("keeps at most three matching formatting elements after a paragraph break", () => {
+    const root = document.createElement("div");
+    root.innerHTML = render("<b><b><b><b>A\n\nB</b>C</b>D</b>E</b>F");
+    expect(root.querySelectorAll("p")).toHaveLength(2);
+    expect(root.querySelector("p + p")?.innerHTML).toBe("<b><b><b>B</b>C</b>D</b>EF");
+  });
+
+  it("keeps explicit formatting on both sides of an empty reference line", () => {
+    expect(renderedParagraphs("<b>A\n<references/>\nB</b>C")).toEqual(["<b>A</b>", "<b>B</b>C"]);
+  });
+
+  it.each([
+    "<div><b>A\n\nB</b>\nC</div>",
+    "<div>\n<b>A\n\nB</b></div>C",
+    "<blockquote>\n<b>A\n\nB</b></blockquote>C",
+    "<b>A\n\nB</b>\n* C\nD",
+    "<b>A\n\nB</b>\n<div>C</div>\nD",
+  ])("limits reconstructed formatting to its own content in %j", (source) => {
+    const root = document.createElement("div");
+    root.innerHTML = render(source);
+    expect(Array.from(root.querySelectorAll("b"), (node) => node.textContent)).toEqual(["A", "B"]);
+  });
+
   it("pairs inline tags into real elements", () => {
     const html = render("<b>bold</b> and <i>italic</i>");
     expect(html).toContain("<b>bold</b>");
@@ -307,6 +370,83 @@ describe("block HTML pairing", () => {
 });
 
 describe("line-based paragraph breaks around block HTML", () => {
+  it.each([
+    ["<div>@</div>", ".wikitext-view > div", 0],
+    ["<center>@</center>", "center", 0],
+    ["<table><tr><td>@</td></tr></table>", "td", 0],
+    ["<blockquote>@</blockquote>", "blockquote", 1],
+    ["<ol><li>@</li></ol>", "li", 0],
+    ["<dl><dt>@</dt></dl>", "dt", 0],
+    ["<dl><dd>@</dd></dl>", "dd", 0],
+  ] as const)("keeps boundary text separated in %s", (template, selector, paragraphs) => {
+    for (const middle of [
+      "",
+      "<!--c-->\n",
+      "<!--a\nb-->\n",
+      "<references/>\n",
+      "<references/><!--x-->\n",
+      "<references/><references/>\n",
+      " <references/> <references/>\n",
+      "<!--x-->\n <references/>\n<!--y-->\n",
+    ]) {
+      const root = document.createElement("div");
+      root.innerHTML = render(template.replace("@", `A\n${middle}B`));
+      const container = root.querySelector(selector)!;
+      expect(container.textContent.replace(/ +/gu, " "), middle).toBe("A B");
+      expect(container.querySelectorAll("p"), middle).toHaveLength(paragraphs);
+    }
+  });
+
+  it("distinguishes an empty reference line from a comment or a populated list", () => {
+    expect(renderedParagraphs("<blockquote>A\n<!--c-->\n\nB</blockquote>")).toEqual(["A B"]);
+    expect(renderedParagraphs("<blockquote>A\n<references/>\n\nB</blockquote>")).toEqual([
+      "A",
+      "<br/>",
+      "B",
+    ]);
+    const root = document.createElement("div");
+    root.innerHTML = render("<blockquote>A<ref>note</ref>\n<references/>\nB</blockquote>");
+    expect(
+      Array.from(root.querySelector("blockquote")!.children, (node) => node.localName),
+    ).toEqual(["p", "div", "p"]);
+    expect(root.querySelector(".reference-text")?.textContent).toBe("note");
+  });
+
+  it.each([
+    ["<ol><li>@</li></ol>", "li"],
+    ["<dl><dt>@</dt></dl>", "dt"],
+    ["<dl><dd>@</dd></dl>", "dd"],
+    ["X<ref>@</ref>Y\n<references/>", ".reference-text"],
+    ["<blockquote>@</blockquote>", "blockquote"],
+  ])("keeps the text around a nested wiki list in %s", async (template, selector) => {
+    const view = <WikitextView snapshot={prepare(template.replace("@", "A\n* B\nC"))} />;
+    const root = document.createElement("div");
+    root.innerHTML = renderToString(view);
+    const children = root.querySelector(selector)!.childNodes;
+    expect(Array.from(children, (node) => [node.nodeName, node.textContent?.trim()])).toEqual([
+      [selector === "blockquote" ? "P" : "#text", "A"],
+      ["UL", "B"],
+      [selector === "blockquote" ? "P" : "#text", "C"],
+    ]);
+    await expectStableHydration(root, view, `${selector} > ul`);
+  });
+
+  it("resumes ordinary paragraph handling after block HTML inside a list item", () => {
+    const root = document.createElement("div");
+    root.innerHTML = render("<ol><li>A\n<div>x</div>\nB\nC\nD</li></ol>");
+    expect(
+      Array.from(root.querySelector("li")!.childNodes, (node) => [
+        node.nodeName,
+        node.textContent?.trim(),
+      ]),
+    ).toEqual([
+      ["#text", "A"],
+      ["DIV", "x"],
+      ["P", "B C"],
+      ["#text", "D"],
+    ]);
+  });
+
   it("breaks the paragraph at the start of the line containing the block tag", () => {
     expect(renderedParagraphs("上一段文字\n前文<div>块</div>")).toEqual(["上一段文字", "前文"]);
     expect(render("上一段文字\n前文<div>块</div>")).toContain("<p>前文</p><div ");

@@ -39,6 +39,18 @@ function parseError(run: () => unknown): WikitextParseError {
 }
 
 describe("parse budgets", () => {
+  it("counts reconstructed formatting once per nonempty paragraph", () => {
+    const source = "<b><i>A\n\nB\n\n</i></b>C";
+    expect(parseWikitext(source, { maxSemanticNodes: 11 }).ast.children).toHaveLength(3);
+    expect(parseError(() => parseWikitext(source, { maxSemanticNodes: 10 })).code).toBe(
+      "SOURCE_TOO_COMPLEX",
+    );
+    const many = "<b><i>".repeat(10) + "x\n\n".repeat(100);
+    expect(parseError(() => parseWikitext(many, { maxSemanticNodes: 100 })).code).toBe(
+      "SOURCE_TOO_COMPLEX",
+    );
+  });
+
   it("enforces construction budgets for many empty template parameters", () => {
     const parser = createWikiparser();
     const source = `{{T${"|".repeat(2_400)}}}`;

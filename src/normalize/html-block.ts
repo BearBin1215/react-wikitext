@@ -17,6 +17,7 @@ import { decodeRawText } from "./text";
 
 /** 这些容器允许在开闭标签行之间生成段落与缩进预格式化。 */
 const PARAGRAPH_CONTAINERS = new Set(["div", "center", "blockquote", "td", "th"]);
+const LIST_ITEMS = new Set(["li", "dt", "dd"]);
 const OPTIONAL_END_TAGS = new Set(["p", "li", "dt", "dd", "tr", "td", "th"]);
 
 interface HtmlBlockResult {
@@ -161,10 +162,11 @@ export function normalizeHtmlBlock(
       trimInlinePieces(context, piecesWithin(inner, source, contentLimit)),
       { depth: depth + 1, limit: contentLimit },
     );
-  } else if (PARAGRAPH_CONTAINERS.has(tag)) {
+  } else if (PARAGRAPH_CONTAINERS.has(tag) || (LIST_ITEMS.has(tag) && blockContent)) {
     // 标签所在行属于散落文字；blockquote 会为它们补段落，其他容器直接输出。
     children = buildBlocks(inner, contentLimit, depth + 1, {
       ...(tag === "blockquote" ? { disablePreformatted: true } : {}),
+      ...(LIST_ITEMS.has(tag) ? { suppressParagraphs: "listItem" } : {}),
       blockGapParagraphs: tag === "blockquote",
       ...(closed ? { htmlClosingBoundary: contentLimit } : {}),
       htmlBoundary: {

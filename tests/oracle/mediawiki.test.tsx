@@ -14,6 +14,10 @@ function paragraphAndHeadingText(root: ParentNode): string[] {
   return Array.from(root.querySelectorAll("p, h2"), (node) => normalizeText(node.textContent));
 }
 
+function preformattedText(root: ParentNode): string[] {
+  return Array.from(root.querySelectorAll("pre"), (node) => node.textContent);
+}
+
 function referenceNavigation(root: ParentNode): (string | null)[][] {
   return Array.from(
     root.querySelectorAll(
@@ -48,6 +52,7 @@ describe.each([fixtures, htmlFixtures])("$generator ($lang) 渲染对照", (suit
     view.normalize();
     expect(structure(view)).toEqual(structure(expected.content));
     expect(paragraphAndHeadingText(view)).toEqual(paragraphAndHeadingText(expected.content));
+    expect(preformattedText(view)).toEqual(preformattedText(expected.content));
     expect(referenceNavigation(view)).toEqual(referenceNavigation(expected.content));
     if (id.startsWith("heading")) {
       expect(headingAnchorIds(view)).toEqual(headingAnchorIds(expected.content));

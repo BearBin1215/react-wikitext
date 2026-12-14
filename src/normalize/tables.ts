@@ -142,7 +142,7 @@ export function normalizeTable(
   const collectInterstitial = (inter: WikitextSyntaxNode): void => {
     children.push(
       ...buildBlocks(inter.children, inter.range[1], depth + 1, {
-        suppressParagraphs: true,
+        suppressParagraphs: "table",
         blockGapParagraphs: false,
       }),
     );

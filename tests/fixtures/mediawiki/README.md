@@ -23,6 +23,6 @@ pnpm oracle:mediawiki http://localhost:8080/w/api.php
 
 ## 判断差异
 
-[对照测试](../../oracle/mediawiki.test.tsx)直接挂载 React 视图，合并相邻文本节点，比较标签层级、兼容类名、文本和引用导航。段落与 `h2` 另查行内内容间的空格。名称以 `heading` 开头的用例还比较主锚点和备用锚点。
+[对照测试](../../oracle/mediawiki.test.tsx)直接挂载 React 视图，合并相邻文本节点，比较标签层级、兼容类名、文本和引用导航。段落与 `h2` 另查行内内容间的空格，`pre` 逐字符比较 `textContent`。名称以 `heading` 开头的用例还比较主锚点和备用锚点。
 
-[结构比较](../../helpers/mediawikiDom.ts)会折叠空白，忽略 `wikitext-` 前缀类名和 `new`。精确的预格式化空白、链接地址、实例前缀与属性需要在[渲染测试](../../render/)中单独验证。保留有意差异的依据见[兼容性路线图](../../../.agents/docs/roadmap.md)。
+[结构比较](../../helpers/mediawikiDom.ts)会折叠空白，忽略 `wikitext-` 前缀类名和 `new`。服务端渲染后的预格式化空白、链接地址、实例前缀与属性需要在[渲染测试](../../render/)中单独验证。保留有意差异的依据见[兼容性路线图](../../../.agents/docs/roadmap.md)。
