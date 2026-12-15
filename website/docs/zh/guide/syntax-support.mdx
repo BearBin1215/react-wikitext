@@ -79,7 +79,7 @@ description: 常见 wikitext 构造在默认管线中的输出与状态速查。
 | 未知但非危险标签                                          | 降级 | 源码卡片                               | 不渲染为真实元素                                                                                    |
 | `<nowiki>`                                                | 渲染 | 纯文本                                 | 不解析链接或模板                                                                                    |
 | `<noinclude>`、`<includeonly>`、`<onlyinclude>`           | 渲染 | 按页面视图规则保留或隐藏内容           | 隐藏 `includeonly` 内容，去掉 `noinclude`/`onlyinclude` 标签后渲染内容                              |
-| `<pre>`                                                   | 渲染 | 保留空白                               | 忽略紧跟开始标签的一个换行。内部按纯文本处理，不展开 `<nowiki>` 等标签                              |
+| `<pre>`                                                   | 渲染 | 保留空白                               | 忽略紧跟开始标签的一个换行。仅无属性且无额外空白的成对 `<nowiki>` 会移除；其余形式保留              |
 | `<ref>`                                                   | 渲染 | `<sup class="reference">` + 分组引用区 | 同批命名引用复用，`group` 分组；正文冲突产生诊断                                                    |
 | `<references>`                                            | 渲染 | 分组引用区                             | 指定列表位置，可在标签内定义命名脚注。见[参考文献](./rendering.mdx#参考文献)                        |
 | `<syntaxhighlight>`                                       | 渲染 | `<pre><code class="language-*">` 原文  | 输出语言 class，不接语法高亮                                                                        |

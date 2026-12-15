@@ -880,6 +880,10 @@ function referenceNode(
   };
 }
 
+function stripPairedNowikiTags(source: string): string {
+  return source.replace(/<nowiki>([\s\S]*?)<\/nowiki>/giu, "$1");
+}
+
 function extensionNode(
   context: NormalizeContext,
   syntax: WikitextSyntaxNode,
@@ -887,6 +891,7 @@ function extensionNode(
   name: string,
 ): WikitextNode {
   const inner = childOfType(syntax, "ext-inner");
+  const raw = syntaxRaw(context, inner);
   const children: WikitextNode[] = [];
   if (name === "references" && inner) {
     for (const child of inner.children) {
@@ -906,7 +911,7 @@ function extensionNode(
     attributes: syntaxAttributes(syntax),
     selfClosing: isSelfClosingHtml(syntax),
     block: BLOCK_EXT_TAGS.has(name),
-    raw: decodeRawText(syntaxRaw(context, inner)),
+    raw: decodeRawText(name === "pre" ? stripPairedNowikiTags(raw) : raw),
     children,
     ...nodeLocation(context, { syntax }),
   };

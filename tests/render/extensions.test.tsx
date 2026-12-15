@@ -37,6 +37,30 @@ describe("extension tags", () => {
     expect(html).toContain("line 1\n  line 2");
   });
 
+  it("removes paired nowiki tags from pre while preserving literal content", () => {
+    const paired = render("<pre><nowiki>[[A]]</nowiki></pre>");
+    expect(paired).toContain("[[A]]");
+    expect(paired).not.toContain("&lt;nowiki&gt;");
+    expect(paired).not.toContain('class="wikitext-link"');
+
+    const selfClosing = render("<pre><nowiki/>X</pre>");
+    expect(selfClosing).toContain("&lt;nowiki/&gt;X");
+
+    const escaped = render("<pre>&lt;nowiki&gt;X&lt;/nowiki&gt;</pre>");
+    expect(escaped).toContain("&lt;nowiki&gt;X&lt;/nowiki&gt;");
+  });
+
+  it.each([
+    ["attributes", '<nowiki title="x">X</nowiki>'],
+    ["opening whitespace", "<nowiki >X</nowiki>"],
+    ["closing whitespace", "<nowiki>X</nowiki >"],
+  ])("keeps %s nowiki tags visible inside pre", (_name, markup) => {
+    const html = render(`<pre>${markup}</pre>`);
+    expect(html).toContain("&lt;nowiki");
+    expect(html).toContain("&lt;/nowiki");
+    expect(html).toContain("X");
+  });
+
   it("renders math and syntaxhighlight placeholders", () => {
     const math = render("<math>x^2</math>");
     expect(math).toContain('class="wikitext-math"');
