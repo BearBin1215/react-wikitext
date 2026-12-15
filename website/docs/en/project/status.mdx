@@ -22,16 +22,20 @@ Installation is covered in [Quick start](../guide/quick-start.mdx).
 This site describes the main branch and may include unreleased changes. Run `npm view react-wikitext version engines dependencies` to check the version installed by default from npm and its runtime requirements. For an existing project, use its lockfile and the metadata of the installed package. Documentation sources for older versions are available under the corresponding GitHub version tags.
 :::
 
-## Unreleased: body DOM and optional theme
+## Upgrading from 0.7.x to 0.8.0
 
-Body output now uses semantic HTML and MediaWiki classes, and the library theme requires an explicit class. This is a breaking change and requires a new minor release during 0.x.
+Version 0.8.0 uses semantic HTML and MediaWiki classes for article content. The library theme is opt-in. Review your styles, DOM selectors, and snapshot caches when upgrading. The supported Node and React versions and the default parser are unchanged.
 
 - **Enable the theme**: pages using `styles.css` must add `wikitext-theme` to `Wikitext`, `WikitextView`, or an ancestor. The root class `wikitext-view` no longer enables the theme. MediaWiki gadgets can use site styles directly.
 - **Enable library interfaces only**: import `react-wikitext/components.css` and add `wikitext-ui` to style library-specific templates, placeholders, galleries, and errors while keeping host control of body content. The full theme includes these rules, and both entries include theme variables.
 - **Adjust style priority**: body and library interface selectors use `:where()` to lower specificity, so consumers can override them with simple container selectors. Use CSS `@import … layer(...)` to opt into cascade layers when ordering reset, library, and application styles.
 - **Update selectors**: paragraphs, lists, tables, and source HTML no longer receive generic `wikitext-*` classes. References use `.reference`, `.references`, and `.mw-cite-backlink`; the TOC uses `.toc`, categories use `.catlinks`, and resolved images use compatibility classes such as `.mw-file-element`. Library-specific placeholders, errors, and galleries keep their prefixes.
 - **Heading structure**: headings use `.mw-heading > h1`–`h6`, with the primary anchor on the heading element and legacy fallback anchors in empty spans inside it. Update code that relies on `.mw-headline` or direct child relationships.
-- **Rebuild snapshots**: `RENDER_SCHEMA_VERSION` increases from `4` to `5`; old render snapshots cannot be restored. Prepare them again from parsed snapshots and update cache keys. Use the same package version on the server and client. AST and compilation schema versions are unchanged.
+- **Include the package version in cache keys and rebuild snapshots.** `RENDER_SCHEMA_VERSION` increases from `4` to `5`. Old render snapshots cannot be restored. The AST and compilation schemas are unchanged. To pick up the new parsing and expansion rules, parse or compile the original source again, then prepare fresh render snapshots. Use the same version and rendering inputs on the server and client.
+
+This release also fixes boundaries in paragraphs, preformatted text, lists, and tables. Default internal link labels decode percent escapes once, and fragments without a page name can navigate within the view. On Minerva pages with scripts enabled, the full theme starts with a collapsed TOC that expands when checked.
+
+For editor integrations, this release fixes source ranges after template filtering, table warning locations after plugins reorder content, and cancellation of preview and template requests during rapid edits.
 
 See [Styling and components](../guide/customization.mdx#styles) for examples and host styling guidance.
 
