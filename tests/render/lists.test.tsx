@@ -55,6 +55,32 @@ describe("lists", () => {
     expect(container.innerHTML.replace(/ (?:class|data-node-id)="[^"]*"/gu, "")).toBe(expected);
   });
 
+  it("keeps a shortened description under a dl even when the site emits an orphan dd", () => {
+    const root = document.createElement("div");
+    root.innerHTML = render(";: A\n: B");
+    expect(root.querySelector(".wikitext-view > dl > dt > dl > dd")?.textContent).toBe("A");
+    expect(root.querySelector(".wikitext-view > dl > dd")?.textContent).toBe("B");
+    expect(root.querySelector(".wikitext-view > dd")).toBeNull();
+  });
+
+  it("splits only the outer colon after an empty reference section or a category", () => {
+    for (const prefix of ["<references/>", "[[Category:X]]"]) {
+      const root = document.createElement("div");
+      root.innerHTML = render(`${prefix}; https://example.org : D\n; [[A:B|term]]: E`);
+      expect(
+        Array.from(root.querySelectorAll(".wikitext-view > dl > *"), (item) => [
+          item.localName,
+          item.textContent,
+        ]),
+      ).toEqual([
+        ["dt", "https://example.org"],
+        ["dd", "D"],
+        ["dt", "term"],
+        ["dd", "E"],
+      ]);
+    }
+  });
+
   it("splits definition terms at a top-level colon without requiring spaces", () => {
     const html = render(";name:Definition");
     expect(html).toContain("<dt>name</dt>");

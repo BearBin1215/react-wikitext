@@ -25,8 +25,9 @@ import {
   isBlockHtmlStart,
 } from "./html";
 import { normalizeHtmlBlock } from "./html-block";
-import { analyzePreformattedLine, invisibleRanges } from "./preformatted";
-import { categoryRemovedRanges, visibleSpans } from "./removed";
+import { isPreformattedLine } from "./preformatted";
+import { effectiveLines, isReferencesExtension } from "./lines";
+import { visibleSpans } from "./removed";
 import { SYNTAX_ONLY_TYPES } from "./syntax-types";
 import { childOfType, parseFileData, splitTarget, syntaxTextDecoded } from "./fields";
 import { fileLayoutIsBlock } from "../ast/file-options";
@@ -151,14 +152,6 @@ function specialBlock(
       );
       return { nodes: [result.node], consumedTo: result.endOffset };
     }
-    case "list":
-    case "dd": {
-      const result = normalizeList(context, node, nodes, buildBlocks, limit, depth);
-      return {
-        nodes: result.nodes,
-        consumedTo: Math.min(result.endOffset, limit),
-      };
-    }
     case "table":
       return {
         nodes: [normalizeTable(context, node, buildBlocks, depth + 1)],
@@ -218,7 +211,7 @@ const BLANK_TEXT = /^[ \t]*$/u;
  */
 type PendingParagraph = "none" | "open" | "break";
 
-/** 当前物理行的状态；跨 text token 延续，直到换行事件结束该行。 */
+/** 当前有效行的状态；跨 text token 延续，直到换行事件结束该行。 */
 interface LineState {
   /** 本行出现可见内容或块级边界。 */
   visible: boolean;
@@ -236,8 +229,6 @@ interface LineState {
   pre?: boolean;
   /** 预格式化行还需要去掉注释删除后的第一个前导空格。 */
   trim?: boolean;
-  /** 行内只有空白、注释和引用列表时，记录最后一个列表的语法节点下标。 */
-  lastReference?: number;
   /** 只含注释的预格式化行连同换行一起吞并，不向 `<pre>` 追加空行。 */
   swallow?: boolean;
 }
@@ -308,50 +299,6 @@ function isBannedHtml(node: WikitextSyntaxNode): boolean {
   return node.type === "html" && classifyHtmlTag(htmlTagName(node)) === "banned";
 }
 
-/** 行内引用列表由 HAST 阶段按实际输出分段；独占行仍保留段落边界。 */
-function isReferencesExtension(node: WikitextSyntaxNode): boolean {
-  return node.type === "ext" && htmlTagName(node) === "references";
-}
-
-/** 行首的注释和引用列表可能消失。按剩余内容判断缩进，并记录可跨过的空行。 */
-function markedParagraphLines(context: NormalizeContext, nodes: readonly WikitextSyntaxNode[]) {
-  const { positions, source } = context;
-  const lines = new Map<
-    number,
-    { last: number; lastReference?: number; indented: boolean; blank: boolean }
-  >();
-  let first = -1;
-  let last = -1;
-  let cursor = 0;
-  let lastReference: number | undefined;
-  let indented: boolean | undefined;
-  for (const [index, node] of nodes.entries()) {
-    if (node.type !== "comment" && !isReferencesExtension(node)) continue;
-    const [start, end] = node.range;
-    const line = positions.lineAt(start);
-    if (line !== last) {
-      first = line;
-      cursor = positions.lineRange(line)[0];
-      lastReference = undefined;
-      indented = undefined;
-    }
-    last = positions.lineAt(end);
-    if (first < 0 || !BLANK_TEXT.test(source.slice(cursor, start))) {
-      first = -1;
-      continue;
-    }
-    if (cursor < start) indented ??= source[cursor] === " ";
-    cursor = end;
-    if (node.type !== "comment") lastReference = index;
-    const blank = BLANK_TEXT.test(source.slice(end, positions.lineRange(last)[1]));
-    const space = indented ?? source[end] === " ";
-    if (blank || (space && (lastReference !== undefined || first !== last))) {
-      lines.set(first, { last, lastReference, indented: space, blank });
-    }
-  }
-  return lines;
-}
-
 /**
  * 节点是否属于行级分段结构：块级 HTML（含未配对的闭合标签）、块级扩展标签
  * 与块级文件。
@@ -383,17 +330,18 @@ export function normalizeBlocks(
     );
   }
   const source = context.source;
-  const { positions } = context;
   const documentRoot = depth === 0;
-  const firstLineIndex = nodes[0] ? positions.lineAt(nodes[0].range[0]) : -1;
+  const lines = effectiveLines(context, nodes, limit);
+  const effectiveStart = (offset: number) => lines.at(offset).start;
+  const firstLine = nodes[0] ? effectiveStart(nodes[0].range[0]) : -1;
   const cellFirstLine = options.cellFirstLine === true;
   const blockGapParagraphs = options.blockGapParagraphs !== false;
   let suppressParagraphs = options.suppressParagraphs;
   const boundaryLines = new Set<number>();
   if (options.htmlBoundary) {
-    boundaryLines.add(positions.lineAt(options.htmlBoundary.open));
+    boundaryLines.add(effectiveStart(options.htmlBoundary.open));
     if (options.htmlBoundary.close !== undefined) {
-      boundaryLines.add(positions.lineAt(options.htmlBoundary.close));
+      boundaryLines.add(effectiveStart(options.htmlBoundary.close));
     }
   }
   let cellFirstLineOpen = cellFirstLine;
@@ -405,20 +353,16 @@ export function normalizeBlocks(
   let referenceGap: ReferenceSpacing | undefined;
   // 文档首行的注释不吞并换行；子容器的首行由开标签、表格分隔符或列表标记占据，第一个换行只结束该行。
   let line: LineState = lineState(!documentRoot, false);
-  // 分类链接与其左侧的换行不参与行级分段；这些字符在文本片段与预格式化判定中一并忽略。
-  const removed = categoryRemovedRanges(source, nodes);
-  const invisible = invisibleRanges(nodes, removed);
   // 散落文字可以延续到仍含块级结构的后续行；预先标记这些行，行尾据此判断是否延续。
   const blockLines = new Set(boundaryLines);
-  const markedLines = markedParagraphLines(context, nodes);
   for (const node of nodes) {
     if (node === context.explicitToc) {
-      // 保留整行行内语法以支持跨标记的格式，同时断开前后物理行。
-      const tocLine = positions.lineAt(node.range[0]);
+      // 保留整行行内语法以支持跨标记的格式，同时断开前后有效行。
+      const tocLine = effectiveStart(node.range[0]);
       boundaryLines.add(tocLine);
       blockLines.add(tocLine);
     } else if (breaksParagraphLine(context, node)) {
-      blockLines.add(positions.lineAt(node.range[0]));
+      blockLines.add(effectiveStart(node.range[0]));
     }
   }
   // 预格式化块的收集状态放在持有对象里：闭包改写字段不受局部窄化影响。
@@ -500,14 +444,14 @@ export function normalizeBlocks(
   };
 
   /**
-   * 判定当前物理行是否按行首空格进入预格式化；每行只判定一次。
+   * 每个有效行只在首个节点或文本片段处判定缩进。
    */
   const beginLine = (offset: number): boolean => {
     if (line.pre !== undefined) {
       return line.pre;
     }
-    const lineIndex = positions.lineAt(offset);
-    if (boundaryLines.has(lineIndex) && !line.detached) {
+    const current = lines.at(offset);
+    if (boundaryLines.has(current.start) && !line.detached) {
       // 容器边界和首个显式目录所在行会结束此前各行的段落。
       flush();
       if (referenceGap) referenceGap.endsAtBlock = true;
@@ -515,31 +459,21 @@ export function normalizeBlocks(
       paragraphOpen = false;
       line.detached = true;
     }
-    const [lineStart, lineEnd] = positions.lineRange(lineIndex);
-    const marked = markedLines.get(lineIndex);
-    if (marked?.blank) line.lastReference = marked.lastReference;
     const suppressed =
-      blockLines.has(lineIndex) ||
+      blockLines.has(current.start) ||
       options.disablePreformatted === true ||
       suppressParagraphs !== undefined ||
-      (cellFirstLine && lineIndex === firstLineIndex);
-    const preOpen = pre.current !== null;
-    if (suppressed) {
-      line.pre = false;
-    } else if (marked) {
-      line.swallow = marked.blank && marked.lastReference === undefined;
-      line.pre = line.swallow ? preOpen : marked.indented && (preOpen || !marked.blank);
-    } else {
-      const analysis = analyzePreformattedLine(context, invisible, lineStart, lineEnd, preOpen);
-      line.pre = analysis.pre;
-      line.swallow = analysis.commentOnly;
-    }
-    if (line.pre && !line.swallow) {
-      const active = (pre.current ??= openPre(lineStart, lineEnd));
-      active.end = Math.max(active.end, lineEnd);
+      (cellFirstLine && current.start === firstLine);
+    line.pre = !suppressed && isPreformattedLine(current, pre.current !== null);
+    if (line.pre && current.commentOnly) {
+      // 注释独占行被预处理器连同换行删除，已打开的 `<pre>` 直接延续到下一行。
+      line.swallow = true;
+    } else if (line.pre) {
+      const active = (pre.current ??= openPre(current.start, current.end));
+      active.end = Math.max(active.end, current.end);
       active.awaitingNewline = true;
       line.trim = true;
-    } else if (!line.pre && pre.current) {
+    } else if (pre.current) {
       closePre();
     }
     return line.pre;
@@ -612,27 +546,20 @@ export function normalizeBlocks(
   // 两个块级行之间可跨过一个空行。注释行不计数，独占行的引用列表若无输出则占一个空行。
   let bareThrough = -1;
   const bareRunContinues = (newlineOffset: number): boolean => {
-    let lineIndex = positions.lineAt(newlineOffset + 1);
-    if (lineIndex <= bareThrough) return true;
+    let offset = newlineOffset + 1;
+    if (offset <= bareThrough) return true;
     let blanks = 0;
-    while (lineIndex < positions.lineCount) {
-      const [start, end] = positions.lineRange(lineIndex);
-      if (start >= limit) {
-        return false;
+    while (offset < limit) {
+      const next = lines.at(offset);
+      if (!next.commentOnly) {
+        if (!BLANK_TEXT.test(next.text)) {
+          if (!blockLines.has(next.start)) return false;
+          bareThrough = next.start;
+          return true;
+        }
+        if (++blanks > 1) return false;
       }
-      const gap = markedLines.get(lineIndex);
-      if (gap?.blank) {
-        if (gap.lastReference !== undefined) blanks++;
-        lineIndex = gap.last;
-      } else if (BLANK_TEXT.test(source.slice(start, Math.min(end, limit)))) {
-        blanks++;
-      } else {
-        if (!blockLines.has(lineIndex)) return false;
-        bareThrough = lineIndex;
-        return true;
-      }
-      if (blanks > 1) return false;
-      lineIndex++;
+      offset = next.end + 1;
     }
     return false;
   };
@@ -746,8 +673,7 @@ export function normalizeBlocks(
   const addTextSpan = (node: WikitextSyntaxNode, start: number, end: number): void => {
     const text = source.slice(start, end);
     for (const segment of splitTextLines(text, start)) {
-      if (cellFirstLineOpen && positions.lineAt(segment.start) > firstLineIndex) {
-        // 首行在跨行节点内部结束：按物理行近似，把已缓冲内容作为首行内容直接输出。
+      if (cellFirstLineOpen && effectiveStart(segment.start) > firstLine) {
         endCellFirstLine();
       }
       if (beginLine(segment.start)) {
@@ -789,7 +715,7 @@ export function normalizeBlocks(
 
   /** 按剥离区间切分后逐段处理文本；被剥离的换行不结束当前行。 */
   const addText = (node: WikitextSyntaxNode, start: number, end: number): void => {
-    for (const [from, to] of visibleSpans(start, end, removed)) {
+    for (const [from, to] of visibleSpans(start, end, lines.removed)) {
       addTextSpan(node, from, to);
     }
   };
@@ -814,7 +740,7 @@ export function normalizeBlocks(
       continue;
     }
 
-    if (cellFirstLineOpen && positions.lineAt(node.range[0]) > firstLineIndex) {
+    if (cellFirstLineOpen && effectiveStart(node.range[0]) > firstLine) {
       endCellFirstLine();
     }
 
@@ -827,21 +753,29 @@ export function normalizeBlocks(
       continue;
     }
 
-    // 同一段散落文字里的引用列表留在行内，准备阶段仅在实际输出列表时分开两侧文字。
-    const references = isReferencesExtension(node);
-    if (references && (line.detached || suppressParagraphs || line.lastReference === undefined)) {
+    const current = lines.at(node.range[0]);
+    const startsList = node === current.listStart;
+    // 同一段散落文字里的引用区留在行内，准备阶段仅在实际输出引用区时分开两侧文字。
+    const references = !startsList && isReferencesExtension(node);
+    if (
+      references &&
+      (line.detached || suppressParagraphs || current.lastReference === undefined)
+    ) {
       markVisible();
       buffer.push(...piecesFromNodes([node]));
       continue;
     }
-    // 同行列表共用一个空行位置，只有整行都没有输出时才计数。
     let special: SpecialResult | "skip" | undefined;
-    if (references && line.lastReference !== undefined && line.lastReference > index) {
-      const group = nodes.slice(index, line.lastReference + 1);
+    if (startsList) {
+      const result = normalizeList(context, node, nodes, buildBlocks, lines, limit, depth);
+      special = { nodes: result.nodes, consumedTo: result.endOffset };
+    } else if (references && current.lastReference !== undefined && current.lastReference > index) {
+      // 同行引用区共用一个空行位置，只有整行都没有输出时才计数。
+      const group = nodes.slice(index, current.lastReference + 1);
       const children = normalizeInlineSyntax(context, group, { depth, limit });
       special = {
         nodes: [paragraphNode(context, children)],
-        consumedTo: nodes[line.lastReference]!.range[1],
+        consumedTo: nodes[current.lastReference]!.range[1],
       };
     } else {
       special = specialBlock(
@@ -875,8 +809,7 @@ export function normalizeBlocks(
       } else {
         // MediaWiki 按行应用段落规则：块级结构出现在一行中间时，段落从该行行首断开，
         // 标签前的本行文字按容器的散落文字规则输出。
-        const boundary = positions.lineRange(positions.lineAt(node.range[0]))[0];
-        const [head, tail] = splitBufferAt(buffer, boundary);
+        const [head, tail] = splitBufferAt(buffer, current.start);
         buffer = head;
         flush();
         buffer = tail;
@@ -899,7 +832,7 @@ export function normalizeBlocks(
       }
       // 列表等结构会连同行尾换行一起结束，下一段文本从新行开始；其余块级行的换行仍留在后续文本里。
       const blockEnd = special.consumedTo ?? node.range[1];
-      if (cellFirstLineOpen && positions.lineAt(blockEnd - 1) > firstLineIndex) {
+      if (cellFirstLineOpen && effectiveStart(blockEnd - 1) > firstLine) {
         // 块级结构本身跨过首行，单元格首行到此结束。
         endCellFirstLine();
       }
@@ -915,8 +848,7 @@ export function normalizeBlocks(
     if (isBlockHtmlClosing(node)) {
       // 未配对的块级闭合标签同样从行首断开段落；标签前后的本行文字连续输出。
       if (!line.detached) {
-        const boundary = positions.lineRange(positions.lineAt(node.range[0]))[0];
-        const [head, tail] = splitBufferAt(buffer, boundary);
+        const [head, tail] = splitBufferAt(buffer, current.start);
         buffer = head;
         flush();
         buffer = tail;

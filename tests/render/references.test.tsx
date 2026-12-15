@@ -563,6 +563,50 @@ describe("references", () => {
     },
   );
 
+  it("resolves list prefixes once per batch after restoring the parsed snapshot", async () => {
+    const source = "# A\n<references/># B<ref>x\ny</ref>\n<references/>## [[Page|C]]\n# D";
+    const original = parse(source, { retainSyntax: false });
+    const restored = restoreWikitextSnapshot(
+      JSON.parse(JSON.stringify(serializeWikitextSnapshot(original))),
+    );
+    const targets: string[] = [];
+    const prepared = prepareWikitext(restored, {
+      resolveLink: ({ target }) => {
+        targets.push(target);
+        return { href: `/wiki/${target}` };
+      },
+    });
+    expect(targets).toEqual(["Page"]);
+    expect(prepared.ast).toEqual(original.ast);
+    const view = <WikitextView snapshot={prepared} />;
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(view);
+    expect(
+      Array.from(container.querySelectorAll(".wikitext-view > *"), (child) => child.localName),
+    ).toEqual(["ol", "div", "p", "ol"]);
+    expect(
+      Array.from(
+        container.querySelectorAll(".wikitext-view > ol > li"),
+        (item) => item.textContent,
+      ),
+    ).toEqual(["A", "B[1]", "D"]);
+    expect(container.querySelector(".mw-references-wrap + p")?.textContent).toBe("## C");
+    expect(container.querySelectorAll("ol.references > li")).toHaveLength(1);
+    await expectStableHydration(container, view, "ol, li, p, a, sup.reference");
+  });
+
+  it("keeps block HTML out of the paragraph after a populated reference section", async () => {
+    const view = (
+      <WikitextView
+        snapshot={prepareWikitext(parse("A<ref>n</ref>\n<references/># A <div>B</div> C"))}
+      />
+    );
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(view);
+    expect(container.querySelector(".mw-references-wrap + p + div + p")?.textContent).toBe(" C");
+    await expectStableHydration(container, view, "p, div, ol.references");
+  });
+
   it("reports conflicting directions even when the first use has no content", () => {
     const root = new JSDOM(
       render('<ref name="x" dir="rtl"/><ref name="x" dir="ltr">body</ref><references/>'),

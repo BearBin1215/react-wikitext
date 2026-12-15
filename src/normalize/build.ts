@@ -3,7 +3,7 @@ import { createPositionIndex } from "../ast/position";
 import { nodeLocation, type NormalizeContext } from "./context";
 import { normalizeBlocks } from "./blocks";
 
-/** 只用源码中的首个目录标记确定物理行边界。准备阶段按插件处理后的语义树独立定位目录。 */
+/** 只用源码中的首个目录标记确定有效行边界。准备阶段按插件处理后的语义树独立定位目录。 */
 function firstToc(node: WikitextSyntaxNode): WikitextSyntaxNode | undefined {
   if (
     node.type === "template" ||

@@ -44,6 +44,8 @@ export interface ReferenceGroupState {
 /** 整篇文档的引用收集状态。 */
 export interface ReferenceState {
   readonly groups: Map<string, ReferenceGroupState>;
+  /** 需要移到所有外层 wiki 列表之外的引用区和同行正文。 */
+  readonly listBreaks: Set<ElementContent>;
   buildingList: boolean;
   nextKey: number;
 }

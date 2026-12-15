@@ -68,11 +68,16 @@ export function categoryRemovedRanges(
     }
     ranges.push({ start: stripStart(source, nodes, index) ?? node.range[0], end: node.range[1] });
   }
+  return mergeRanges(ranges);
+}
+
+/** 合并相交区间。相邻但不重叠的行组之间仍有外层换行。 */
+export function mergeRanges(ranges: RemovedRange[], adjacent = true): RemovedRange[] {
   ranges.sort((left, right) => left.start - right.start);
   const merged: RemovedRange[] = [];
   for (const range of ranges) {
     const last = merged.at(-1);
-    if (last && range.start <= last.end) {
+    if (last && (range.start < last.end || (adjacent && range.start === last.end))) {
       if (range.end > last.end) {
         merged[merged.length - 1] = { start: last.start, end: range.end };
       }
@@ -83,20 +88,17 @@ export function categoryRemovedRanges(
   return merged;
 }
 
-/**
- * 按终点二分查找区间：返回第一个 `end` 超过 `offset` 的下标。
- * 区间按起点升序时它之后的区间都可能覆盖 `offset`，调用方仍需逐个判断起点。
- * 不可见区间的行内裁剪共用这套查找。
- */
+/** 语法节点和合并后的区间均按终点有序。返回第一个终点超过 offset 的下标。 */
 export function firstRangeEndingAfter(
-  ranges: readonly { readonly end: number }[],
+  ranges: readonly RemovedRange[] | readonly WikitextSyntaxNode[],
   offset: number,
 ): number {
   let low = 0;
   let high = ranges.length;
   while (low < high) {
     const middle = (low + high) >>> 1;
-    if (ranges[middle]!.end <= offset) {
+    const range = ranges[middle]!;
+    if (("range" in range ? range.range[1] : range.end) <= offset) {
       low = middle + 1;
     } else {
       high = middle;
@@ -116,10 +118,8 @@ export function visibleSpans(
   }
   const spans: Array<[number, number]> = [];
   let cursor = start;
-  for (const range of removed) {
-    if (range.end <= cursor) {
-      continue;
-    }
+  for (let index = firstRangeEndingAfter(removed, start); index < removed.length; index++) {
+    const range = removed[index]!;
     if (range.start >= end) {
       break;
     }
@@ -132,10 +132,4 @@ export function visibleSpans(
     spans.push([cursor, end]);
   }
   return spans;
-}
-
-/** 该偏移是否落在剥离区间内；用于判断某个换行是否已被剥离。 */
-export function isRemovedOffset(removed: readonly RemovedRange[], offset: number): boolean {
-  const range = removed[firstRangeEndingAfter(removed, offset)];
-  return range !== undefined && range.start <= offset && offset < range.end;
 }

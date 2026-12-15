@@ -9,9 +9,6 @@ import {
 
 type HtmlKind = "void" | "inline" | "block" | "banned" | "drop" | "unknown";
 
-/** 块级标签的正则表达式片段，供行级预格式化判定复用。 */
-export const BLOCK_TAG_SOURCE = [...BLOCK_HTML_TAGS].join("|");
-
 export function classifyHtmlTag(tag: string): HtmlKind {
   const name = tag.toLowerCase();
   if (DROP_HTML_TAGS.has(name)) {

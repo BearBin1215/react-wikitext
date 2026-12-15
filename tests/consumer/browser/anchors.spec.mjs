@@ -87,3 +87,30 @@ test("@consumer links, references, and page-less fragments navigate within the o
   await expect(page).toHaveURL(/\/wiki\/Target$/u);
   await expect(page.locator("body")).toContainText("target page");
 });
+
+test("@consumer multiline footnotes keep list numbering and backlinks in their own view", async ({
+  page,
+}) => {
+  const source =
+    "__NOTOC__# A<ref>\n* x\n* y\n</ref>B\n<!--a\nb--># C\n<references/>\n;: A\n;; B : C";
+  const snapshot = prepareWikitext(parseWikitext(source, { pageName: "Demo" }));
+  await page.goto("/health");
+  await page.setContent(`<html lang="en"><body>${renderViews(snapshot)}</body></html>`);
+  /* oxlint-disable no-await-in-loop -- 每次点击都要先验证当前实例的 :target。 */
+  for (const [index, prefix] of prefixes.entries()) {
+    const view = page.locator(".wikitext-view").nth(index);
+    await expect(view.locator(":scope > ol:not(.references)")).toHaveCount(1);
+    await expect(view.locator(":scope > ol > li")).toHaveText(["A[1]B", "C"]);
+    await expect(view.locator(":scope > dl > dt > dl > dd")).toHaveText("A");
+    await expect(view.locator(":scope > dl > dt + dt")).toHaveText("B");
+    await expect(view.locator(":scope > dl > dd")).toHaveText("C");
+    const marker = view.locator(":scope > ol > li > sup.reference");
+    await marker.locator("a").click();
+    await expect(page.locator(":target")).toHaveAttribute("id", `${prefix}cite_note-1`);
+    await expect(page.locator(":target .reference-text > ul > li")).toHaveText(["x", "y"]);
+    await view.locator(".mw-cite-backlink a").click();
+    await expect(marker).toHaveAttribute("id", `${prefix}cite_ref-1`);
+    await expect(page.locator(":target")).toHaveAttribute("id", `${prefix}cite_ref-1`);
+  }
+  /* oxlint-enable no-await-in-loop */
+});

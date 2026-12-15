@@ -113,15 +113,13 @@ export function normalizeHtmlBlock(
   }
 
   const blockContent = needsBlockNormalization(inner);
-  const preformattedContent =
-    allowsIndentPre(tag) && hasPreformattedLine(context, inner, contentLimit);
   if (
     PARAGRAPH_CONTAINERS.has(tag) &&
     tag !== "td" &&
     tag !== "th" &&
     !closed &&
     !blockContent &&
-    !preformattedContent
+    !(allowsIndentPre(tag) && hasPreformattedLine(context, inner, contentLimit))
   ) {
     return {
       node: {
@@ -176,16 +174,15 @@ export function normalizeHtmlBlock(
     });
   } else if (kind === "block") {
     // 列表等容器抑制普通分段；内部块级结构仍可能改变后续行的分段状态。
-    children =
-      blockContent || preformattedContent
-        ? buildBlocks(inner, contentLimit, depth + 1, {
-            blockGapParagraphs: false,
-            ...(closed ? { htmlClosingBoundary: contentLimit } : {}),
-          })
-        : normalizeInlinePieces(
-            context,
-            trimInlinePieces(context, piecesWithin(inner, source, contentLimit)),
-          );
+    children = blockContent
+      ? buildBlocks(inner, contentLimit, depth + 1, {
+          blockGapParagraphs: false,
+          ...(closed ? { htmlClosingBoundary: contentLimit } : {}),
+        })
+      : normalizeInlinePieces(
+          context,
+          trimInlinePieces(context, piecesWithin(inner, source, contentLimit)),
+        );
   } else {
     children = [];
   }

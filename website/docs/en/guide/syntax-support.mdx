@@ -35,6 +35,10 @@ With `/expand`, resolvers, `handlers`, or component overrides, output changes. R
 | Ambiguous nesting in wikitext tables | Degrade | Source card                           | Start the inner `{\|` on a new line. Nested HTML `<table>` elements also work.   |
 | `data-*` on tables                   | Render  | Safe values kept                      | Reserved names such as `data-node-id` are rejected                               |
 
+Footnotes, link labels, and `nowiki` content can span multiple lines within a list item without interrupting the numbering. A new line of ordinary text ends the list.
+
+Leading comments, `__NOTOC__`, and an empty `<references/>` leave the following list marker or indentation intact. If `<references/>` displays notes, markers such as `*` and `#` immediately after it on the same line appear as plain text.
+
 ## Links and media
 
 | Construct                     | Status      | Default output                               | Notes                                                                  |

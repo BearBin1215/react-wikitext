@@ -35,7 +35,12 @@ import { applyTableLayout } from "./tableLayout";
 import { clampDimension, sanitizeHref, sanitizeImageUrl } from "./sanitize";
 import { isExternalHref } from "../shared/url";
 import { isBlankAscii } from "../shared/whitespace";
-import { referenceSpacing, type ReferenceSpacing } from "../shared/referenceSpacing";
+import { BLOCK_HTML_TAGS } from "../shared/html-tags";
+import {
+  referencePrefix,
+  referenceSpacing,
+  type ReferenceSpacing,
+} from "../shared/referenceSpacing";
 import { RENDER_MAX_HAST_NODES } from "../ast/limits";
 import type {
   WikitextHastData,
@@ -228,7 +233,7 @@ function paragraphElement(
   return splitParagraphContent(converted, node, {});
 }
 
-/** 在非空引用列表处分段，保留段落属性与来源，避免生成 <p><div>。 */
+/** 在引用区等块级内容处分段，保留段落属性与来源，避免生成 <p><div>。 */
 function splitParagraphContent(
   converted: readonly ElementContent[],
   node: WikitextNode,
@@ -242,8 +247,13 @@ function splitParagraphContent(
     }
     inline = [];
   };
+  // 还原为正文的列表项可能含同行块级 HTML。普通段落里的目录占位需保留至 finalize。
+  const listLine =
+    node.type === "listItem" ||
+    node.type === "definitionTerm" ||
+    node.type === "definitionDescription";
   for (const child of converted) {
-    if (breaksParagraph(child)) {
+    if (breaksParagraph(child, listLine)) {
       flush();
       paragraphs.push(child);
     } else {
@@ -254,8 +264,13 @@ function splitParagraphContent(
   return paragraphs;
 }
 
-function breaksParagraph(child: ElementContent): child is Element {
-  return child.type === "element" && (child.tagName === "p" || containsReferenceList(child));
+function breaksParagraph(child: ElementContent, listLine = false): child is Element {
+  return (
+    child.type === "element" &&
+    (child.tagName === "p" ||
+      (listLine && (BLOCK_HTML_TAGS.has(child.tagName) || child.tagName === "hr")) ||
+      containsReferenceList(child))
+  );
 }
 
 /** 行内容器可以包住引用列表；其外层段落同样需要在这里断开。 */
@@ -946,26 +961,85 @@ function argumentElement(
   );
 }
 
+/** `;; T: D` 的释义可嵌在同一行打开的子列表内。去掉这些外壳，后续行仍保留原有层级。 */
+function unwrapDescription(children: ElementContent[], levels: number): ElementContent[] {
+  const list = children[0];
+  if (!levels || !list || !isWikiList(list)) return children;
+  const first = list.children[0];
+  if (first?.type !== "element") return children;
+  const body = unwrapDescription(first.children, levels - 1);
+  const rest = list.children.slice(1);
+  return [...body, ...(rest.length ? [{ ...list, children: rest }] : []), ...children.slice(1)];
+}
+
+/** 引用区打断嵌套列表时，逐层拆开容器，直到引用区与最外层列表并列。 */
 function listElement(
   context: BuildContext,
-  node: Extract<
-    WikitextNode,
-    { type: "list" | "listItem" | "definitionList" | "definitionTerm" | "definitionDescription" }
-  >,
-): Element {
-  if (node.type === "definitionList") {
-    return element("dl", {}, convertChildren(context, node.children), node);
+  node: Extract<WikitextNode, { type: "list" | "definitionList" }>,
+): ElementContent[] {
+  const tag = node.type === "definitionList" ? "dl" : node.ordered ? "ol" : "ul";
+  const breaks = context[REFERENCE_STATE].listBreaks;
+  const output: ElementContent[] = [];
+  let items: ElementContent[] = [];
+  const flush = (): void => {
+    if (items.length) output.push(element(tag, {}, items, node));
+    items = [];
+  };
+  for (let index = 0; index < node.children.length; index++) {
+    const item = node.children[index]!;
+    const converted = convert(context, item);
+    if (Array.isArray(converted)) {
+      items.push(...converted);
+      continue;
+    }
+    if (!converted) continue;
+    if (converted.type !== "element") {
+      items.push(converted);
+      continue;
+    }
+    let children = converted.children;
+    const prefix = referencePrefix(item);
+    if (prefix && children[0]?.type === "element" && isReferenceSection(children[0])) {
+      // 先转换再判断，避免预估脚注分组、重复消费脚注或重复调用链接回调。
+      let end = 1;
+      for (; end < children.length; end++) {
+        const child = children[end]!;
+        if (child.type !== "element" || !isReferenceSection(child)) break;
+      }
+      const body = [textNode(prefix.prefix), ...children.slice(end)];
+      const next = node.children[index + 1];
+      if (prefix.separator && next?.type === "definitionDescription") {
+        index++;
+        const description = convertChildren(context, next.children);
+        body.push(textNode(prefix.separator), ...unwrapDescription(description, prefix.levels));
+      }
+      const tail = body.findIndex((child) => isWikiList(child) || breaks.has(child));
+      const line = tail < 0 ? body : body.slice(0, tail);
+      const interrupted = [...children.slice(0, end), ...splitParagraphContent(line, item, {})];
+      for (const part of interrupted) breaks.add(part);
+      children = tail < 0 ? interrupted : [...interrupted, ...body.slice(tail)];
+    }
+    if (!breaks.size || !children.some((child) => breaks.has(child))) {
+      items.push(converted);
+      continue;
+    }
+    let start = 0;
+    for (const [position, child] of children.entries()) {
+      if (!breaks.has(child)) continue;
+      if (position > start) items.push({ ...converted, children: children.slice(start, position) });
+      flush();
+      output.push(child);
+      start = position + 1;
+    }
+    if (start < children.length) items.push({ ...converted, children: children.slice(start) });
   }
-  if (node.type === "listItem") {
-    return element("li", {}, convertChildren(context, node.children), node);
-  }
-  if (node.type === "definitionTerm") {
-    return element("dt", {}, convertChildren(context, node.children), node);
-  }
-  if (node.type === "definitionDescription") {
-    return element("dd", {}, convertChildren(context, node.children), node);
-  }
-  return element(node.ordered ? "ol" : "ul", {}, convertChildren(context, node.children), node);
+  flush();
+  return output;
+}
+
+function isWikiList(child: ElementContent): child is Element {
+  const type = (child.data as WikitextHastData | undefined)?.wikitext?.type;
+  return child.type === "element" && (type === "list" || type === "definitionList");
 }
 
 function tableElement(
@@ -1163,11 +1237,14 @@ function convert(
     case "file":
       return imageElement(context, node);
     case "list":
-    case "listItem":
     case "definitionList":
-    case "definitionTerm":
-    case "definitionDescription":
       return listElement(context, node);
+    case "listItem":
+      return element("li", {}, convertChildren(context, node.children), node);
+    case "definitionTerm":
+      return element("dt", {}, convertChildren(context, node.children), node);
+    case "definitionDescription":
+      return element("dd", {}, convertChildren(context, node.children), node);
     case "table":
       return tableElement(context, node);
     case "tableRow":
@@ -1239,7 +1316,12 @@ function convert(
  * @param input 转换输入。
  */
 export function toHast(input: WikitextToHastInput): WikitextToHastResult {
-  const state: ReferenceState = { groups: new Map(), buildingList: false, nextKey: 0 };
+  const state: ReferenceState = {
+    groups: new Map(),
+    buildingList: false,
+    nextKey: 0,
+    listBreaks: new Set(),
+  };
   const linkState: LinkState = { nextAutonumber: 1 };
   const symbols = scanSymbols(input.ast);
   const toc: WikitextTocMode =

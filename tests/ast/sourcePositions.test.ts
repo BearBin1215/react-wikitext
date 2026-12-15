@@ -95,6 +95,70 @@ describe("semantic source positions", () => {
     expect(getSourceText(document, text)).toBe("hello");
   });
 
+  it.each([false, true])(
+    "keeps multiline list content on its own source ranges (retainSyntax=%s)",
+    (retainSyntax) => {
+      const source =
+        "# A<ref>x\ny</ref>B\n# A<!--x\ny-->B\n# A<includeonly>x\ny</includeonly>B\n# A<nowiki>x\ny</nowiki>B\n# [[Test|a\nb]]\nplain";
+      const parsed = parse(source, { retainSyntax });
+      const snapshot = restoreWikitextSnapshot(serializeWikitextSnapshot(parsed));
+      const [list, paragraph] = snapshot.ast.children;
+      if (list?.type !== "list" || !paragraph) throw new Error("expected a list followed by text");
+      expect(list.ordered).toBe(true);
+      expect(list.children.map((item) => getSourceText(snapshot, item))).toEqual([
+        "A<ref>x\ny</ref>B",
+        "A<!--x\ny-->B",
+        "A<includeonly>x\ny</includeonly>B",
+        "A<nowiki>x\ny</nowiki>B",
+        "[[Test|a\nb]]",
+      ]);
+      expect(
+        list.children.map(
+          (item) =>
+            item.type === "listItem" &&
+            item.children.map((child) => [child.type, getSourceText(snapshot, child)]),
+        ),
+      ).toEqual([
+        [
+          ["text", "A"],
+          ["reference", "<ref>x\ny</ref>"],
+          ["text", "B"],
+        ],
+        [
+          ["text", "A"],
+          ["comment", "<!--x\ny-->"],
+          ["text", "B"],
+        ],
+        [
+          ["text", "A"],
+          ["text", "B"],
+        ],
+        [
+          ["text", "A"],
+          ["extension", "<nowiki>x\ny</nowiki>"],
+          ["text", "B"],
+        ],
+        [["link", "[[Test|a\nb]]"]],
+      ]);
+      expect(getSourceText(snapshot, paragraph)).toBe("plain");
+    },
+  );
+
+  it("keeps hidden prefixes once and maps definition text back to its source", () => {
+    const snapshot = parse(
+      "# A\n__NOTOC__# B\n<!--u\nv--># C\n<references/>; [[A:B|label]]: D\nnext",
+    );
+    const nodes = flattenNodes(snapshot.ast);
+    expect(
+      nodes
+        .filter((node) => ["behaviorSwitch", "comment", "extension"].includes(node.type))
+        .map((node) => getSourceText(snapshot, node)),
+    ).toEqual(["__NOTOC__", "<!--u\nv-->", "<references/>"]);
+    expect(
+      nodes.filter((node) => node.type === "text").map((node) => getSourceText(snapshot, node)),
+    ).toEqual(["A", "B", "C", "label", "D", "next"]);
+  });
+
   it("ends a list at a non-list line and keeps both text ranges exact", () => {
     const source = "* a\nb";
     const document = parse(source);
