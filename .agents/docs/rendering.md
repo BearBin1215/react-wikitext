@@ -36,7 +36,7 @@
 
 整份 HAST 还有独立的节点数和深度限制。最终整理后若节点过多，[补位降级](../../src/hast/fillerFallback.ts)仅可移除语义 wiki 表格每行末尾连续的空补位格。保留实际内容、带节点身份的单元格和 HTML 表格的补位格。每张受影响的表格产生一条 `TABLE_FILLER_BUDGET_EXCEEDED` 警告。省略后仍超限或深度超限时，准备失败。
 
-改动布局时分别验证[表题顺序和行组](../../tests/render/table-captions.test.tsx)、[预算与快照往返](../../tests/pipeline/snapshot.test.ts)和[浏览器滚动区域](../../tests/consumer/browser/budget.spec.ts)。插件重排后的警告定位见[已知问题](./known-issues.md#表格补位警告可能指向错误的表格)。
+改动布局时分别验证[表题顺序和行组](../../tests/render/table-captions.test.tsx)、[预算与快照往返](../../tests/pipeline/snapshot.test.ts)和[浏览器滚动区域](../../tests/consumer/browser/budget.spec.ts)。补位警告从当前表格的 HAST 元数据读取来源。插件重排后，不能用工作树的节点编号查询原始解析树。
 
 ### 链接、文件和扩展标签
 

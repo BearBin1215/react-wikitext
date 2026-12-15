@@ -218,6 +218,43 @@ test.describe("@a11y", () => {
     expect(errors).toEqual([]);
   });
 
+  test("the full theme follows Minerva's scripted TOC toggle without affecting other skins", async ({
+    page,
+  }) => {
+    await page.goto("/a11y/");
+    const toc = page.locator("#second-toc");
+    const link = toc.getByRole("link", { name: /Alpha/u, includeHidden: true });
+    const label = toc.locator("label");
+    const toggle = toc.getByRole("button");
+    const caption = () => label.evaluate((el) => getComputedStyle(el, "::after").content);
+    await expect(link).toBeVisible();
+    await label.click();
+    await expect(link).toBeHidden();
+    await toggle.press("Space");
+    await expect(link).toBeVisible();
+
+    await page.evaluate(() => {
+      document.documentElement.classList.add("client-js");
+      document.body.classList.add("skin-minerva");
+    });
+    await page.addStyleTag({
+      content: `
+      .client-js .toc .toctogglecheckbox ~ ul { visibility: hidden; height: 0; }
+      .client-js .toc .toctogglecheckbox:checked ~ ul { visibility: visible; height: auto; }
+    `,
+    });
+    await expect(link).toBeHidden();
+    await label.click();
+    await expect(link).toBeVisible();
+    await expect.poll(caption).toBe('"hide"');
+    await toggle.press("Space");
+    await expect(link).toBeHidden();
+    await expect.poll(caption).toBe('"show"');
+    await page.keyboard.press("Space");
+    await link.click();
+    await expect(page.locator(":target")).toHaveId("second-Alpha");
+  });
+
   test("keyboard reaches TOC, reference and backlink with visible focus", async ({ page }) => {
     const errors = collectErrors(page);
     await page.goto("/a11y/");

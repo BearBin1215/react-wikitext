@@ -119,13 +119,6 @@ export function convertWorkingAst(
   });
 }
 
-/** prepare 与 unified 进入最终整理阶段时提供的转换结果与来源。 */
-interface FinishPreparedHastOptions {
-  readonly toc: WikitextTocMode;
-  /** 原始快照；用于给补位格降级诊断补充来源与位置。 */
-  readonly document: WikitextParsedSnapshot;
-}
-
 /**
  * 对插件处理后的 HAST 做最终清洗与整理；顺序固定为清洗后再整理。
  * 节点数超限时先省略语义表格行末空补位格，再校验渲染快照的 HAST 预算，
@@ -136,7 +129,7 @@ export function finishPreparedHast(
   settings: ResolvedPrepareSettings,
   authorizedImages: ReadonlySet<string>,
   diagnostics: WikitextDiagnostic[],
-  options: FinishPreparedHastOptions,
+  toc: WikitextTocMode,
 ): FinalizeResult {
   const sanitized = sanitizeHast(hast, settings.policy, diagnostics);
   const finalized = finalizeHast(sanitized, {
@@ -145,14 +138,14 @@ export function finishPreparedHast(
     headingIdStrategy: settings.headingIdStrategy,
     authorizedImages,
     diagnostics,
-    toc: options.toc,
+    toc,
     tocMinHeadings: settings.toc.minHeadings,
     tocColumns: settings.toc.columns,
   });
   if (
     hastNodeCount(finalized.hast, RENDER_HAST_BUDGET.maxNodes + 1) > RENDER_HAST_BUDGET.maxNodes
   ) {
-    omitEmptyTableFillers(finalized.hast, options.document, diagnostics);
+    omitEmptyTableFillers(finalized.hast, diagnostics);
   }
   const violation = hastBudgetViolation(finalized.hast);
   if (violation) {

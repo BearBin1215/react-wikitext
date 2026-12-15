@@ -21,7 +21,7 @@ By default, the library does not map internal wiki links to your site's routes, 
 
 External links allow only `http:`, `https:`, and `mailto:`; addresses that cannot be parsed safely degrade to blocked, readable text. Absolute HTTP(S) / mailto links default to `rel="nofollow"` with no `target`; set `policy.externalLinkTarget` to `"_blank"` to open a new window.
 
-Internal links without an explicit label display the target text; links with a leading colon (such as `[[:Category:Foo]]`) drop that colon.
+Default internal link labels decode percent escapes once and drop the leading colon. For example, `[[A%20B]]` displays `A B` and `[[:Category:Foo]]` displays `Category:Foo`. Explicit labels and the target passed to `resolveLink` retain their percent encoding.
 
 When a link label contains another link, the outer link ends before the inner link; neither the inner link nor following text is nested or rewrapped in it. If the inner link starts the label, the outer link remains empty rather than receiving invented visible text. A footnote marker inside a link is emitted as an independent navigation unit so its citation number and backlink remain usable.
 

@@ -26,6 +26,7 @@ import {
   syntaxTextDecoded,
 } from "./fields";
 import { needsBlockNormalization } from "./block-policy";
+import { decodeLinkTarget } from "../shared/url";
 import { isBlankAscii, trimEndAscii, trimStartAscii } from "../shared/whitespace";
 import { poemChildren } from "./poem";
 import { decodeRawText, decodeText } from "./text";
@@ -703,12 +704,10 @@ function linkNode(
   let label: WikitextNode[];
   if (rawLabel && !isEmptyLabel(rawLabel)) {
     label = rawLabel;
-  } else if (textNode) {
-    const fallback = pipeTrickLabel(target) ?? target.replace(/^:/u, "");
-    label = fallback ? [makeText(context, fallback, targetNode ?? syntax)] : [];
   } else {
-    // 没有显式标签时显示目标文本；带前导冒号的链接不显示该冒号。
-    const labelText = target.replace(/^:/u, "");
+    // 只解码自动生成的标签，保留目标与来源。孤立的百分号不影响其余转义。
+    const decoded = target.replace(/(?:%[\da-f]{2})+/giu, decodeLinkTarget);
+    const labelText = (textNode && pipeTrickLabel(decoded)) ?? decoded.replace(/^:/u, "");
     label = labelText ? [makeText(context, labelText, targetNode ?? syntax)] : [];
   }
   const { page, fragment } = splitTarget(target);

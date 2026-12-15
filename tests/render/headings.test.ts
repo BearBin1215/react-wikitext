@@ -61,13 +61,46 @@ describe("heading ids", () => {
     expect(html).toContain("<h2>中文 &amp; %41</h2>");
   });
 
+  it("decodes only generated link text and keeps resolver targets and source ranges", () => {
+    const view = document.createElement("div");
+    const links: string[][] = [];
+    view.innerHTML = renderView(
+      "[[A%20B]] [[%E4%B8%AD]] [[A%20B|X%20Y]] [[A+B]] [[A%20B%]] [[%3AA]]",
+      {},
+      {
+        resolveLink: ({ target }, { document, node }) => {
+          const { start, end } = node.children[0]!.origin!;
+          links.push([target, document.source.slice(start, end)]);
+          return { href: "/wiki/" + target };
+        },
+      },
+    );
+    expect(links).toEqual([
+      ["A%20B", "A%20B"],
+      ["%E4%B8%AD", "%E4%B8%AD"],
+      ["A%20B", "X%20Y"],
+      ["A+B", "A+B"],
+      ["A%20B%", "A%20B%"],
+      ["%3AA", "%3AA"],
+    ]);
+    expect(Array.from(view.querySelectorAll("a"), (link) => link.textContent)).toEqual([
+      "A B",
+      "中",
+      "X%20Y",
+      "A+B",
+      "A B%",
+      "A",
+    ]);
+  });
+
   it("protects literal percent escapes in TOC and self links with instance prefixes", () => {
     const view = document.createElement("div");
     view.innerHTML = renderView(
-      "__TOC__\n[[Demo#%2541|jump]]\n== %41 ==",
+      "__TOC__\n[[Demo#%2541]]\n== %41 ==",
       { idPrefix: "article-" },
       { headingIdStrategy: "instance" },
     );
+    expect(view.querySelector(".mw-selflink-fragment")?.textContent).toBe("Demo#%41");
     expect(view.querySelector(".mw-heading > h2")?.id).toBe("article-%41");
     expect(view.querySelector("h2 > span")?.id).toBe("article-.2541");
     expect(

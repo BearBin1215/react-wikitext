@@ -7,8 +7,7 @@ import {
   WikitextError,
   WikitextPrepareError,
 } from "@/hast";
-import { RENDER_SCHEMA_VERSION } from "@/ast";
-import { getSourcePosition } from "@/ast";
+import { RENDER_SCHEMA_VERSION, type WikitextRoot } from "@/ast";
 import { hastNodeCount, RENDER_HAST_BUDGET } from "@/hast/budget";
 import { parseWikitext } from "@/parse";
 import { prepare } from "../helpers/parse";
@@ -217,20 +216,35 @@ describe("prepare input validation", () => {
 
 describe("prepare HAST budget", () => {
   it(
-    "omits generated filler cells instead of failing an over-budget table layout",
+    "omits excess fillers and locates warnings on reordered and generated tables",
     { tags: ["slow"] },
     () => {
-      const prepared = prepareWikitext(parseWikitext(sparseTableSource()));
+      const prepared = prepareWikitext(parseWikitext(sparseTableSource()), {
+        wikitextPlugins: [
+          () => (tree: WikitextRoot) => {
+            // oxlint-disable-next-line unicorn/no-array-reverse -- ES2022 尚无 toReversed，操作副本。
+            const children = [...tree.children].reverse();
+            const table = children[0]!;
+            if (table.type !== "table") throw new Error("Expected a table");
+            children.splice(1, 0, {
+              type: "table",
+              id: "",
+              attributes: [],
+              children: structuredClone(table.children),
+            });
+            return { ...tree, children };
+          },
+        ],
+      });
 
       const fillerDiagnostics = prepared.diagnostics.filter(
         (item) => item.code === "TABLE_FILLER_BUDGET_EXCEEDED",
       );
-      expect(fillerDiagnostics).toHaveLength(45);
-      const fillerLocation = fillerDiagnostics[0]?.location;
-      expect(fillerLocation).toBeDefined();
-      if (fillerLocation) {
-        expect(getSourcePosition(prepared.graph, fillerLocation).start.line).toBeGreaterThan(0);
-      }
+      expect(fillerDiagnostics).toHaveLength(46);
+      expect(fillerDiagnostics[1]).not.toHaveProperty("location");
+      expect(fillerDiagnostics.map((item) => item.location)).toEqual(
+        prepared.ast.children.map((table) => table.origin),
+      );
       expect(countFillers(prepared.hast)).toBe(0);
       const restored = restoreWikitextRenderSnapshot(serializeWikitextRenderSnapshot(prepared));
       expect(countFillers(restored.hast)).toBe(0);

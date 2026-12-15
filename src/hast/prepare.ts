@@ -73,10 +73,7 @@ function assembleRenderDocument(
     settings,
     converted.authorizedImages,
     diagnostics,
-    {
-      toc: converted.toc,
-      document,
-    },
+    converted.toc,
   );
   return createRenderDocument(
     document,

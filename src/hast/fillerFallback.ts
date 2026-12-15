@@ -1,27 +1,11 @@
 import type { Element, Root, RootContent } from "hast";
-import type { WikitextDiagnostic, WikitextParsedSnapshot, WikitextOrigin } from "../ast/model";
-import { flattenNodes } from "../ast/query";
+import type { WikitextDiagnostic } from "../ast/model";
+import type { WikitextHastData } from "./types";
 
 const FILLER_CLASS = "wikitext-table__cell--filler";
 
-interface TableMetaCarrier {
-  readonly data?: {
-    wikitext?: {
-      id?: string;
-      type?: string;
-      origin?: WikitextOrigin;
-    };
-  };
-}
-
 function isElement(node: RootContent): node is Element {
   return node.type === "element";
-}
-
-/** 只识别语义 wiki 表格；HTML 表格与插件重建的表格保持原样。 */
-function isSemanticTable(element: Element): boolean {
-  const data = (element as TableMetaCarrier).data;
-  return element.tagName === "table" && data?.wikitext?.type === "table";
 }
 
 function classTokens(element: Element): string[] {
@@ -68,15 +52,10 @@ function tableRows(table: Element): Element[] {
  * 只删除每行末尾连续的空 `td`，不移动真实单元格，也不处理 HTML 表格或插件
  * 新增的内容，避免改变作者内容或其它表格的布局。
  */
-export function omitEmptyTableFillers(
-  root: Root,
-  document: WikitextParsedSnapshot,
-  diagnostics: WikitextDiagnostic[],
-): void {
-  const semanticById = new Map(flattenNodes(document.ast).map((node) => [node.id, node]));
-
+export function omitEmptyTableFillers(root: Root, diagnostics: WikitextDiagnostic[]): void {
   const visit = (element: Element): void => {
-    if (isSemanticTable(element)) {
+    const meta = (element.data as WikitextHastData | undefined)?.wikitext;
+    if (element.tagName === "table" && meta?.type === "table") {
       let tableOmitted = 0;
       for (const row of tableRows(element)) {
         let index = row.children.length - 1;
@@ -90,9 +69,8 @@ export function omitEmptyTableFillers(
         tableOmitted += row.children.splice(index + 1).length;
       }
       if (tableOmitted > 0) {
-        const meta = (element as TableMetaCarrier).data?.wikitext;
-        const semantic = meta?.id ? semanticById.get(meta.id) : undefined;
-        const location: WikitextOrigin | undefined = semantic?.origin ?? meta?.origin;
+        // 插件重排后，路径式 id 只在当前工作树内有效。
+        const location = meta.origin;
         diagnostics.push({
           code: "TABLE_FILLER_BUDGET_EXCEEDED",
           stage: "finalize",

@@ -177,7 +177,7 @@ function finalizePlugin(): WikitextTransformer {
       prepare.settings,
       prepare.authorizedImages,
       diagnostics,
-      { toc: prepare.toc, document: prepare.document },
+      prepare.toc,
     );
     vfile.data.wikitextRenderDocument = createRenderDocument(
       prepare.document,

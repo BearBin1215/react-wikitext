@@ -33,7 +33,7 @@ import { fragmentHref, headingAnchors } from "./anchors";
 import { isReferenceSection } from "./references";
 import { applyTableLayout } from "./tableLayout";
 import { clampDimension, sanitizeHref, sanitizeImageUrl } from "./sanitize";
-import { isExternalHref } from "../shared/url";
+import { decodeLinkTarget, isExternalHref } from "../shared/url";
 import { isBlankAscii } from "../shared/whitespace";
 import { BLOCK_HTML_TAGS } from "../shared/html-tags";
 import {
@@ -651,18 +651,6 @@ type FileLinkTarget =
       readonly page?: string;
       readonly fragment?: string;
     };
-
-/** 链接目标先解码一层百分号转义；非法序列保持原文。 */
-function decodeLinkTarget(value: string): string {
-  if (!value.includes("%")) {
-    return value;
-  }
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
-}
 
 /** 按 MediaWiki 的 `parseLinkParameter` 分类；`undefined` 表示目标无效，回退说明页链接。 */
 function parseFileLinkTarget(value: string): FileLinkTarget | undefined {

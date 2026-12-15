@@ -151,6 +151,48 @@ describe("expanded source mapping", () => {
     expect(located.matches[0]?.precision).toBe("enclosing-invocation");
   });
 
+  it.each(["\n", "\r\n"])(
+    "tracks filtered template spans across %j normalization",
+    async (newline) => {
+      const { snapshot } = await compileWikitext("{{T}}", {
+        templates: { "Template:T": `a<noinclude>x</noinclude>b${newline}c` },
+      });
+      const { graph } = snapshot;
+      const template = findSourceByRole(graph, "template")!;
+      const effective = findSourceByRole(graph, "effective")!;
+      expect(effective.text).toBe("ab\nc");
+      const mapped = mapSourceSpan(
+        graph,
+        { sourceId: template.id, start: 0, end: template.text.length },
+        { targetSourceId: effective.id },
+      );
+      expect(mapped.coverage).toBe("partial");
+      expect(mapped.unmapped).toEqual([{ sourceId: template.id, start: 1, end: 25 }]);
+      expect(mapped.matches.map(({ from }) => getSpanText(graph, from)).join("")).toBe(
+        `ab${newline}c`,
+      );
+      const reverse = mapSourceSpan(
+        graph,
+        { sourceId: effective.id, start: 0, end: effective.text.length },
+        { targetSourceId: template.id },
+      );
+      expect(reverse.coverage).toBe("complete");
+      expect(reverse.matches.map(({ from, to }) => [from, to])).toEqual(
+        mapped.matches.map(({ from, to }) => [to, from]),
+      );
+      if (newline === "\r\n") {
+        expect(
+          mapped.matches.map(({ from, to }) => [from.start, from.end, to.start, to.end]),
+        ).toEqual([
+          [0, 1, 0, 1],
+          [25, 26, 1, 2],
+          [26, 28, 2, 3],
+          [28, 29, 3, 4],
+        ]);
+      }
+    },
+  );
+
   it("keeps include deletions unmapped", async () => {
     const result = await compileWikitext("{{Filtered}}", { templates: TEMPLATES });
     const snapshot = result.snapshot;

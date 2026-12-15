@@ -157,15 +157,12 @@ function intersect(
   return { sourceId: span.sourceId, start, end };
 }
 
-function mapAcross(
-  current: WikitextSourceSpan,
+/** 将已相交的子范围投影到对应片段，长度不同时保留整个目标片段。 */
+function projectOverlap(
+  overlap: WikitextSourceSpan,
   from: WikitextSourceSpan,
   to: WikitextSourceSpan,
-): WikitextSourceSpan | undefined {
-  const overlap = intersect(current, from);
-  if (!overlap) {
-    return undefined;
-  }
+): WikitextSourceSpan {
   const fromLength = from.end - from.start;
   const toLength = to.end - to.start;
   if (fromLength === toLength) {
@@ -182,23 +179,16 @@ function mapAcross(
 interface Frontier {
   readonly span: WikitextSourceSpan;
   readonly precision: WikitextMappingPrecision;
-  readonly hops: number;
   /** 已经对应到的原始输入片段；用于计算覆盖率。 */
-  readonly origin?: WikitextSourceSpan;
+  readonly origin: WikitextSourceSpan;
   readonly invocationId?: string;
   readonly occurrenceId?: string;
-}
-
-interface Candidate {
-  readonly span: WikitextSourceSpan;
-  /** 本次跨越的片段在输入源中的重叠范围。 */
-  readonly overlap: WikitextSourceSpan;
 }
 
 /**
  * 把范围投影到目标文本源。
  *
- * 只在可证明的边界对应上返回 `exact`；经过长度变化或函数转换的关系返回
+ * 可证明边界对应时返回 `exact`，包括整段换行归一化。经过粗粒度调用时返回
  * `enclosing-invocation`。多段结果按源码顺序返回，重复出现位置全部保留。
  * @param graph 来源图。
  * @param span 输入范围。
@@ -236,9 +226,8 @@ export function mapSourceSpan(
   const matches: WikitextMappingMatch[] = [];
   const seen = new Set<string>();
   let truncated = false;
-  let frontier: Frontier[] = [{ span, precision: "exact", hops: 0 }];
-  const visited = new Set<string>([`${span.sourceId}:${span.start}:${span.end}`]);
-  let found = false;
+  let frontier: Frontier[] = [{ span, origin: span, precision: "exact" }];
+  const visited = new Set<string>([`${span.sourceId}:${span.start}:${span.end}:exact`]);
 
   for (let hop = 0; hop < MAX_MAPPING_HOPS && frontier.length > 0; hop++) {
     const next: Frontier[] = [];
@@ -252,33 +241,26 @@ export function mapSourceSpan(
         // 多阶段组合不得提升精度：任一跳不是精确片段，结果都是粗粒度关联。
         const precision: WikitextMappingPrecision =
           segment.precision === "exact" ? item.precision : "enclosing-invocation";
-        const candidates: Candidate[] = [];
         // 纯删除片段没有输出范围，纯生成片段没有输入范围，都不产生对应关系。
-        if (segment.from && segment.to) {
-          const forwardOverlap = intersect(item.span, segment.from);
-          const mapped =
-            forwardOverlap === undefined
-              ? undefined
-              : mapAcross(item.span, segment.from, segment.to);
-          if (mapped && forwardOverlap) {
-            candidates.push({ span: mapped, overlap: forwardOverlap });
-          }
-          const backwardOverlap = intersect(item.span, segment.to);
-          const back =
-            backwardOverlap === undefined
-              ? undefined
-              : mapAcross(item.span, segment.to, segment.from);
-          if (back && backwardOverlap) {
-            candidates.push({ span: back, overlap: backwardOverlap });
-          }
+        if (!segment.from || !segment.to) {
+          continue;
         }
-        for (const candidate of candidates) {
+        for (const from of [segment.from, segment.to]) {
+          const overlap = intersect(item.span, from);
+          if (!overlap) {
+            continue;
+          }
+          const to = from === segment.from ? segment.to : segment.from;
+          const candidate = projectOverlap(overlap, from, to);
           const invocationId = segment.invocationId ?? item.invocationId;
           const occurrenceId = segment.occurrenceId ?? item.occurrenceId;
-          // 第一跳的重叠部分属于输入源；后续跳沿用已经对应到的原始片段。
-          const origin = item.origin ?? candidate.overlap;
-          if (candidate.span.sourceId === target) {
-            const key = `${candidate.span.start}:${candidate.span.end}:${precision}:${invocationId ?? ""}:${occurrenceId ?? ""}`;
+          // 后续步骤可能只保留当前片段的一部分。精确路径可反推输入边界，粗粒度调用只能整体关联。
+          const origin =
+            item.precision === "exact"
+              ? projectOverlap(overlap, item.span, item.origin)
+              : item.origin;
+          if (candidate.sourceId === target) {
+            const key = `${candidate.start}:${candidate.end}:${precision}:${invocationId ?? ""}:${occurrenceId ?? ""}`;
             if (!seen.has(key)) {
               if (matches.length >= limit) {
                 truncated = true;
@@ -287,24 +269,22 @@ export function mapSourceSpan(
               seen.add(key);
               matches.push({
                 from: origin,
-                to: candidate.span,
+                to: candidate,
                 precision,
                 ...(invocationId === undefined ? {} : { invocationId }),
                 ...(occurrenceId === undefined ? {} : { occurrenceId }),
               });
-              found = true;
             }
             continue;
           }
-          const visitKey = `${candidate.span.sourceId}:${candidate.span.start}:${candidate.span.end}:${precision}`;
+          const visitKey = `${candidate.sourceId}:${candidate.start}:${candidate.end}:${precision}`;
           if (visited.has(visitKey)) {
             continue;
           }
           visited.add(visitKey);
           next.push({
-            span: candidate.span,
+            span: candidate,
             precision,
-            hops: hop + 1,
             origin,
             ...(invocationId === undefined ? {} : { invocationId }),
             ...(occurrenceId === undefined ? {} : { occurrenceId }),
@@ -312,7 +292,7 @@ export function mapSourceSpan(
         }
       }
     }
-    if (found) {
+    if (matches.length > 0) {
       break;
     }
     frontier = next;

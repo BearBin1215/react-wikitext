@@ -20,3 +20,15 @@ export function isRelativeHref(href: string): boolean {
   }
   return !SCHEME.test(href) && !href.includes(":");
 }
+
+/** 链接目标先解码一层百分号转义；非法序列保持原文。 */
+export function decodeLinkTarget(value: string): string {
+  if (!value.includes("%")) {
+    return value;
+  }
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}

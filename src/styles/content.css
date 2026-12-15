@@ -682,6 +682,25 @@
     content: attr(data-hide);
   }
 
+  /* 启用脚本的 Minerva 在勾选时展开目录，切换文字也要与皮肤同步。 */
+  :where(.client-js .skin-minerva) & {
+    :where(.toc .toctogglecheckbox:checked ~ ul) {
+      display: block;
+    }
+
+    :where(.toc .toctogglecheckbox:not(:checked) ~ ul) {
+      display: none;
+    }
+
+    :where(.toc .toctogglecheckbox:checked + .toctitle .toctogglelabel)::after {
+      content: attr(data-hide);
+    }
+
+    :where(.toc .toctogglecheckbox:not(:checked) + .toctitle .toctogglelabel)::after {
+      content: attr(data-show);
+    }
+  }
+
   :where(.toc ul) {
     margin: 0.3em 0;
     padding: 0;
