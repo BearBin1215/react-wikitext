@@ -90,13 +90,13 @@ Magic words inside templates, functions, and arguments do not affect TOC or cate
 
 ## Page-level structure
 
-| Structure              | Behavior                                                                                              |
-| ---------------------- | ----------------------------------------------------------------------------------------------------- |
-| Table of contents      | `toc` adjusts the threshold; `__TOC__` sets the position; `__FORCETOC__` forces; `__NOTOC__` wins     |
-| Reference section      | `<references/>` outputs the group's current batch; remaining notes follow the body, before categories |
-| Categories             | Collected into `div#catlinks.catlinks` at the end                                                     |
-| Redirect               | First-line `#REDIRECT` renders a banner and skips the body                                            |
-| Unknown semantic nodes | Source card plus a diagnostic; the page keeps rendering                                               |
+| Structure              | Behavior                                                                                                      |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Table of contents      | `toc` adjusts the threshold; `__TOC__` sets the position and `__FORCETOC__` forces; both override `__NOTOC__` |
+| Reference section      | `<references/>` outputs the group's current batch; remaining notes follow the body, before categories         |
+| Categories             | Collected into `div#catlinks.catlinks` at the end                                                             |
+| Redirect               | First-line `#REDIRECT` renders a banner and skips the body                                                    |
+| Unknown semantic nodes | Source card plus a diagnostic; the page keeps rendering                                                       |
 
 ## Combined example
 

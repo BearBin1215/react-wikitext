@@ -233,7 +233,7 @@ export interface WikitextToHastInput extends Omit<
 /**
  * 目录处理模式。
  *
- * - `none`：出现 `__NOTOC__`（或选项 `toc: false`），完全不生成目录。
+ * - `none`：宿主设置 `toc: false`，或只出现 `__NOTOC__`，不生成目录。
  * - `marker`：出现显式 `__TOC__`，目录放在标记位置。
  * - `force`：出现 `__FORCETOC__`，只要有标题就在第一个标题前插入目录。
  * - `auto`：没有魔术字，按 `minHeadings` 阈值判断是否生成。
@@ -258,7 +258,7 @@ export interface WikitextTocSettings {
 
 /** 补齐默认值并合并行为开关后的目录设置。 */
 export interface WikitextResolvedTocSettings extends WikitextTocSettings {
-  /** 目录是否启用；`false` 表示 `__NOTOC__` 或选项关闭。 */
+  /** 目录是否启用；`false` 表示宿主设置了 `toc: false`。 */
   readonly enabled: boolean;
 }
 

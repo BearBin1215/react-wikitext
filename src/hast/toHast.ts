@@ -1312,13 +1312,14 @@ export function toHast(input: WikitextToHastInput): WikitextToHastResult {
   };
   const linkState: LinkState = { nextAutonumber: 1 };
   const symbols = scanSymbols(input.ast);
-  const toc: WikitextTocMode =
-    !input.tocSettings.enabled || symbols.notoc
-      ? "none"
-      : symbols.toc
-        ? "marker"
-        : symbols.forcetoc
-          ? "force"
+  const toc: WikitextTocMode = !input.tocSettings.enabled
+    ? "none"
+    : symbols.toc
+      ? "marker"
+      : symbols.forcetoc
+        ? "force"
+        : symbols.notoc
+          ? "none"
           : "auto";
   let build!: BuildContext;
   build = {

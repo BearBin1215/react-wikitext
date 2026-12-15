@@ -95,7 +95,7 @@ File nodes render as a placeholder by default:
 
 - Once a page has four headings, a table of contents is generated before the top-level block that contains the first heading (headings may live inside block HTML).
 - The `toc` prepare option adjusts `minHeadings`, `columns`, or disables the TOC.
-- With headings and TOCs enabled, the first `__TOC__` sets the position. `__FORCETOC__` forces an automatic TOC. `__NOTOC__` takes precedence anywhere in the source.
+- With headings, the first `__TOC__` sets the position and `__FORCETOC__` forces a TOC before the first heading. Both take precedence over `__NOTOC__`, regardless of directive order. The `toc: false` prepare option always disables the TOC.
 - `A__TOC__B__TOC__C` renders as paragraph `A`, the TOC, then paragraph `BC`. The TOC sits outside paragraphs and inline formatting, preserving the formatting on both sides. The paragraphs stay separate even with TOCs disabled or no headings.
 - If the first marker is in a hidden inline image caption, no TOC appears in the body. A visible thumbnail caption can display the TOC.
 - The table includes levels, numbers, text, and links to HTML5 primary anchors. See the [anchor rules](./customization.mdx#heading-anchors); with `headingIdStrategy: "none"` it contains text only.

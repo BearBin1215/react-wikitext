@@ -12,6 +12,15 @@ import { parse, prepare, renderView } from "../helpers/parse";
 import { expectStableHydration } from "../helpers/hydration";
 
 const FOUR_HEADINGS = "== A ==\n=== A1 ===\n== B ==\n== C ==";
+const TOC_PRIORITY_CASES: [string, string, { toc?: false }, boolean][] = [
+  ["automatic TOC", `${FOUR_HEADINGS}\n__NOTOC__`, {}, false],
+  ["__TOC__ before __NOTOC__", `__TOC__\n__NOTOC__\n== H ==`, {}, true],
+  ["__NOTOC__ before __TOC__", `__NOTOC__\n__TOC__\n== H ==`, {}, true],
+  ["__FORCETOC__ before __NOTOC__", `__FORCETOC__\n__NOTOC__\n== H ==`, {}, true],
+  ["__NOTOC__ before __FORCETOC__", `__NOTOC__\n__FORCETOC__\n== H ==`, {}, true],
+  ["host setting with __TOC__", `__TOC__\n__NOTOC__\n== H ==`, { toc: false }, false],
+  ["host setting with __FORCETOC__", `__FORCETOC__\n__NOTOC__\n== H ==`, { toc: false }, false],
+];
 
 function tocOf(html: string): string {
   const dom = new JSDOM(html);
@@ -92,7 +101,7 @@ describe("table of contents", () => {
   it.each([
     ["A__TOC__B__TOC__C", false],
     ["A__TOC__B__TOC__C\n== H ==", true],
-    ["A__TOC__B__TOC__C\n__NOTOC__\n== H ==", false],
+    ["A__TOC__B__TOC__C\n__NOTOC__\n== H ==", true],
   ])("preserves paragraph boundaries without visible controls: %s", (source, disabled) => {
     const container = document.createElement("div");
     container.innerHTML = renderView(source, {}, disabled ? { toc: false } : {});
@@ -161,10 +170,18 @@ describe("table of contents", () => {
     expect(container.querySelector("p")?.textContent).toBe("AB");
   });
 
-  it("lets __NOTOC__ suppress automatic and explicit TOCs", () => {
-    expect(renderView(`${FOUR_HEADINGS}\n\n__NOTOC__`)).not.toContain('class="toc"');
-    expect(renderView(`__TOC__\n\n${FOUR_HEADINGS}\n\n__NOTOC__`)).not.toContain('class="toc"');
-    expect(renderView(`a __TOC__ b\n\n__NOTOC__\n\n${FOUR_HEADINGS}`)).not.toContain('class="toc"');
+  it.each(TOC_PRIORITY_CASES)(
+    "resolves TOC directive priority for %s",
+    (_name, source, options, visible) => {
+      const html = renderView(source, {}, options);
+      expect(html.includes('class="toc"')).toBe(visible);
+    },
+  );
+
+  it("keeps heading data when __NOTOC__ hides the automatic TOC", () => {
+    const snapshot = prepare(`${FOUR_HEADINGS}\n__NOTOC__`);
+    expect(snapshot.headings).toHaveLength(4);
+    expect(renderToStaticMarkup(<WikitextView snapshot={snapshot} />)).not.toContain('class="toc"');
   });
 
   it("ignores magic words inside unexpanded templates", () => {
