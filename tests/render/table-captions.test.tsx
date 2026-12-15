@@ -33,6 +33,24 @@ describe("table captions", () => {
     expect(last?.type === "tableRow" && last.attributes).toEqual([]);
   });
 
+  it("hydrates an indented table with a block caption between rows", async () => {
+    const source = " : {|\n| a\n|+ class=cap | A\n* B\nC\n| x\n\n\n|}\n\n\nnext";
+    const snapshot = prepareWikitext(parse(source));
+    expect(snapshot.diagnostics).toEqual([]);
+    const view = <WikitextView snapshot={snapshot} />;
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(view);
+    const table = container.querySelector("dl > dd > table")!;
+    expect(table.querySelector("tbody + caption.cap > ul > li")?.textContent).toBe("B");
+    expect(table.querySelector("caption + tbody td > p > br")).not.toBeNull();
+    expect(container.querySelector("dl + p")?.innerHTML).toBe("<br>next");
+    await expectStableHydration(
+      container,
+      view,
+      "dl, dd, table, caption, ul, li, tbody, td, p, br",
+    );
+  });
+
   it("preserves captions and reference order through snapshot restoration and hydration", async () => {
     const parsed = parse(fixtures.cases["table-caption-multiple"], { retainSyntax: false });
     const restoredParsed = restoreWikitextSnapshot(serializeWikitextSnapshot(parsed));

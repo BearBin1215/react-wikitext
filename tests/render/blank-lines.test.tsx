@@ -43,6 +43,29 @@ describe("blank lines and line breaks", () => {
     expect(renderedParagraphs("A\n\n\n\n\n")).toEqual(["A", "<br/>", "<br/>"]);
   });
 
+  it.each([
+    ["table end", "{|\n| A", "|}"],
+    ["next cell", "{|\n| A", "| B\n|}"],
+    ["next row", "{|\n| A", "|-\n| B\n|}"],
+    ["caption", "{|\n| A", "|+ C\n|}"],
+    ["HTML end tag", "<table><tr><td>A", "</td></tr></table>"],
+  ])("keeps trailing blank paragraphs in the cell before %s", (_name, start, boundary) => {
+    for (const [index, count] of [0, 0, 1, 1, 2].entries()) {
+      const source = start + "\n".repeat(index + 1) + boundary;
+      const container = document.createElement("div");
+      container.innerHTML = renderView(source);
+      const cell = container.querySelector("td")!;
+      expect(cell.querySelectorAll(":scope > p > br:only-child"), source).toHaveLength(count);
+      expect(container.querySelectorAll("p"), source).toHaveLength(count);
+    }
+  });
+
+  it("finishes whitespace, comments and lists at the wiki cell boundary", () => {
+    expect(renderedParagraphs("{|\n! A\n\n  \n|}")).toEqual(["<br/>"]);
+    expect(renderedParagraphs("{|\n| A\n\n<!--x-->\n|}")).toEqual([]);
+    expect(renderedParagraphs("{|\n| A\n* B\n\n\n|}")).toEqual(["<br/>"]);
+  });
+
   it("renders documents consisting only of newlines", () => {
     expect(renderedParagraphs("\n")).toEqual(["<br/>"]);
     expect(renderedParagraphs("\n\n")).toEqual(["<br/>"]);

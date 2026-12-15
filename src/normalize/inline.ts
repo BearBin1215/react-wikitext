@@ -873,7 +873,7 @@ function referenceNode(
     children:
       inner && hasBody
         ? containerChildren(context, state, inner.children, {
-            suppressParagraphs: "listItem",
+            paragraphMode: "listItem",
             blockGapParagraphs: false,
           })
         : [],

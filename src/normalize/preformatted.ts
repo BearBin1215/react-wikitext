@@ -3,17 +3,10 @@ import { isBlankAscii } from "../shared/whitespace";
 import type { NormalizeContext } from "./context";
 import { effectiveLines, type EffectiveLine } from "./lines";
 
-/** 行的首个非空白内容为表格起始；MediaWiki 在预格式化判定前先处理表格。 */
-const TABLE_START = /^[ \t]*\{\|/u;
-
 /** 已经进入 `<pre>` 时，空格行延续缩进，注释独占行不增加换行。 */
 export function isPreformattedLine(line: EffectiveLine, preOpen: boolean): boolean {
   if (line.commentOnly) return preOpen;
-  return (
-    line.text.startsWith(" ") &&
-    !TABLE_START.test(line.text) &&
-    (preOpen || !isBlankAscii(line.text))
-  );
+  return line.text.startsWith(" ") && !line.table && (preOpen || !isBlankAscii(line.text));
 }
 
 /** HTML 容器中允许使用缩进预格式化的标签。 */

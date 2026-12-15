@@ -15,6 +15,8 @@ export interface EffectiveLine {
   readonly start: number;
   readonly end: number;
   readonly text: string;
+  /** 本行起始的表格，包含完整的跨行语法区间。 */
+  readonly table?: WikitextSyntaxNode;
   readonly listPrefix?: string;
   readonly contentStart: number;
   readonly commentOnly: boolean;
@@ -53,6 +55,7 @@ export function effectiveLines(
   const { positions, source } = context;
   const removed = categoryRemovedRanges(source, nodes);
   const hidden = [...removed];
+  let tables: Map<number, WikitextSyntaxNode> | undefined;
   const joined: RemovedRange[] = [];
   const join = (start: number, end: number): void => {
     const first = positions.lineAt(start);
@@ -71,11 +74,14 @@ export function effectiveLines(
     ) {
       hidden.push({ start, end });
     }
-    // 标题可吸收尾随空行，表格有自己的行结构。它们都不延长外层列表项。
+    // 表格内部的换行由表格自己处理。外层只需定位起始行，以区分缩进表格和普通列表项。
+    if (node.type === "table") {
+      (tables ??= new Map()).set(node.position.start.line - 1, node);
+      continue;
+    }
     if (
       node.type !== "text" &&
       node.type !== "heading" &&
-      node.type !== "table" &&
       node.position.start.line !== node.position.end.line
     ) {
       join(start, end);
@@ -90,17 +96,21 @@ export function effectiveLines(
     const run = runs[firstRangeEndingAfter(runs, index)];
     const inRun = run && run.start <= index;
     const start = positions.lineRange(inRun ? run.start : index)[0];
-    const end = Math.min(positions.lineRange(inRun ? run.end - 1 : index)[1], limit);
+    const lastLine = inRun ? run.end - 1 : index;
+    const end = Math.min(positions.lineRange(lastLine)[1], limit);
     const spans = visibleSpans(start, end, invisible);
     const text = spans.map(([from, to]) => source.slice(from, to)).join("");
-    const listPrefix = LIST_PREFIX.exec(text)?.[0];
-    const contentStart = listPrefix ? sourceOffset(spans, listPrefix.length, end) : start;
+    const table = tables?.get(lastLine);
+    // 表格在预格式化之前识别，允许缩进冒号前有空白。普通列表仍要求标记位于行首。
+    const listPrefix = table ? /^[ \t]*(:+)/u.exec(text)?.[1] : LIST_PREFIX.exec(text)?.[0];
+    let contentStart = start;
     let listStart: WikitextSyntaxNode | undefined;
     let lastReference: number | undefined;
     let commentOnly = false;
     if (listPrefix) {
       // 上游通常保留 list/dd。引用区或分类在前时，标记可能仍在普通文本中。
-      const marker = spans[0]![0];
+      contentStart = table?.range[0] ?? sourceOffset(spans, listPrefix.length, end);
+      const marker = table ? sourceOffset(spans, text.indexOf(":"), end) : spans[0]![0];
       for (let i = firstRangeEndingAfter(nodes, start); i < nodes.length; i++) {
         const node = nodes[i]!;
         if (node.range[0] > marker) break;
@@ -121,7 +131,17 @@ export function effectiveLines(
       }
       commentOnly &&= !hasSwitch && lastReference === undefined;
     }
-    last = { start, end, text, listPrefix, contentStart, listStart, commentOnly, lastReference };
+    last = {
+      start,
+      end,
+      text,
+      table,
+      listPrefix,
+      contentStart,
+      listStart,
+      commentOnly,
+      lastReference,
+    };
     return last;
   };
   return { removed, at };

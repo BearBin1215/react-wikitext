@@ -164,7 +164,7 @@ export function normalizeHtmlBlock(
     // 标签所在行属于散落文字；blockquote 会为它们补段落，其他容器直接输出。
     children = buildBlocks(inner, contentLimit, depth + 1, {
       ...(tag === "blockquote" ? { disablePreformatted: true } : {}),
-      ...(LIST_ITEMS.has(tag) ? { suppressParagraphs: "listItem" } : {}),
+      ...(LIST_ITEMS.has(tag) ? { paragraphMode: "listItem" } : {}),
       blockGapParagraphs: tag === "blockquote",
       ...(closed ? { htmlClosingBoundary: contentLimit } : {}),
       htmlBoundary: {

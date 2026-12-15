@@ -11,6 +11,7 @@ import {
   trackBannedTag,
 } from "./html";
 import { normalizeHtmlBlock } from "./html-block";
+import { normalizeTable } from "./tables";
 import {
   enclosingOrigin,
   hasMeaningfulPieces,
@@ -113,7 +114,7 @@ function findDefinitionSeparator(
   return undefined;
 }
 
-/** 同行完整闭合的块级 HTML 单独输出，只裁剪列表项最外侧的空白。 */
+/** 表格与同行闭合的块级 HTML 单独输出，只裁剪列表项最外侧的空白。 */
 function lineContent(
   context: NormalizeContext,
   nodes: readonly WikitextSyntaxNode[],
@@ -163,6 +164,11 @@ function lineContent(
       if (to > from) {
         pushText(node, from, to);
       }
+      continue;
+    }
+    if (node.type === "table" && node.range[0] === range.start && node.range[1] <= range.end) {
+      children.push(normalizeTable(context, node, buildBlocks, depth + 1));
+      consumed = node.range[1];
       continue;
     }
     if (node.type === "html") {
@@ -268,18 +274,21 @@ export function normalizeList(
   let endOffset = node.range[0];
   for (let offset = endOffset; offset < limit;) {
     const line = lines.at(offset);
-    offset = Math.min(line.end + 1, limit);
+    const { listPrefix, listStart, contentStart, table } = line;
+    // 表格缩进自成一组，结束标记同行的后缀仍属于最内层 dd。
+    if (table && collected.length > 0) break;
+    const end = table ? lines.at(table.range[1]).end : line.end;
+    offset = Math.min(end + 1, limit);
     if (line.commentOnly) {
       // 只有下一个列表项确实存在时才消费中间的注释行。
       pendingComments.push(...prefixNodes(nodes, line.start, line.end));
       continue;
     }
-    const { listPrefix, listStart, contentStart } = line;
     if (!listPrefix) break;
     collected.at(-1)?.trailing.push(...pendingComments);
     pendingComments = [];
     collected.push({
-      end: line.end,
+      end,
       contentStart,
       chars: listPrefix.trimEnd(),
       textPrefix: listStart?.type !== "list" && listStart?.type !== "dd",
@@ -289,6 +298,7 @@ export function normalizeList(
       trailing: [],
     });
     endOffset = offset;
+    if (table) break;
   }
 
   const roots: VirtualBlock[] = [];

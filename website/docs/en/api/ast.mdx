@@ -78,7 +78,7 @@ After the augmentation, register a matching converter during preparation; otherw
 | `listItem`                                                    | `children`                                                                                             |
 | `definitionList` / `definitionTerm` / `definitionDescription` | `children`                                                                                             |
 | `table` / `tableRow` / `tableCell`                            | `attributes`; cells also have `kind: "th" \| "td"`                                                     |
-| `tableCaption`                                                | `children`                                                                                             |
+| `tableCaption`                                                | `attributes`, `children` (may include block nodes)                                                     |
 | `template`                                                    | `name`, `displayName`, optional `block`, `children` (`templateParameter`)                              |
 | `templateParameter`                                           | `name`, `anonymous`, optional `index`, `children`                                                      |
 | `parserFunction`                                              | `name`, optional `block`, `children`                                                                   |

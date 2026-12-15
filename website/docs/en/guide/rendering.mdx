@@ -57,7 +57,11 @@ The default pipeline handles common constructs as follows. See [Syntax support](
 | Internal, external, and bare links      | Local fragments work by default. Other pages need a route. External URLs are checked, and `javascript:` becomes text.   | [Links and images](./links-and-images.mdx)                              |
 | Templates, parser functions, arguments  | Not evaluated; emitted as placeholders. `/expand` expands the supported subset                                          | [Templates and functions](./syntax-support.mdx#templates-and-functions) |
 
-Table captions (`|+`) can appear after cells. A caption ends the current row, and subsequent cells start a new row. All captions are preserved, and references and automatically numbered external links follow source order. Row spans do not cross captions.
+Prefix the opening `{|` with `:` to indent the entire table. Both `:{|` and `: {|` indent it one level, and `::{|` indents it two levels. The list markers `*` and `#` do not indent tables.
+
+Continuation lines in a table caption (`|+`) can contain lists, definition lists, horizontal rules, section headings, and block elements such as `div`. A caption after a cell ends the current row. Subsequent cells start a new row. All captions are preserved, and references and automatically numbered external links follow source order. Row spans do not cross captions.
+
+Each pair of consecutive blank lines before the next cell, row, or end of the table adds an empty paragraph to the current cell. For example, three newline characters between `A` and `|}` produce one empty paragraph after `A`.
 
 When the final HAST node count exceeds the budget, empty trailing fillers in short rows of semantic wiki tables are omitted and a `TABLE_FILLER_BUDGET_EXCEEDED` warning is recorded; real cells, HTML tables, and plugin content are unaffected.
 

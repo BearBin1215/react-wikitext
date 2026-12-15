@@ -1,24 +1,7 @@
 import type { WikitextNode, WikitextSyntaxNode } from "../ast/model";
 import type { NormalizeBlockBuilder, NormalizeContext } from "./context";
 import { nodeLocation } from "./context";
-import { trimInlinePieces, piecesFromNodes, normalizeInlinePieces } from "./inline";
 import { childOfType, syntaxAttributes } from "./fields";
-
-function cellContent(
-  cell: WikitextSyntaxNode,
-  buildBlocks: NormalizeBlockBuilder,
-  depth: number,
-): WikitextNode[] {
-  const inner = childOfType(cell, "td-inner");
-  if (!inner) {
-    return [];
-  }
-  // 单元格首行与块级结构两侧的文字直接输出，续行按普通行规则分段。
-  return buildBlocks(inner.children, inner.range[1], depth + 1, {
-    cellFirstLine: true,
-    blockGapParagraphs: false,
-  });
-}
 
 function buildCell(
   context: NormalizeContext,
@@ -26,29 +9,23 @@ function buildCell(
   buildBlocks: NormalizeBlockBuilder,
   depth: number,
 ): WikitextNode {
-  const subtype = typeof cell.props.subtype === "string" ? cell.props.subtype : "td";
-  return {
-    type: "tableCell",
-    id: "",
-    kind: subtype === "th" ? "th" : "td",
-    attributes: syntaxAttributes(cell),
-    children: cellContent(cell, buildBlocks, depth),
-    ...nodeLocation(context, { syntax: cell }),
-  };
-}
-
-function buildCaption(context: NormalizeContext, cell: WikitextSyntaxNode): WikitextNode {
   const inner = childOfType(cell, "td-inner");
-  return {
-    type: "tableCaption",
+  const caption = cell.props.subtype === "caption";
+  const children = inner
+    ? buildBlocks(inner.children, inner.range[1], depth + 1, {
+        paragraphMode: caption ? "caption" : "cell",
+        blockGapParagraphs: false,
+      })
+    : [];
+  const common = {
     id: "",
     attributes: syntaxAttributes(cell),
-    children: normalizeInlinePieces(
-      context,
-      trimInlinePieces(context, piecesFromNodes(inner?.children ?? [], { textForTextNodes: true })),
-    ),
+    children,
     ...nodeLocation(context, { syntax: cell }),
   };
+  return caption
+    ? { type: "tableCaption", ...common }
+    : { type: "tableCell", kind: cell.props.subtype === "th" ? "th" : "td", ...common };
 }
 
 function buildRow(
@@ -142,7 +119,7 @@ export function normalizeTable(
   const collectInterstitial = (inter: WikitextSyntaxNode): void => {
     children.push(
       ...buildBlocks(inter.children, inter.range[1], depth + 1, {
-        suppressParagraphs: "table",
+        paragraphMode: "tableInter",
         blockGapParagraphs: false,
       }),
     );
@@ -164,7 +141,7 @@ export function normalizeTable(
       if (child.props.subtype === "caption") {
         // 表题结束已有单元格的行；尚未开始的显式行仍保留其属性。
         flushRow();
-        children.push(buildCaption(context, child));
+        children.push(buildCell(context, child, buildBlocks, depth));
       } else {
         cells.push(child);
       }

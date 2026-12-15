@@ -334,9 +334,10 @@ export function normalizeBlocks(
   const lines = effectiveLines(context, nodes, limit);
   const effectiveStart = (offset: number) => lines.at(offset).start;
   const firstLine = nodes[0] ? effectiveStart(nodes[0].range[0]) : -1;
-  const cellFirstLine = options.cellFirstLine === true;
+  const { paragraphMode } = options;
+  const cellFirstLine = paragraphMode === "cell";
   const blockGapParagraphs = options.blockGapParagraphs !== false;
-  let suppressParagraphs = options.suppressParagraphs;
+  let suppressParagraphs = paragraphMode !== undefined && !cellFirstLine;
   const boundaryLines = new Set<number>();
   if (options.htmlBoundary) {
     boundaryLines.add(effectiveStart(options.htmlBoundary.open));
@@ -412,7 +413,7 @@ export function normalizeBlocks(
   /** 正文与容器边界上的散落文字共用行内格式，进入独立块时结束其作用域。 */
   const flush = ({ bare = false, trimEnd = true, dropEmptyInline = false } = {}): void => {
     closePre();
-    if (!suppressParagraphs) {
+    if (!suppressParagraphs || paragraphMode === "caption") {
       buffer = trimInlinePieces(context, buffer, { end: trimEnd });
     }
     if (!hasMeaningfulPieces(buffer)) {
@@ -462,7 +463,7 @@ export function normalizeBlocks(
     const suppressed =
       blockLines.has(current.start) ||
       options.disablePreformatted === true ||
-      suppressParagraphs !== undefined ||
+      suppressParagraphs ||
       (cellFirstLine && current.start === firstLine);
     line.pre = !suppressed && isPreformattedLine(current, pre.current !== null);
     if (line.pre && current.commentOnly) {
@@ -824,8 +825,16 @@ export function normalizeBlocks(
         );
       }
       referenceGap = spacing;
-      if (suppressParagraphs === "listItem" && isBlockHtmlStart(node) && !banned) {
-        suppressParagraphs = undefined;
+      // wiki 列表本身不改变表题和列表项的分段规则。冒号缩进的表格仍按表格处理。
+      if (
+        suppressParagraphs &&
+        paragraphMode !== "tableInter" &&
+        (current.table ||
+          node.type === "heading" ||
+          node.type === "hr" ||
+          breaksParagraphLine(context, node))
+      ) {
+        suppressParagraphs = false;
       }
       if (special.consumedTo !== undefined) {
         consumedUntil = Math.max(consumedUntil, special.consumedTo);
@@ -873,8 +882,11 @@ export function normalizeBlocks(
     buffer.push(...piecesFromNodes([node]));
   }
 
-  if (documentRoot && limit >= source.length && !line.visible && !line.pre) {
-    // MediaWiki 的 explode 会在末尾换行后补一个空行；只在文档根补计，子容器末尾的空行按普通空行处理。
+  if ((cellFirstLine || paragraphMode === "caption") && source[limit] === "\n") {
+    // 下一单元格、行或表尾标记占用了分隔换行。仅结束当前行，不扩展 td-inner 的来源范围。
+    endLine(limit);
+  } else if (documentRoot && limit >= source.length && !line.visible && !line.pre) {
+    // 根文档在末尾换行之后另有一个空行。
     closePre();
     blankLine();
   }

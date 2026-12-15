@@ -10,15 +10,10 @@ import type { WikitextSourceId } from "../ast/sourceGraph/types";
 
 /** 块级归一化选项；只有容器需要覆盖默认行为时传入。 */
 export interface NormalizeBlockOptions {
-  /** 表格行间正文始终抑制分段和缩进。列表项与脚注内的 wiki 列表延续此状态，HTML 块可结束它。 */
-  readonly suppressParagraphs?: "table" | "listItem";
+  /** 单元格仅首行不分段。表题、列表项和脚注遇块级结构后可恢复分段，行间正文始终不分段。 */
+  readonly paragraphMode?: "cell" | "caption" | "listItem" | "tableInter";
   /** 禁用行首空格预格式化；`blockquote` 内容使用。 */
   readonly disablePreformatted?: boolean;
-  /**
-   * 表格单元格内容：首行与 `<td>`/`<th>` 开标签同处一行，不参与预格式化，
-   * 内容直接输出、不包 `<p>`；之后的非空续行按普通行规则分段。
-   */
-  readonly cellFirstLine?: boolean;
   /**
    * 块级结构两侧的散落文字是否包成段落，默认 `true`。
    *

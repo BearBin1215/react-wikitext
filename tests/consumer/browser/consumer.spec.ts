@@ -103,7 +103,9 @@ async function expectReferenceSpacing(page: Page): Promise<void> {
 }
 
 async function expectTableCaptions(page: Page): Promise<void> {
-  const table = page.locator(".caption-order");
+  const table = page.locator("dl > dd > dl > dd > table.caption-order");
+  await expect(table.locator("caption > ul > li")).toContainText("Caption item");
+  await expect(table.getByRole("cell", { name: "Tail" }).locator("p > br")).toHaveCount(1);
   expect(
     await table.locator(":scope > *").evaluateAll((nodes) => nodes.map((node) => node.localName)),
   ).toEqual(["tbody", "caption", "tbody", "caption", "tbody"]);

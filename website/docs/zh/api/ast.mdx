@@ -78,7 +78,7 @@ declare module "react-wikitext/ast" {
 | `listItem`                                                    | `children`                                                                                         |
 | `definitionList` / `definitionTerm` / `definitionDescription` | `children`                                                                                         |
 | `table` / `tableRow` / `tableCell`                            | `attributes`；单元格另有 `kind: "th" \| "td"`                                                      |
-| `tableCaption`                                                | `children`                                                                                         |
+| `tableCaption`                                                | `attributes`、`children`（可包含块级节点）                                                         |
 | `template`                                                    | `name`、`displayName`、可选 `block`、`children`（`templateParameter`）                             |
 | `templateParameter`                                           | `name`、`anonymous`、可选 `index`、`children`                                                      |
 | `parserFunction`                                              | `name`、可选 `block`、`children`                                                                   |

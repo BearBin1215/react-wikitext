@@ -183,6 +183,29 @@ describe("semantic source positions", () => {
     expect(getSourceText(document, nodes[1]!)).toBe(" tail");
   });
 
+  it("keeps the entire indented table and its caption blocks within their own ranges", () => {
+    const table = "{|\n|+ class=cap | A\n* B\nC\n| x\n\n\n|}";
+    const parsed = parse(`:: ${table}\nnext`, { retainSyntax: false });
+    const restored = restoreWikitextSnapshot(serializeWikitextSnapshot(parsed));
+    const nodes = flattenNodes(restored.ast);
+    expect(
+      nodes
+        .filter((node) => node.type === "definitionDescription" || node.type === "table")
+        .map((node) => getSourceText(restored, node)),
+    ).toEqual([table, table, table]);
+    const caption = nodes.find((node) => node.type === "tableCaption")!;
+    expect(getSourceText(restored, caption)).toBe("\n|+ class=cap | A\n* B\nC");
+    expect(caption.children.map((node) => [node.type, getSourceText(restored, node)])).toEqual([
+      ["text", "A"],
+      ["list", "B"],
+      ["text", "C"],
+    ]);
+    const cell = nodes.find((node) => node.type === "tableCell")!;
+    expect(getSourceText(restored, cell)).toBe("\n| x\n\n");
+    expect(cell.children.map((node) => node.type)).toEqual(["text", "paragraph"]);
+    expect(getSourceText(restored, restored.ast.children.at(-1)!)).toBe("next");
+  });
+
   it("keeps emphasis and table cell ranges exact", () => {
     const emphasisDoc = parse("''a''");
     const emphasisText = texts("''a''")[0];
