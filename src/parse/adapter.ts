@@ -10,6 +10,7 @@ import { normalizeConfig } from "../configs/config";
 import type { ParserConfig } from "../configs/types";
 import { buildSyntaxTree } from "./buildSyntax";
 import { getBrowserParser, PARSE_MAX_STAGE, PARSER_NAME, PARSER_VERSION } from "./loadParser";
+import { alignTableSyntax } from "./mediawikiCompatibility";
 
 /** 创建默认解析器时的选项。 */
 export interface CreateWikiparserOptions {
@@ -52,15 +53,10 @@ function createWikiparserAdapter(config: ParserConfig): WikitextParserAdapter {
     name: PARSER_NAME,
     version: PARSER_VERSION,
     parse(source, context) {
+      const parser = getBrowserParser();
       let rootToken;
       try {
-        rootToken = getBrowserParser().parse(
-          source,
-          false,
-          PARSE_MAX_STAGE,
-          config,
-          context.pageName,
-        );
+        rootToken = parser.parse(source, false, PARSE_MAX_STAGE, config, context.pageName);
       } catch (error) {
         if (error instanceof WikitextParseError) {
           throw error;
@@ -77,7 +73,23 @@ function createWikiparserAdapter(config: ParserConfig): WikitextParserAdapter {
           "wikiparser-node returned an invalid token tree.",
         );
       }
-      return buildSyntaxTree(rootToken, source, context.limits);
+      const syntax = buildSyntaxTree(rootToken, source, context.limits);
+      try {
+        return alignTableSyntax(
+          syntax,
+          source,
+          (probeSource) =>
+            parser.parse(probeSource, false, PARSE_MAX_STAGE, config, context.pageName),
+          context.limits ?? {},
+        );
+      } catch (error) {
+        if (error instanceof WikitextParseError) throw error;
+        throw new WikitextParseError(
+          "PARSE_FAILED",
+          "wikiparser-node failed to apply MediaWiki syntax compatibility.",
+          { cause: error },
+        );
+      }
     },
   };
 }

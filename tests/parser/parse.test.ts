@@ -215,4 +215,84 @@ describe("parseWikitext", () => {
     const parser = createWikitextParser(adapter);
     expect(() => parser.parse("a")).toThrowError(WikitextParseError);
   });
+
+  it("restores a table after an indented list marker separated by a comment", () => {
+    const source =
+      ':<!--x-->: {| class="wikitable"\n| <!--inside--> [[Target|link]]\n|}\nAfter\n{| class="wikitable"\n| [[Next|next]]\n|}';
+    const syntax = parseWikitext(source, { retainSyntax: true }).syntax!;
+    const nodes = flattenSyntax(syntax);
+    const tables = nodes.filter((node) => node.type === "table");
+
+    expect(tables.map((node) => source.slice(...node.range))).toEqual([
+      '{| class="wikitable"\n| <!--inside--> [[Target|link]]\n|}',
+      '{| class="wikitable"\n| [[Next|next]]\n|}',
+    ]);
+    expect(
+      nodes.filter((node) => node.type === "comment").map((node) => source.slice(...node.range)),
+    ).toEqual(["<!--x-->", "<!--inside-->"]);
+    expect(
+      nodes.filter((node) => node.type === "link").map((node) => source.slice(...node.range)),
+    ).toEqual(["[[Target|link]]", "[[Next|next]]"]);
+    expect(new Set(nodes.map((node) => node.id)).size).toBe(nodes.length);
+    for (const node of nodes) {
+      expect(node.position.start.offset).toBe(node.range[0]);
+      expect(node.position.end.offset).toBe(node.range[1]);
+    }
+  });
+
+  it("keeps an ideographic space before a table marker as literal text", () => {
+    const source =
+      '::　{| [[Target|link]]\n| a\n|}\nAfter\n{| class="wikitable"\n| [[Next|next]]\n|}';
+    const syntax = parseWikitext(source, { retainSyntax: true }).syntax!;
+    const nodes = flattenSyntax(syntax);
+    const marker = nodes.find((node) => node.type === "text" && node.props.data === "{| ")!;
+    const link = nodes.find((node) => node.type === "link")!;
+
+    const tables = nodes.filter((node) => node.type === "table");
+    expect(tables.map((node) => source.slice(...node.range))).toEqual([
+      '{| class="wikitable"\n| [[Next|next]]\n|}',
+    ]);
+    expect(source.slice(...marker.range)).toBe(marker.props.data);
+    expect(source.slice(...link.range)).toBe("[[Target|link]]");
+    expect(
+      nodes.filter((node) => node.type === "link").map((node) => source.slice(...node.range)),
+    ).toEqual(["[[Target|link]]", "[[Next|next]]"]);
+  });
+
+  it("restores a table when a comment precedes its indentation prefix", () => {
+    const source = "<!--lead-->:<!--x-->: {|\n| [[Target|link]]\n|}";
+    const nodes = flattenSyntax(parseWikitext(source, { retainSyntax: true }).syntax!);
+    const table = nodes.find((node) => node.type === "table")!;
+
+    expect(source.slice(...table.range)).toBe("{|\n| [[Target|link]]\n|}");
+    expect(
+      nodes.filter((node) => node.type === "comment").map((node) => source.slice(...node.range)),
+    ).toEqual(["<!--lead-->", "<!--x-->"]);
+  });
+
+  it.each([
+    ":<!--a-->: {|\n| A\n|}\n:<!--b-->: {|\n| B\n|}",
+    ":<!--a-->: {|\n| A\n:<!--b-->: {|\n| B\n|}\n| C\n|}",
+    "::　{| <!--inside--> [[A|a]]\n| B\n|}\n:<!--x-->: {|\n| C\n|}",
+  ])("preserves source ranges across multiple table candidates: %s", (source) => {
+    const syntax = parseWikitext(source, { retainSyntax: true }).syntax!;
+    const nodes = flattenSyntax(syntax);
+
+    expect(nodes.some((node) => node.type === "table")).toBe(true);
+    expect(nodes.filter((node) => node.type === "comment")).toHaveLength(2);
+    expect(syntax.children.map((node) => source.slice(...node.range)).join("")).toBe(source);
+    for (const node of nodes) {
+      expect(node.position.start.offset).toBe(node.range[0]);
+      expect(node.position.end.offset).toBe(node.range[1]);
+      if (node.type === "text") expect(source.slice(...node.range)).toBe(node.props.data);
+      for (const child of node.children) {
+        expect(child.range[0]).toBeGreaterThanOrEqual(node.range[0]);
+        expect(child.range[1]).toBeLessThanOrEqual(node.range[1]);
+      }
+    }
+  });
 });
+
+function flattenSyntax(node: WikitextSyntaxNode): WikitextSyntaxNode[] {
+  return [node, ...node.children.flatMap(flattenSyntax)];
+}

@@ -14,6 +14,10 @@
 
 中文 MediaWiki 1.43.11 中，`__TOC__` 和 `__FORCETOC__` 均优先于 `__NOTOC__`，且不受指令顺序影响。前者仍指定目录位置，后者仍将目录放在首个标题前。单独使用 `__NOTOC__` 时，站点仍返回章节数据，但不生成正文或侧栏目录。宿主设置 `toc: false` 始终关闭目录。解析器的显示建议与皮肤布局见[目录出现的条件与位置](./mediawiki-skins.md#目录出现的条件与位置)。
 
+### 缩进表格起始标记
+
+中文 MediaWiki 1.43.11 会忽略缩进冒号前缀中的注释，因此 `:<!--x-->: {|` 仍生成嵌套列表内的表格。行首缩进只接受 ASCII 空格与制表符；`::　{|` 中的 U+3000 属于正文，表格标记保持字面文本。回归输入见[MediaWiki 对照用例](../../tests/fixtures/mediawiki/cases.json)中的 `table-indent-comment-prefix` 与 `table-indent-ideographic-space`。
+
 ## 需要评估兼容性的行为
 
 以下差异可在中文 MediaWiki 1.43.11 复现，环境和输入约定见[复现条件](./mediawiki-differences.md#复现条件)。调整前需评估现有使用者会观察到的变化。
