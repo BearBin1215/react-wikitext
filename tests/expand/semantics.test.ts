@@ -88,7 +88,6 @@ const AGREED_FIXTURES = [
   ["{{#if: |a|b}}", "b"],
   ["{{#if:&nbsp;|a|b}}", "a"],
   ["{{#if:&#32;|a|b}}", "a"],
-  ["{{#if:<nowiki></nowiki>|a|b}}", "b"],
   ["{{#ifeq:01|1|y|n}}", "y"],
   ["{{#iferror:fine|err|ok}}", "ok"],
   ["{{#iferror:fine|err}}", "fine"],
@@ -148,13 +147,55 @@ describe("pure parser functions", () => {
     expect((await expand("{{#expr:pi > 3}}")).snapshot.source).toBe("1");
   });
 
-  it("keeps the compact number format and reports expression errors", async () => {
-    expect((await expand("{{#expr:1 / 3}}")).snapshot.source).toBe("0.33333333333333");
-    expect((await expand("{{#expr:0.1 + 0.2}}")).snapshot.source).toBe("0.3");
+  it.each([
+    ["2.675 round 2", "2.68"],
+    ["-2.675 round 2", "-2.68"],
+    ["1.005 round 2", "1.01"],
+    [".004999999999999999 round 2", "0.01"],
+    ["1.00499999999999 round 2", "1"],
+    ["2.5 round 0", "3"],
+    ["-2.5 round 0", "-3"],
+    ["-125 round -1", "-130"],
+    ["(2.67 + .005) ROUND (1 + 1)", "2.68"],
+    ["(1.005round2) * 2", "2.02"],
+    ["1.049 round 2 round 1", "1.1"],
+    ["1.005 round 2 + 1", "1.005"],
+    ["1.005 round 2 = 1.01 and 2.675 round 2 = 2.68", "1"],
+  ])("rounds within the expression %s", async (expression, expected) => {
+    expect((await expand(`{{#expr:${expression}}}`)).snapshot.source).toBe(expected);
+  });
+
+  it("selects #ifexpr branches after rounding", async () => {
+    const result = await expand("{{#ifexpr:(2.675 round 2) = 2.68|yes|{{Missing}}}}");
+    expect(result.snapshot.source).toBe("yes");
+    expect(result.status).toBe("complete");
+  });
+
+  it.each([
+    ["123456789012345", "123456789012340"],
+    ["-123456789012345", "-123456789012340"],
+    ["123456789012355", "123456789012360"],
+    ["12345678901234.5", "12345678901234"],
+    ["1.23456789012345", "1.2345678901235"],
+    ["1e-5", "0.00001"],
+    ["1e14", "100000000000000"],
+    ["1 / 3", "0.33333333333333"],
+    ["0.1 + 0.2", "0.3"],
+  ])("formats %s with 14 significant digits and ties to even", async (expression, expected) => {
+    expect((await expand(`{{#expr:${expression}}}`)).snapshot.source).toBe(expected);
+  });
+
+  it("reports expression errors", async () => {
     const failed = await Promise.all(
-      ["{{#expr:1 / 0}}", "{{#expr:1e300 * 1e300}}", "{{#expr:5 % 2}}"].map((source) =>
-        expand(source),
-      ),
+      [
+        "1 / 0",
+        "1e300 * 1e300",
+        "5 % 2",
+        "1 round",
+        "(1 round 2",
+        "1 round (1/0)",
+        "1<nowiki/>",
+      ].map((text) => expand(`{{#expr:${text}}}`)),
     );
     for (const result of failed) {
       expect(result.status).toBe("partial");
@@ -204,6 +245,7 @@ describe("template parameters", () => {
   it("keeps anonymous whitespace and trims named keys and values", async () => {
     expect((await expand("{{WsAnon|  a  }}")).snapshot.source).toBe("[  a  ]");
     expect((await expand("{{WsNamed| x =  v  }}")).snapshot.source).toBe("[v]");
+    expect((await expand("{{WsNamed|x= \u3000v\u00a0 }}")).snapshot.source).toBe("[\u3000v\u00a0]");
   });
 
   it("distinguishes provided empty values from missing values", async () => {
@@ -320,7 +362,68 @@ describe("parser functions", () => {
     expect(result.snapshot.diagnostics).toEqual([]);
   });
 
-  it("ignores comments and raw extensions in conditions", async () => {
+  it.each(["<nowiki>x</nowiki>", "<nowiki></nowiki>", "<nowiki/>", "<pre></pre>"])(
+    "treats %s as non-empty in #if",
+    async (raw) => {
+      expect((await expand(`{{#if:${raw}|yes|no}}`)).snapshot.source).toBe("yes");
+    },
+  );
+
+  it("keeps protected calls and unselected branches lazy", async () => {
+    const get = vi.fn(() => null);
+    const result = await compileWikitext("{{#if:<nowiki>{{Hidden}}</nowiki>|yes|{{Missing}}}}", {
+      provider: templateProvider(get),
+    });
+    expect(result.snapshot.source).toBe("yes");
+    expect(result.status).toBe("complete");
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it("distinguishes independent raw fragments from repeated reads of one argument", async () => {
+    expect((await expand("{{#ifeq:<nowiki/>||yes|no}}")).snapshot.source).toBe("no");
+    expect((await expand("{{#ifeq:<nowiki/>|<nowiki/>|yes|no}}")).snapshot.source).toBe("no");
+    expect(
+      (await expand("{{#switch:<nowiki/>|<nowiki/>=same|#default=other}}")).snapshot.source,
+    ).toBe("other");
+    const result = await expand("{{Compare|<nowiki/>}}", {
+      templates: { "Template:Compare": "{{#ifeq:{{{1}}}|{{{1}}}|yes|no}}" },
+    });
+    expect(result.snapshot.source).toBe("yes");
+  });
+
+  it("distinguishes separate #tag calls that produce identical protected markup", async () => {
+    const result = await expand("{{#ifeq:{{#tag:nowiki|x}}|{{#tag:nowiki|x}}|yes|no}}");
+    expect(result.snapshot.source).toBe("no");
+  });
+
+  it("reuses protected fragments only for argument-free calls in the same scope", async () => {
+    const result = await expand(
+      "{{#ifeq:{{Raw}}|{{Raw}}|yes|no}}/{{#ifeq:{{Raw|x}}|{{Raw|x}}|yes|no}}",
+      {
+        templates: { "Template:Raw": "<nowiki/>" },
+      },
+    );
+    expect(result.snapshot.source).toBe("yes/no");
+  });
+
+  it.each(["\u3000", "\u00a0"])("preserves %j in tests and branches", async (space) => {
+    expect((await expand(`{{#if:${space}|yes|no}}`)).snapshot.source).toBe("yes");
+    expect((await expand(`{{#if:1|${space}甲${space}|乙}}`)).snapshot.source).toBe(
+      `${space}甲${space}`,
+    );
+    expect((await expand(`{{#ifeq:${space}|0|yes|no}}`)).snapshot.source).toBe("no");
+    expect((await expand(`{{#switch:${space}|=empty|${space}=space}}`)).snapshot.source).toBe(
+      "space",
+    );
+  });
+
+  it("trims decoded entities for equality", async () => {
+    expect((await expand("{{#ifeq:&#32;||yes|no}}")).snapshot.source).toBe("yes");
+    expect((await expand("{{#ifeq:&nbsp;||yes|no}}")).snapshot.source).toBe("no");
+  });
+
+  it("ignores comments in conditions and preserves selected raw markup", async () => {
+    expect((await expand("{{#ifeq:a<!--x-->|a|y|n}}")).snapshot.source).toBe("y");
     expect((await expand("{{#if:<!--x-->|a|b}}")).snapshot.source).toBe("b");
     expect((await expand("{{#if:1|<nowiki><!--x--></nowiki>|no}}")).snapshot.source).toBe(
       "<nowiki><!--x--></nowiki>",
@@ -353,6 +456,14 @@ describe("include filtering", () => {
     expect((await expand("{{Protection}}")).snapshot.source).toBe(
       "<!--<noinclude>c</noinclude>--><nowiki><noinclude>n</noinclude></nowiki>e",
     );
+  });
+
+  it("keeps include boundaries between self-closing and paired raw tags", async () => {
+    const result = await expand("{{#if:{{T}}|{{T}}|no}}", {
+      templates: { "Template:T": "<nowiki/><noinclude>{{Hidden}}</noinclude><nowiki>x</nowiki>" },
+    });
+    expect(result.status).toBe("complete");
+    expect(result.snapshot.source).toBe("<nowiki/><nowiki>x</nowiki>");
   });
 
   it("does not filter include tags in the original page", async () => {

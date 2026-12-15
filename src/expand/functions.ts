@@ -1,26 +1,4 @@
-/**
- * `/expand` 使用的纯函数工具：表达式求值、字符串处理与 `#tag` 输出构造。
- * 表达式求值复用上游 `wikiparser-node` 的 MediaWiki 移植；这里只负责结果格式化和错误判定。
- * 这里不解析 wikitext、不访问站点状态，也不产生诊断；调用方负责把失败转成诊断。
- */
-
 import { escapeText } from "entities";
-import { expr } from "wikiparser-node/dist/vendor/expr.js";
-
-/** 把结果格式化为紧凑的数字字符串；最多保留 14 位有效数字。 */
-function formatExpressionNumber(value: number): string {
-  return String(Number(value.toPrecision(14)));
-}
-
-/** 求值 `#expr` 表达式；语法或数学错误时返回 `undefined`。 */
-export function evaluateExpression(input: string): string | undefined {
-  const result = expr(input);
-  // 上游用错误 HTML 字符串表示失败；数字结果里仍可能出现 NaN 或 Infinity。
-  if (typeof result !== "number" || !Number.isFinite(result)) {
-    return undefined;
-  }
-  return formatExpressionNumber(result);
-}
 
 /** `#titleparts`：按 `/` 切分并取指定区段；`first` 为 1 基，负数从末尾计数。 */
 export function titleParts(input: string, count: number, first: number): string {

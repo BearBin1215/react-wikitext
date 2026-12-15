@@ -135,7 +135,11 @@ The compiler executes only a supported subset of pure wikitext:
 
 When rendering a page directly, these tags follow the [page-view rules](./syntax-support.mdx#html-and-extension-tags).
 
-`#expr` supports the same operators and precedence as MediaWiki: `div` is an alias for `/`, and `%` is not a MediaWiki operator. Results are formatted with at most 14 significant digits; calculation errors and non-finite values produce `EXPRESSION_ERROR`.
+`#if` ignores comments. Even empty tags such as `<nowiki/>` and `<pre></pre>` make the condition true. `#ifeq` and `#switch` distinguish separate occurrences of protected markup, so `{{#ifeq:<nowiki/>|<nowiki/>|same|different}}` returns `different`.
+
+Conditions and selected branches lose surrounding ordinary spaces, tabs, and line breaks. They retain ideographic spaces (U+3000) and non-breaking spaces (U+00A0). A single ideographic space makes an `#if` condition true.
+
+`#expr` and `#ifexpr` follow MediaWiki operator precedence. `div` is an alias for `/`, and `%` is unsupported. The `round` operator rounds ties away from zero. For example, `{{#expr:-2.675 round 2}}` returns `-2.68`. The final `#expr` output uses at most 14 significant digits and rounds exact ties to an even last digit. Calculation errors and non-finite results produce `EXPRESSION_ERROR`.
 
 Template and function output keeps implicit newlines. Evaluation is lazy: template names, parameter names and conditions are evaluated only when their scope needs them. String lengths and slices count Unicode code points; source offsets remain UTF-16.
 

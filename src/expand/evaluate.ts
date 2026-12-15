@@ -19,10 +19,11 @@ import type {
   WikitextSourceSpan,
   WikitextTextSource,
 } from "../ast/sourceGraph/types";
+import { isBlankAscii, trimAscii } from "../shared/whitespace";
+import { evaluateExpression } from "./expression";
 import {
   codePointLength,
   errorOutput,
-  evaluateExpression,
   isErrorOutput,
   pad,
   replaceText,
@@ -32,8 +33,8 @@ import {
   urlDecode,
   urlEncode,
 } from "./functions";
-import { findChild, isCallNode, isOpaqueNode, stripRawExtensions } from "./syntax";
-import { htmlEqual, switchBranch } from "./switch";
+import { findChild, isCallNode, isRawExtension, stripComments } from "./syntax";
+import { comparisonValue, equalValues, switchBranch } from "./switch";
 
 /** 规范化后的模板程序包含有效正文与语法树。 */
 export interface TemplateProgram {
@@ -118,7 +119,28 @@ interface ArgumentScope {
   keys: "unread" | "pending" | "resolved";
 }
 
+// MediaWiki 在调用方作用域内复用无参模板的展开结果。这里仅复用原文身份，调用记录仍逐次生成。
+class RawScope {
+  private children?: Map<string, RawScope>;
+  private ids?: Map<WikitextSyntaxNode, symbol>;
+
+  child(title: string): RawScope {
+    this.children ??= new Map();
+    const scope = this.children.get(title) ?? new RawScope();
+    this.children.set(title, scope);
+    return scope;
+  }
+
+  id(node: WikitextSyntaxNode): symbol {
+    this.ids ??= new Map();
+    const id = this.ids.get(node) ?? Symbol();
+    this.ids.set(node, id);
+    return id;
+  }
+}
+
 interface Frame {
+  readonly rawScope: RawScope;
   readonly source: WikitextTextSource;
   readonly title?: string;
   /** 词法模板祖先路径；循环检测只看这条路径。 */
@@ -160,8 +182,8 @@ const MAGIC_WORD_FUNCTIONS: ReadonlySet<string> = new Set([
   "tag",
 ]);
 
-function stripComments(text: string): string {
-  return text.replace(/<!--[\s\S]*?-->/gu, "");
+function plainText(output: WikitextOutput): string {
+  return stripComments(output.pieces.map((piece) => (piece.rawId ? "" : piece.text)).join(""));
 }
 
 function implicitNewline(text: string, previousChar: string, heading: boolean): boolean {
@@ -200,6 +222,7 @@ export class Evaluator {
       source: textSource,
       ancestors: [],
       scopeId: "scope:root",
+      rawScope: new RawScope(),
     };
     const output = this.evaluateRange(
       frame,
@@ -359,7 +382,15 @@ export class Evaluator {
     if (isCallNode(node)) {
       return this.evaluateCall(node, frame, context, previousChar);
     }
-    if (isOpaqueNode(node) || node.children.length === 0) {
+    if (node.type === "ext" && isRawExtension(stringProp(node, "name") ?? "")) {
+      const span = this.span(frame, node);
+      return literalOutput(
+        frame.source.text.slice(span.start, span.end),
+        span,
+        frame.rawScope.id(node),
+      );
+    }
+    if (node.type === "comment" || node.children.length === 0) {
       return this.literal(frame, node.range[0], node.range[1]);
     }
     return this.evaluateRange(
@@ -538,6 +569,7 @@ export class Evaluator {
       title: program.title,
       ancestors: [...frame.ancestors, title],
       scopeId: `scope:${draft.id}`,
+      rawScope: args.bindings.length ? new RawScope() : frame.rawScope.child(title),
       args,
     };
     return this.evaluateRange(
@@ -604,7 +636,9 @@ export class Evaluator {
           key =
             stringProp(parameter, "name") ??
             (keyNode
-              ? stripComments(caller.source.text.slice(keyNode.range[0], keyNode.range[1])).trim()
+              ? trimAscii(
+                  stripComments(caller.source.text.slice(keyNode.range[0], keyNode.range[1])),
+                )
               : "");
           keyNode = undefined;
         }
@@ -663,7 +697,7 @@ export class Evaluator {
             this.partial = true;
             continue;
           }
-          key = stripComments(outputText(evaluated)).trim();
+          key = trimAscii(stripComments(outputText(evaluated)));
         }
         if (key !== undefined) {
           // 与站点一致：后出现的同名参数覆盖先前的，包括具名覆盖匿名。
@@ -707,9 +741,11 @@ export class Evaluator {
             node,
           );
         }
-        name = stripComments(outputText(evaluated)).trim();
+        name = trimAscii(stripComments(outputText(evaluated)));
       } else {
-        name = stripComments(frame.source.text.slice(nameNode.range[0], nameNode.range[1])).trim();
+        name = trimAscii(
+          stripComments(frame.source.text.slice(nameNode.range[0], nameNode.range[1])),
+        );
       }
     }
     draft.name = name;
@@ -792,22 +828,20 @@ export class Evaluator {
     };
     const readValue = (param: WikitextSyntaxNode | undefined): WikitextOutput =>
       trimOutput(read(param));
-    const readText = (param: WikitextSyntaxNode | undefined): WikitextOutput => {
+    const readComparison = (param: WikitextSyntaxNode | undefined) => {
       const output = read(param);
-      if (output.unresolved) return output;
-      const text = stripRawExtensions(stripComments(outputText(output))).trim();
-      return generatedOutput(text, anchor);
+      return output.unresolved ? undefined : comparisonValue(output);
     };
     const readArg = (index: number): string | undefined => {
-      const output = readText(params[index]);
-      return output.unresolved ? undefined : outputText(output);
+      const output = read(params[index]);
+      return output.unresolved ? undefined : trimAscii(plainText(output));
     };
     const readNumberArg = (index: number): number | undefined => {
       const text = readArg(index);
       if (text === undefined) {
         return undefined;
       }
-      const value = Number.parseInt(text.trim(), 10);
+      const value = Number.parseInt(text, 10);
       return Number.isFinite(value) ? value : 0;
     };
     const dependency = (): WikitextOutput =>
@@ -826,27 +860,28 @@ export class Evaluator {
       if (params.length <= 1) {
         return EMPTY_OUTPUT;
       }
-      const condition = readText(params[0]);
+      const condition = read(params[0]);
       if (condition.unresolved) {
         return dependency();
       }
-      const branch = decodeHTML(outputText(condition)) ? params[1] : params[2];
-      return readValue(branch);
+      const nonempty =
+        condition.pieces.some((piece) => piece.rawId) || !isBlankAscii(plainText(condition));
+      return readValue(nonempty ? params[1] : params[2]);
     }
 
     if (name === "ifeq") {
       if (params.length < 3) {
         return EMPTY_OUTPUT;
       }
-      const left = readText(params[0]);
-      if (left.unresolved) {
+      const left = readComparison(params[0]);
+      if (left === undefined) {
         return dependency();
       }
-      const right = readText(params[1]);
-      if (right.unresolved) {
+      const right = readComparison(params[1]);
+      if (right === undefined) {
         return dependency();
       }
-      const branch = htmlEqual(outputText(left), outputText(right)) ? params[2] : params[3];
+      const branch = equalValues(left, right) ? params[2] : params[3];
       return readValue(branch);
     }
 
@@ -855,9 +890,7 @@ export class Evaluator {
       if (condition.unresolved) {
         return dependency();
       }
-      const text = outputText(condition);
-      const detection = stripRawExtensions(stripComments(text));
-      if (isErrorOutput(decodeHTML(detection))) {
+      if (isErrorOutput(decodeHTML(plainText(condition)))) {
         return readValue(params[1]);
       }
       if (params.length >= 3) {
@@ -867,10 +900,9 @@ export class Evaluator {
     }
 
     if (name === "expr" || name === "ifexpr") {
-      const text = readArg(0);
-      if (text === undefined) {
-        return dependency();
-      }
+      const expression = read(params[0]);
+      if (expression.unresolved) return dependency();
+      const text = trimAscii(stripComments(outputText(expression)));
       const value = evaluateExpression(decodeHTML(text));
       if (value === undefined) {
         this.partial = true;
@@ -905,7 +937,7 @@ export class Evaluator {
       if (lengthText === undefined) {
         return dependency();
       }
-      const length = lengthText ? Number.parseInt(lengthText.trim(), 10) : undefined;
+      const length = lengthText ? Number.parseInt(lengthText, 10) : undefined;
       return result(
         substring(
           text,
@@ -924,7 +956,7 @@ export class Evaluator {
       }
       const limitText = readArg(3);
       if (limitText === undefined) return dependency();
-      const limit = limitText ? Number.parseInt(limitText.trim(), 10) : -1;
+      const limit = limitText ? Number.parseInt(limitText, 10) : -1;
       return result(replaceText(text, from, to, Number.isFinite(limit) ? limit : -1));
     }
 
@@ -1006,7 +1038,7 @@ export class Evaluator {
         }
         attributes.push({ name: key, value: outputText(value) });
       }
-      const output = tagOutput(tagName.trim(), outputText(content), attributes);
+      const output = tagOutput(tagName, outputText(content), attributes);
       if (output === undefined) {
         return this.recover(
           "UNSUPPORTED_CALL",
@@ -1016,9 +1048,13 @@ export class Evaluator {
           node,
         );
       }
-      return result(output);
+      return generatedOutput(
+        output,
+        anchor,
+        isRawExtension(tagName) ? frame.rawScope.id(node) : undefined,
+      );
     }
 
-    return switchBranch(params, readText, readValue, dependency);
+    return switchBranch(params, readComparison, readValue, dependency);
   }
 }

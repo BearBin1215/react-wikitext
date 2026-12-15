@@ -1,3 +1,4 @@
+import { trimEndAscii, trimStartAscii } from "../../shared/whitespace";
 import type { WikitextMappingPrecision, WikitextSourceSpan } from "./types";
 
 /**
@@ -8,6 +9,8 @@ import type { WikitextMappingPrecision, WikitextSourceSpan } from "./types";
  */
 export interface WikitextOutputPiece {
   readonly text: string;
+  /** 仅在求值期间标识受保护片段。重复读取同一实参须保留相同身份。 */
+  readonly rawId?: symbol;
   readonly source?: WikitextSourceSpan;
   readonly anchor?: WikitextSourceSpan;
   readonly precision: WikitextMappingPrecision;
@@ -51,12 +54,16 @@ export function outputText(output: WikitextOutput): string {
  * @param text 片段文本。
  * @param span 来源范围。
  */
-export function literalOutput(text: string, span: WikitextSourceSpan): WikitextOutput {
+export function literalOutput(
+  text: string,
+  span: WikitextSourceSpan,
+  rawId?: symbol,
+): WikitextOutput {
   if (!text) {
     return EMPTY_OUTPUT;
   }
   return {
-    pieces: [{ text, source: span, precision: "exact" }],
+    pieces: [{ text, source: span, precision: "exact", rawId }],
     marks: [],
     unresolved: false,
   };
@@ -67,7 +74,11 @@ export function literalOutput(text: string, span: WikitextSourceSpan): WikitextO
  * @param text 生成文本。
  * @param anchor 产生结果的调用或节点范围。
  */
-export function generatedOutput(text: string, anchor: WikitextSourceSpan): WikitextOutput {
+export function generatedOutput(
+  text: string,
+  anchor: WikitextSourceSpan,
+  rawId?: symbol,
+): WikitextOutput {
   if (!text) {
     return EMPTY_OUTPUT;
   }
@@ -76,6 +87,7 @@ export function generatedOutput(text: string, anchor: WikitextSourceSpan): Wikit
       {
         text,
         anchor,
+        rawId,
         precision: "enclosing-invocation",
       },
     ],
@@ -90,6 +102,10 @@ function appendPiece(pieces: WikitextOutputPiece[], piece: WikitextOutputPiece):
     return;
   }
   const previous = pieces[pieces.length - 1];
+  if (piece.rawId || previous?.rawId) {
+    pieces.push(piece);
+    return;
+  }
   if (
     previous &&
     previous.invocationId === piece.invocationId &&
@@ -152,18 +168,15 @@ export function concatOutputs(outputs: readonly WikitextOutput[]): WikitextOutpu
   };
 }
 
-/** 去掉片段两侧的空白，并同步收缩来源范围。 */
+/** 裁剪参数时同步收缩来源范围。 */
 export function trimOutput(output: WikitextOutput): WikitextOutput {
   const text = outputText(output);
-  const trimmed = text.trim();
-  if (trimmed === text) {
-    return output;
-  }
-  if (!trimmed) {
-    return { pieces: [], marks: [], unresolved: output.unresolved };
-  }
-  const start = text.length - text.trimStart().length;
-  const end = text.trimEnd().length;
+  const leftTrimmed = trimStartAscii(text);
+  const trimmed = trimEndAscii(leftTrimmed);
+  if (trimmed === text) return output;
+  if (!trimmed) return { ...EMPTY_OUTPUT, unresolved: output.unresolved };
+  const start = text.length - leftTrimmed.length;
+  const end = start + trimmed.length;
   const pieces: WikitextOutputPiece[] = [];
   let cursor = 0;
   for (const piece of output.pieces) {

@@ -60,6 +60,29 @@ describe("source graph normalization", () => {
 });
 
 describe("expanded source mapping", () => {
+  it("trims ASCII padding without losing spaces or nested invocation ranges", async () => {
+    const value = "\u3000甲\u00a0";
+    const source = `A{{#if:1| \t{{Echo|${value}}} \n|乙}}B`;
+    const { snapshot } = await compileWikitext(source, {
+      templates: { "Template:Echo": "{{{1}}}" },
+    });
+    expect(snapshot.source).toBe(`A${value}B`);
+    const output = { sourceId: snapshot.activeSourceId, start: 1, end: 1 + value.length };
+    const mapped = mapSourceSpan(snapshot.graph, output);
+    expect(mapped.coverage).toBe("complete");
+    expect(mapped.matches).toMatchObject([
+      {
+        precision: "exact",
+        to: { start: source.indexOf(value), end: source.indexOf(value) + value.length },
+      },
+    ]);
+    expect(snapshot.graph.invocations.map((call) => call.outputs)).toEqual([
+      [output],
+      [output],
+      [output],
+    ]);
+  });
+
   it("expands parser functions inside file sizes without consuming following source", async () => {
     const source = "[[File:X.png|x{{#if:{{#expr:7>=6}}|373|323}}px]]\nafter";
     const result = await compileWikitext(source);

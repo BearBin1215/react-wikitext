@@ -17,6 +17,10 @@ export function trimEndAscii(text: string): string {
   return text.replace(ASCII_BLANK_END, "");
 }
 
+export function trimAscii(text: string): string {
+  return trimEndAscii(trimStartAscii(text));
+}
+
 /** 只含 ASCII 空白（或为空）时为真。 */
 export function isBlankAscii(text: string): boolean {
   return trimStartAscii(text) === "";
