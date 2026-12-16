@@ -29,6 +29,8 @@ export interface NormalizeBlockOptions {
   readonly htmlBoundary?: { readonly open: number; readonly close?: number };
   /** 父 HTML 容器结束的源码起点，供省略结束标签的子元素继承。 */
   readonly htmlClosingBoundary?: number;
+  /** 首行从容器内容开始，内容可能位于源码行中间。 */
+  readonly lineStartOffset?: number;
 }
 
 /** 把一段源码语法节点归一化为块级语义节点；用于容器内的块级回落。 */

@@ -51,6 +51,7 @@ export function effectiveLines(
   context: NormalizeContext,
   nodes: readonly WikitextSyntaxNode[],
   limit: number,
+  lineStartOffset?: number,
 ): EffectiveLines {
   const { positions, source } = context;
   const removed = categoryRemovedRanges(source, nodes);
@@ -95,7 +96,12 @@ export function effectiveLines(
     const index = positions.lineAt(offset);
     const run = runs[firstRangeEndingAfter(runs, index)];
     const inRun = run && run.start <= index;
-    const start = positions.lineRange(inRun ? run.start : index)[0];
+    const firstLine = inRun ? run.start : index;
+    const naturalStart = positions.lineRange(firstLine)[0];
+    const start =
+      lineStartOffset !== undefined && positions.lineAt(lineStartOffset) === firstLine
+        ? Math.max(naturalStart, lineStartOffset)
+        : naturalStart;
     const lastLine = inRun ? run.end - 1 : index;
     const end = Math.min(positions.lineRange(lastLine)[1], limit);
     const spans = visibleSpans(start, end, invisible);

@@ -1030,6 +1030,49 @@ function isWikiList(child: ElementContent): child is Element {
   return child.type === "element" && (type === "list" || type === "definitionList");
 }
 
+function htmlTableElement(
+  node: WikitextHtmlElement,
+  properties: Properties,
+  children: ElementContent[],
+): ElementContent[] {
+  const before: ElementContent[] = [];
+  const normalizedChildren: ElementContent[] = [];
+  let rows: Element[] = [];
+  let cells: Element[] = [];
+  const flushCells = (): void => {
+    if (cells.length === 0) return;
+    rows.push(element("tr", {}, cells));
+    cells = [];
+  };
+  const flushRows = (): void => {
+    flushCells();
+    if (rows.length === 0) return;
+    applyTableLayout([rows], () =>
+      element("td", { className: ["wikitext-table__cell--filler"] }, []),
+    );
+    normalizedChildren.push(element("tbody", {}, rows));
+    rows = [];
+  };
+
+  for (const child of children) {
+    if (child.type === "text" && !isBlankAscii(child.value)) {
+      before.push(child);
+      continue;
+    }
+    if (child.type === "element" && (child.tagName === "td" || child.tagName === "th")) {
+      cells.push(child);
+    } else if (child.type === "element" && child.tagName === "tr") {
+      flushCells();
+      rows.push(child);
+    } else {
+      flushRows();
+      normalizedChildren.push(child);
+    }
+  }
+  flushRows();
+  return [...before, element("table", properties, normalizedChildren, node)];
+}
+
 function tableElement(
   context: BuildContext,
   node: Extract<WikitextNode, { type: "table" }>,
@@ -1134,12 +1177,7 @@ function htmlElement(
       return paragraphs.length > 0 ? paragraphs : element("p", properties, children, node);
     }
     if (node.tag === "table") {
-      const rows = children.filter(
-        (child): child is Element => child.type === "element" && child.tagName === "tr",
-      );
-      applyTableLayout([rows], () =>
-        element("td", { className: ["wikitext-table__cell--filler"] }, []),
-      );
+      return htmlTableElement(node, properties, children);
     }
     if (node.tag === "pre") {
       return preElement(context, properties, children, node);

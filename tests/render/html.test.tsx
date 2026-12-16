@@ -89,9 +89,16 @@ describe("inline HTML pairing", () => {
     expect(html).toContain("<i>italic</i>");
   });
 
-  it("auto-closes interleaved tags by nearest match", () => {
-    const html = render("<b><i>x</b></i>");
-    expect(html).toContain("<b><i>x</i></b>");
+  it("reconstructs formatting after interleaved closing tags", async () => {
+    const source = "<b><i>x</b>y</i>";
+    const view = <WikitextView snapshot={prepare(source)} />;
+    const root = document.createElement("div");
+    root.innerHTML = renderToString(view);
+    const paragraph = root.querySelector(".wikitext-view > p")!;
+    expect(Array.from(paragraph.children, (node) => node.localName)).toEqual(["b", "i"]);
+    expect(paragraph.children[0]?.querySelector("i")?.textContent).toBe("x");
+    expect(paragraph.children[1]?.textContent).toBe("y");
+    await expectStableHydration(root, view, "b, i");
   });
 
   it("auto-closes unclosed inline tags at the block boundary", () => {
@@ -213,6 +220,28 @@ describe("block HTML pairing", () => {
     expect(snapshot.syntax?.children.filter((node) => node.type === "html")).toHaveLength(4);
   });
 
+  it("keeps pre source linked to its opening syntax node", () => {
+    const snapshot = parse("<pre>A\n\n</pre>");
+    const pre = snapshot.syntax?.children.find(
+      (node) => node.type === "ext" && node.props.name === "pre" && node.props.closing !== true,
+    );
+    const extension = snapshot.ast.children.find(
+      (node) => node.type === "extension" && node.name === "pre",
+    );
+    expect(extension?.origin?.syntaxId).toBe(pre?.id);
+    expect(extension).toMatchObject({ type: "extension", name: "pre", raw: "A\n\n" });
+  });
+
+  it("maps retained HTML container whitespace to its source range", () => {
+    const snapshot = parse("<div>A\n  </div>");
+    const texts = flattenNodes(snapshot.ast).filter((node) => node.type === "text");
+    expect(texts.map((node) => node.value)).toContain("\n");
+    expect(texts.map((node) => node.value)).toContain("  ");
+    for (const node of texts) {
+      expect(getSourceText(snapshot, node)).toBe(node.value);
+    }
+  });
+
   it("keeps implied end tags inside banned content from closing a visible list item", () => {
     const config = configWithHtmlTags(["script"]);
     const html = render("<ul><li>Before<script><li>secret</ul></script>After<li>Last</ul>", config);
@@ -230,6 +259,23 @@ describe("block HTML pairing", () => {
     const html = render("<blockquote>quoted</blockquote>");
     expect(html).toContain("<blockquote ");
     expect(html).toContain("<p>quoted</p></blockquote>");
+  });
+
+  it.each([
+    ["<div>A\n</div>", "div", "A\n"],
+    ["<div>A\n  </div>", "div", "A\n  "],
+    ["<div>A\n\n</div>", "div", "A\n"],
+    ["<blockquote>A\n</blockquote>", "blockquote", "A\n"],
+    ["<blockquote>A\n  </blockquote>", "blockquote", "A\n  "],
+    ["<blockquote>A\n\n</blockquote>", "blockquote", "A\n"],
+    ["<div>A\n", "div", "A\n"],
+    ["<div>A\n  ", "div", "A\n"],
+    ["<blockquote>A\n", "blockquote", "A\n"],
+    ["<blockquote>A\n  ", "blockquote", "A\n"],
+  ] as const)("preserves MediaWiki container tail whitespace for %j", (source, tag, text) => {
+    const root = document.createElement("div");
+    root.innerHTML = render(source);
+    expect(root.querySelector(tag)?.textContent).toBe(text);
   });
   it("renders block div and nested paragraph without wrapping paragraphs twice", () => {
     const html = render('<div class="box"><p>para <b>b</b></p></div>');
@@ -269,6 +315,29 @@ describe("block HTML pairing", () => {
     ]);
     await expectStableHydration(container, view, "table, tbody, tr, td");
   });
+
+  it.each([
+    ["missing row", "<table><td>A</td></table>", false],
+    ["orphan text", "<table>orphan<tr><td>A</td></tr></table>", true],
+  ] as const)(
+    "hydrates HTML tables with %s after browser parsing without replacing nodes",
+    async (_name, source, hasOrphanText) => {
+      const view = <WikitextView snapshot={prepare(source)} />;
+      const container = document.createElement("div");
+      container.innerHTML = renderToString(view);
+      const article = container.querySelector(".wikitext-view")!;
+      const table = article.querySelector("table")!;
+      expect(Array.from(table.querySelectorAll("tr > td"), (node) => node.textContent)).toEqual([
+        "A",
+      ]);
+      expect(Array.from(table.children, (node) => node.localName)).toEqual(["tbody"]);
+      if (hasOrphanText) {
+        expect(article.firstChild?.nodeType).toBe(Node.TEXT_NODE);
+        expect(article.firstChild?.textContent).toBe("orphan");
+      }
+      await expectStableHydration(container, view, "table, tbody, tr, td");
+    },
+  );
 
   it("hydrates restored HTML paragraphs without replacing the server nodes", async () => {
     const snapshot = prepare(
@@ -349,7 +418,7 @@ describe("block HTML pairing", () => {
     const html = render("<div>\na\nb <div>x</div> c\nd\n</div>");
     expect(html).toContain("<p>a</p>");
     expect(html).toContain("b<div ");
-    expect(html).toContain(">x</div>c<p>d</p>");
+    expect(html).toContain(">x</div>c<p>d\n</p>");
   });
 
   it("keeps paragraphs around nested blocks inside blockquote", () => {

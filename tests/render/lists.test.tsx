@@ -214,10 +214,10 @@ describe("list item block HTML", () => {
     expect(html).toMatch(/<div [^>]*>block<\/div>/u);
   });
 
-  it("keeps an unclosed block HTML tag on a list line unsupported", () => {
+  it("closes an unclosed block HTML tag at the end of a list line", () => {
     const html = render("* item <div>");
-    expect(html).toContain("Unsupported node: html");
-    expect(html).not.toMatch(/<div [^>]*data-node-id/u);
+    expect(html).toMatch(/<li>item <div [^>]*><\/div><\/li>/u);
+    expect(html).not.toContain("Unsupported node: html");
   });
 
   it("does not let block HTML escape an unclosed banned tag", () => {

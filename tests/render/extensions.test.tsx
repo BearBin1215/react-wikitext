@@ -37,6 +37,12 @@ describe("extension tags", () => {
     expect(html).toContain("line 1\n  line 2");
   });
 
+  it("preserves multiple terminal newlines in pre textContent", () => {
+    const root = document.createElement("div");
+    root.innerHTML = render("<pre>A\n\n</pre>");
+    expect(root.querySelector("pre")?.textContent).toBe("A\n\n");
+  });
+
   it("removes paired nowiki tags from pre while preserving literal content", () => {
     const paired = render("<pre><nowiki>[[A]]</nowiki></pre>");
     expect(paired).toContain("[[A]]");
@@ -96,9 +102,35 @@ describe("extension tags", () => {
     const poem = render("<poem>first\nsecond\n\nthird</poem>");
     expect(poem).toContain('class="poem"');
     expect(poem).toContain("<p>first<br/>\nsecond<br/>\n<br/>\nthird</p>");
-    // 换行在解析前已换成 `<br>`，引号状态因此跨越诗行。
     const quoted = render("<poem>''first\nsecond''</poem>");
-    expect(quoted).toContain("<p><i>first<br/>\nsecond</i></p>");
+    expect(quoted).toContain("<p><i>first<br/></i>\nsecond<i></i></p>");
+
+    const bold = render("<poem>'''first\nsecond'''</poem>");
+    expect(bold).toContain("<p><b>first<br/></b>\nsecond<b></b></p>");
+  });
+
+  it("preserves block structure inside poem content", () => {
+    const list = render("<poem>* A\n* B</poem>");
+    expect(list).toContain("<ul><li>A<br/>\n</li><li>B</li></ul>");
+
+    const nestedList = render("<poem>* A\n** B\n* C</poem>");
+    expect(nestedList).toContain("<li>A<br/>\n<ul><li>B<br/>\n</li></ul></li>");
+
+    const table = render("<poem>{|\n| a\n|}</poem>");
+    expect(table).toContain("<table");
+    expect(table).toContain("<td>a<br/>\n</td>");
+    expect(table).not.toContain("Unsupported node: table");
+
+    const blockHtml = render("<poem><div>x</div></poem>");
+    expect(blockHtml).toContain(">x</div>");
+    expect(blockHtml).not.toContain("Unsupported node: html");
+
+    const terminalHeading = render("<poem>A\n== ''H'' ==</poem>");
+    expect(terminalHeading).toContain('<h2 id="H"><i>H</i></h2>');
+    expect(terminalHeading).toContain("<p>A<br/>\n</p>");
+
+    const nonterminalHeading = render("<poem>== H ==\ntext</poem>");
+    expect(nonterminalHeading).toContain("<p>== H ==<br/>\ntext</p>");
   });
 
   it("ignores comment lines and # lines in galleries", () => {

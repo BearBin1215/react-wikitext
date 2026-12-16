@@ -1,5 +1,5 @@
 import type { Element, ElementContent, Text } from "hast";
-import type { WikitextExtension, WikitextFile } from "../ast/model";
+import type { WikitextExtension, WikitextFile, WikitextOrigin } from "../ast/model";
 import { BLOCK_HTML_TAGS } from "../shared/html-tags";
 import { sanitizeImageUrl } from "./sanitize";
 import {
@@ -14,6 +14,7 @@ import {
   unknownElement,
   type BuildContext,
 } from "./primitives";
+import type { WikitextHastData } from "./types";
 
 const GALLERY_COMMENT = /<!--[\s\S]*?-->/gu;
 
@@ -23,20 +24,61 @@ const GALLERY_COMMENT = /<!--[\s\S]*?-->/gu;
  */
 const POEM_BLOCK_TAGS: ReadonlySet<string> = new Set([...BLOCK_HTML_TAGS, "hr", "section"]);
 
-/** 把连续的行内内容包进 `<p>`，块级元素单独保留。 */
-function poemParagraphs(children: readonly ElementContent[]): ElementContent[] {
+function sourceOrigin(node: ElementContent): WikitextOrigin | undefined {
+  return (node as ElementContent & { data?: WikitextHastData }).data?.wikitext?.origin;
+}
+
+/** 水平线后的正文若仍处于同一源码行，站点会先在段落外输出。 */
+function hasSameLineTail(
+  context: BuildContext,
+  children: readonly ElementContent[],
+  index: number,
+): boolean {
+  const ruleOrigin = sourceOrigin(children[index]!);
+  if (!ruleOrigin) return false;
+  for (let cursor = index + 1; cursor < children.length; cursor++) {
+    const child = children[cursor]!;
+    const origin = sourceOrigin(child);
+    if (!origin) continue;
+    if (origin.sourceId !== ruleOrigin.sourceId || origin.start < ruleOrigin.end) return false;
+    return !sourceOf(context, {
+      origin: { sourceId: ruleOrigin.sourceId, start: ruleOrigin.end, end: origin.start },
+    }).includes("\n");
+  }
+  return false;
+}
+
+/** 把连续行内内容分组，并保留水平线后的行结构。 */
+function poemParagraphs(
+  context: BuildContext,
+  children: readonly ElementContent[],
+): ElementContent[] {
   const result: ElementContent[] = [];
   let run: ElementContent[] = [];
+  let unwrappedRuleTail = false;
+  let tailBreakSeen = false;
   const flush = (): void => {
     if (run.length > 0) {
       result.push(element("p", {}, run));
       run = [];
     }
   };
-  for (const child of children) {
+  for (const [index, child] of children.entries()) {
     if (child.type === "element" && POEM_BLOCK_TAGS.has(child.tagName)) {
       flush();
       result.push(child);
+      unwrappedRuleTail = child.tagName === "hr" && hasSameLineTail(context, children, index);
+      tailBreakSeen = false;
+      continue;
+    }
+    if (unwrappedRuleTail) {
+      result.push(child);
+      if (tailBreakSeen) {
+        unwrappedRuleTail = false;
+        tailBreakSeen = false;
+      } else if (child.type === "element" && child.tagName === "br") {
+        tailBreakSeen = true;
+      }
       continue;
     }
     run.push(child);
@@ -100,7 +142,7 @@ export function extensionElement(
           className: classNames("poem", ...userClasses),
           dataNodeId: node.id,
         },
-        compact ? children : poemParagraphs(children),
+        compact ? children : poemParagraphs(context, children),
         node,
       );
     }

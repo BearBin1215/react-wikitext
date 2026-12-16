@@ -114,7 +114,7 @@ function findDefinitionSeparator(
   return undefined;
 }
 
-/** 表格与同行闭合的块级 HTML 单独输出，只裁剪列表项最外侧的空白。 */
+/** 表格与块级 HTML 单独输出；块级标签在列表项行尾闭合。 */
 function lineContent(
   context: NormalizeContext,
   nodes: readonly WikitextSyntaxNode[],
@@ -179,10 +179,10 @@ function lineContent(
     }
     if (banned.length === 0 && node.range[0] >= consumed && isBlockHtmlStart(node)) {
       const result = normalizeHtmlBlock(context, nodes, index, depth, buildBlocks, range.end);
-      if (result.closed && result.endOffset <= range.end) {
+      if (result.endOffset <= range.end) {
         flush(false);
         children.push(result.node);
-        consumed = result.endOffset;
+        consumed = result.closed ? result.endOffset : range.end;
         continue;
       }
     }

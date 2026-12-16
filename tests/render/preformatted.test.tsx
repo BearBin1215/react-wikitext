@@ -188,10 +188,11 @@ describe("indent preformatted text", () => {
   it("suppresses pre inside blockquote but keeps it inside div", () => {
     const quoted = renderView("<blockquote>\n foo\n</blockquote>");
     expect(quoted).not.toContain("<pre");
-    expect(quoted).toContain("<p>foo</p>");
+    expect(quoted).toContain("<p>foo\n</p>");
 
     const nested = renderView("<blockquote><div>\n foo\n</div></blockquote>");
     expect(nested).not.toContain("<pre");
+    expect(nested).toContain("<p>foo\n</p>");
 
     const div = renderView("<div>\n foo\n</div>");
     expect(div).toContain("<pre ");

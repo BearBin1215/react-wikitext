@@ -58,15 +58,16 @@ interface InlineOptions {
   readonly limit?: number;
   /**
    * 引号状态是否在换行（含 `<br>`）处结束，默认 `true`。
-   * 内部链接标签的文本与 Poem 扩展的内容传 `false`：前者按 MediaWiki 只在标签内解析，
-   * 后者在解析前已把换行换成 `<br>`。
+   * 内部链接标签的文本传 `false`，因为 MediaWiki 只在标签内解析引号格式。
    */
   readonly quoteLinesEnd?: boolean;
+  /** 诗内先输出换行元素，再结束当前引号格式。 */
+  readonly quoteLinesEndAfterBreak?: boolean;
 }
 
 type InlineBuilder = (
   nodes: readonly WikitextSyntaxNode[],
-  options?: Pick<InlineOptions, "trimStart" | "quoteLinesEnd">,
+  options?: Pick<InlineOptions, "trimStart" | "quoteLinesEnd" | "quoteLinesEndAfterBreak">,
 ) => WikitextNode[];
 
 /** 读取片段文本；只有整段语法节点没有文本时返回 undefined。 */
@@ -596,10 +597,17 @@ function closeHtmlFrame(state: InlineState, tag: string): void {
   if (index < 0) {
     return;
   }
+  // MediaWiki 重建被交错闭合打断的格式标签，使后续正文继续保留格式。
+  const reopen = state.frames
+    .slice(index + 1)
+    .filter((frame): frame is HtmlFrame => frame.kind === "html" && FORMATTING_TAGS.has(frame.tag));
   while (state.frames.length - 1 > index) {
     closeTopFrame(state);
   }
   closeTopFrame(state);
+  for (const frame of reopen) {
+    state.frames.push({ kind: "html", tag: frame.tag, attributes: frame.attributes, children: [] });
+  }
 }
 
 function handleHtml(state: InlineState, syntax: WikitextSyntaxNode): void {
@@ -608,6 +616,9 @@ function handleHtml(state: InlineState, syntax: WikitextSyntaxNode): void {
   const closing = isClosingHtml(syntax);
   const selfClosing = isSelfClosingHtml(syntax);
   if (kind === "drop") {
+    return;
+  }
+  if (closing && kind === "block") {
     return;
   }
   if (kind === "banned") {
@@ -1019,17 +1030,24 @@ function inlineConversion(
 export function normalizeInlinePieces(
   context: NormalizeContext,
   pieces: readonly InlinePiece[],
-  options: Pick<InlineOptions, "depth" | "limit" | "quoteLinesEnd"> & {
+  options: Pick<InlineOptions, "depth" | "limit" | "quoteLinesEnd" | "quoteLinesEndAfterBreak"> & {
     formatting?: ParagraphFormat[];
   } = {},
 ): WikitextNode[] {
   const depth = options.depth ?? 0;
   const limit = options.limit ?? context.source.length;
   const quoteLinesEnd = options.quoteLinesEnd ?? true;
+  const quoteLinesEndAfterBreak = options.quoteLinesEndAfterBreak ?? false;
   const state: InlineState = {
     context,
     inline: (nodes, inlineOptions) =>
-      normalizeInlineSyntax(context, nodes, { quoteLinesEnd, ...inlineOptions, depth, limit }),
+      normalizeInlineSyntax(context, nodes, {
+        quoteLinesEnd,
+        quoteLinesEndAfterBreak,
+        ...inlineOptions,
+        depth,
+        limit,
+      }),
     depth,
     limit,
     quoteLinesEnd,
@@ -1046,11 +1064,15 @@ export function normalizeInlinePieces(
       continue;
     }
     if (piece.kind === "node") {
-      // `<br>` 同样是换行，引号状态是否在此结束与文本换行遵循同一选项。
-      if (piece.node.type === "lineBreak" && quoteLinesEnd) {
+      const endsQuote = piece.node.type === "lineBreak" && quoteLinesEnd;
+      if (endsQuote && !quoteLinesEndAfterBreak) {
         endQuoteLine(state);
       }
       appendNode(state, piece.node);
+      // `<br>` 同样是换行，引号状态是否在此结束与文本换行遵循同一选项。
+      if (endsQuote && quoteLinesEndAfterBreak) {
+        endQuoteLine(state);
+      }
       continue;
     }
     const syntax = piece.syntax;

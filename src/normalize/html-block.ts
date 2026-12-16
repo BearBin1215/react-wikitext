@@ -51,6 +51,61 @@ function piecesWithin(
   return pieces;
 }
 
+function terminalHtmlWhitespace(
+  context: NormalizeContext,
+  start: number,
+  end: number,
+  preserveSpaces: boolean,
+): WikitextNode[] {
+  const raw = context.source.slice(start, end);
+  const match = /\n(?:[ \t]*\n)*[ \t]*$/u.exec(raw);
+  if (!match || match.index === undefined) return [];
+
+  const newlineStart = start + match.index;
+  const spaces = preserveSpaces ? (/[ \t]*$/u.exec(match[0])?.[0] ?? "") : "";
+  return [
+    {
+      type: "text",
+      id: "",
+      value: "\n",
+      ...nodeLocation(context, { origin: { range: [newlineStart, newlineStart + 1] } }),
+    },
+    ...(spaces
+      ? [
+          {
+            type: "text" as const,
+            id: "",
+            value: spaces,
+            ...nodeLocation(context, {
+              origin: { range: [end - spaces.length, end] },
+            }),
+          },
+        ]
+      : []),
+  ];
+}
+
+function appendContainerWhitespace(
+  children: readonly WikitextNode[],
+  whitespace: readonly WikitextNode[],
+): WikitextNode[] {
+  if (whitespace.length === 0) return [...children];
+  const last = children.at(-1);
+  if (last?.type !== "paragraph") return [...children, ...whitespace];
+
+  const tailOrigin = whitespace.at(-1)?.origin;
+  return [
+    ...children.slice(0, -1),
+    {
+      ...last,
+      children: [...last.children, ...whitespace],
+      ...(last.origin && tailOrigin?.sourceId === last.origin.sourceId
+        ? { origin: { ...last.origin, end: tailOrigin.end } }
+        : {}),
+    },
+  ];
+}
+
 /** 从 `index` 处的开标签开始配对并归一化；`limit` 限定当前容器或列表行的源码上界。 */
 export function normalizeHtmlBlock(
   context: NormalizeContext,
@@ -117,10 +172,15 @@ export function normalizeHtmlBlock(
     PARAGRAPH_CONTAINERS.has(tag) &&
     tag !== "td" &&
     tag !== "th" &&
+    tag !== "blockquote" &&
     !closed &&
     !blockContent &&
     !(allowsIndentPre(tag) && hasPreformattedLine(context, inner, contentLimit))
   ) {
+    const children = normalizeInlinePieces(
+      context,
+      trimInlinePieces(context, piecesWithin(inner, source, contentLimit)),
+    );
     return {
       node: {
         type: "htmlElement",
@@ -129,9 +189,9 @@ export function normalizeHtmlBlock(
         attributes: syntaxAttributes(open),
         selfClosing,
         block: true,
-        children: normalizeInlinePieces(
-          context,
-          trimInlinePieces(context, piecesWithin(inner, source, contentLimit)),
+        children: appendContainerWhitespace(
+          children,
+          terminalHtmlWhitespace(context, open.range[1], contentLimit, false),
         ),
         ...nodeLocation(context, { syntax: open }),
       },
@@ -185,6 +245,13 @@ export function normalizeHtmlBlock(
         );
   } else {
     children = [];
+  }
+
+  if (kind === "block" && tag !== "pre") {
+    children = appendContainerWhitespace(
+      children,
+      terminalHtmlWhitespace(context, open.range[1], contentLimit, closed),
+    );
   }
 
   return {

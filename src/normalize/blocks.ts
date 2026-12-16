@@ -331,7 +331,7 @@ export function normalizeBlocks(
   }
   const source = context.source;
   const documentRoot = depth === 0;
-  const lines = effectiveLines(context, nodes, limit);
+  const lines = effectiveLines(context, nodes, limit, options.lineStartOffset);
   const effectiveStart = (offset: number) => lines.at(offset).start;
   const firstLine = nodes[0] ? effectiveStart(nodes[0].range[0]) : -1;
   const { paragraphMode } = options;
