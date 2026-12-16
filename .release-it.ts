@@ -12,7 +12,7 @@ export default {
     tokenRef: "GH_TOKEN",
   },
   npm: {
-    // 只跳过 npm publish；npm 插件同时负责写入 package.json 版本号，整体禁用会丢失 bump
+    // 由标签 CI 发布；保留 npm 插件以更新 package.json 版本。
     publish: false,
   },
   plugins: {

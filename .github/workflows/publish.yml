@@ -4,7 +4,6 @@ on:
   push:
     tags: ["v[0-9]*"]
 
-# 同一 tag 只允许一个发布任务
 concurrency:
   group: publish-${{ github.ref }}
   cancel-in-progress: false
@@ -20,14 +19,14 @@ jobs:
 
     permissions:
       contents: read
-      id-token: write # OIDC 凭证，npm 用它换取短期发布权限与 provenance
+      id-token: write
 
     steps:
       - uses: actions/checkout@v7
 
       - uses: pnpm/action-setup@v6
 
-      # 不设置 registry-url：OIDC 凭据由 id-token 换取
+      # npm trusted publishing 通过 OIDC 认证，无需配置 registry-url。
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -35,7 +34,6 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # tag 与 package.json 的 version 必须一致；dist-tag 由版本号推导
       - name: Resolve version and dist-tag
         id: release
         run: |
@@ -55,12 +53,11 @@ jobs:
           esac
           echo "dist_tag=$dist_tag" >> "$GITHUB_OUTPUT"
 
-      # 发布前校验：dist 的 CJS/ESM 隔离、类型解析、打包器消费路径（含构建）
       - run: pnpm test:consumer
 
       # OIDC 发布要求 npm >= 11.5.1，runner 自带的 npm 版本不保证满足
       - run: npm install -g npm@^11
 
-      # prepublishOnly 会重新执行 pnpm build
+      # npm publish 会触发 prepublishOnly 并重建 dist。
       - name: Publish to npm
         run: npm publish --tag "${{ steps.release.outputs.dist_tag }}"

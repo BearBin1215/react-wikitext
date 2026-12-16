@@ -69,7 +69,7 @@ function subpathExports() {
 }
 
 export default defineConfig({
-  // 依赖包含仅有 main 字段的 CJS 工具（style-to-js）；browser 解析同时服务 ESM/CJS 产物。
+  // style-to-js 只有 CJS main；browser 条件使 ESM/CJS 都能解析它。
   platform: "browser",
   target: "es2022",
   entry: {
@@ -86,18 +86,14 @@ export default defineConfig({
     devtools: "src/devtools/index.ts",
   },
   format: ["esm", "cjs"],
-  // 统一按浏览器条件解析，避免 CJS 产物取到 vfile 的 `#minproc`/`#minpath`/`#minurl` Node 分支，
-  // 从而在 `dist/*.cjs` 中产生 `require("node:process")` 这类浏览器无法解析的依赖。
   inputOptions: {
-    // tsdown 默认把 CJS 格式按 node 平台解析，会让 vfile 取到 `#minproc`/`#minpath`/`#minurl`
-    // 的 Node 分支，于是 `dist/*.cjs` 出现 `require("node:process")`。这里显式覆盖为 browser。
+    // 覆盖 CJS 默认的 Node 条件，避免 vfile 向浏览器产物引入 node:* 模块。
     platform: "browser",
   },
   dts: {
     tsconfig: "./tsconfig.build.json",
   },
-  // 浏览器入口（根、/view、/preview、/worker、/devtools）统一声明 client 边界；
-  // 其中根、/view、/preview 与 /devtools 还会调用 React hooks。
+  // 标记浏览器侧 React 入口，供 React Server Components 识别客户端边界。
   banner: ({ fileName }) =>
     /^(?:index|view|preview|worker|devtools)\.(?:js|cjs)$/u.test(fileName)
       ? '"use client";'
@@ -116,7 +112,7 @@ export default defineConfig({
   },
   deps: {
     neverBundle: ["react", "react-dom", /^react\//, /^wikiparser-node(\/|$)/],
-    // 运行时工具依赖会内联进产物；其中 unified/hast 工具是 ESM-only，CJS 产物需要连同传递依赖一起打包。
+    // unified/hast 工具仅提供 ESM，需要内联才能支持 CJS 产物。
     alwaysBundle: [
       "entities",
       "inline-style-parser",

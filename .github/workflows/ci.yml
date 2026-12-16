@@ -29,7 +29,8 @@ jobs:
       - run: pnpm exec playwright test --config playwright.consumer.config.ts --grep "@consumer"
       - run: pnpm run test:a11y:build
       - run: pnpm exec playwright test --config playwright.consumer.config.ts --grep "@a11y"
-      - run: pnpm run test:budget
+      - run: node tests/consumer/browser/generate-budget.mjs
+      - run: pnpm exec playwright test --config playwright.consumer.config.ts --grep "@budget"
       - run: pnpm run test:e2e
       - uses: actions/upload-artifact@v7
         if: failure()
@@ -40,16 +41,6 @@ jobs:
             test-results/a11y/
           retention-days: 7
           if-no-files-found: ignore
-      - run: pnpm run bench
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: bench-report
-          path: |
-            test-results/bench/report.json
-            test-results/bench/summary.md
-          retention-days: 30
-          if-no-files-found: warn
 
   node-matrix:
     needs: verify
@@ -57,7 +48,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: ["22.13.0", 22, "24.11.0", 24]
+        node-version: ["22.13.0", 24, 26]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6

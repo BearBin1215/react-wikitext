@@ -3,7 +3,6 @@ import { fileURLToPath } from "node:url";
 
 const dist = fileURLToPath(new URL("./dist-webpack", import.meta.url));
 
-/** 写入 view-only 静态页面，避免为一个 HTML 文件引入额外插件。 */
 class ViewPagePlugin {
   apply(compiler) {
     compiler.hooks.afterEmit.tap("ViewPagePlugin", () => {

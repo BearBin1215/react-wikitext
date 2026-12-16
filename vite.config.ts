@@ -10,7 +10,7 @@ const playgroundSrc = resolve(repoRoot, "playground/src");
 const librarySource = (path: string) => resolve(repoRoot, "src", path);
 const libraryDist = (path: string) => resolve(repoRoot, "dist", path);
 
-// 上游 bundle 引用了未随包发布的 source map，开发服务器每次加载都会报错；这里只在内存中去掉注释。
+// 上游解析器未发布 bundle 的 source map，移除失效引用。
 function stripMissingSourceMap(): Plugin {
   return {
     name: "strip-missing-source-map",

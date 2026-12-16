@@ -1,10 +1,7 @@
 import { fileURLToPath, URL } from "node:url";
 import { defineConfig } from "vitest/config";
 
-/**
- * 性能报告使用显式采样而不是 Vitest 的 bench 统计，
- * 以便保存每次样本、阶段元数据与可校验的报告。
- */
+// 显式采样以保留逐次数据和阶段元信息。
 export default defineConfig({
   resolve: {
     alias: {

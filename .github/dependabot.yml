@@ -4,22 +4,20 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
-    # pnpm 的 minimumReleaseAge 为 1440 分钟，延后取新版本，避免刚发布的版本导致安装失败
-    cooldown:
-      default-days: 2
     commit-message:
       prefix: "chore"
       include: "scope"
     groups:
-      # 同一套工具链的包一起更新，避免版本错配
+      # Rspress 插件需与核心包保持同一工具链版本。
       rspress:
         patterns:
           - "@rspress/*"
+      # CodeMirror 子包需协同升级。
       codemirror:
         patterns:
           - "codemirror"
           - "@codemirror/*"
-      # 会被打包进产物的依赖单独成组，评审时能集中确认内联闭包的升级
+      # 这些包进入发布产物，升级需检查内联闭包。
       inlined:
         patterns:
           - "entities"
@@ -32,18 +30,8 @@ updates:
           - "@types/unist"
       dev-dependencies:
         dependency-type: "development"
-        # 被内联的依赖已经在上一组处理，这里排除，避免同时进入两组
-        exclude-patterns:
-          - "entities"
-          - "unified"
-          - "vfile"
-          - "hast-util-sanitize"
-          - "hast-util-to-jsx-runtime"
-          - "inline-style-parser"
-          - "@types/hast"
-          - "@types/unist"
     ignore:
-      # 大版本一律不自动更新，升级由人工评审进行
+      # 依赖大版本可能改变解析或构建行为，需人工评审。
       - dependency-name: "*"
         update-types:
           - "version-update:semver-major"

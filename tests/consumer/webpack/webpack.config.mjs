@@ -3,7 +3,6 @@ import { writeWebpackPages } from "../browser/pages.mjs";
 
 const dist = fileURLToPath(new URL("./dist", import.meta.url));
 
-/** 写入浏览器验收页面；不引入额外 HTML 插件依赖。 */
 class ConsumerPagesPlugin {
   apply(compiler) {
     compiler.hooks.afterEmit.tap("ConsumerPagesPlugin", () => {
@@ -25,7 +24,7 @@ export default {
     "worker-page": "./worker-page.js",
   },
   resolve: {
-    // 隔离仓库 tsconfig 的 react-wikitext paths，按真实 consumer 走 package exports。
+    // 忽略仓库的源码别名，验证发布包的 exports。
     tsconfig: false,
   },
   output: {

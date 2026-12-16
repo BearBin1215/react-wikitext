@@ -31,7 +31,7 @@
 
 ## 性能数据
 
-`pnpm bench` 生成 `test-results/bench/report.json` 与 `summary.md`，随后运行[报告校验器](../../tests/performance/validate-report.mjs)。基准会重建输出目录，验收台端到端测试也会清理 `test-results/`。需要跨次比较的报告应提前另存到该目录之外。
+性能分析按需在本地运行 `pnpm bench`，不作为 CI 必跑项。命令生成 `test-results/bench/report.json` 与 `summary.md`，随后运行[报告校验器](../../tests/performance/validate-report.mjs)。基准会重建输出目录，验收台端到端测试也会清理 `test-results/`。需要跨次比较的报告应提前另存到该目录之外。
 
 比较前后两次结果时，保持机器、运行环境、解析器版本和样本一致。结合中位数、四分位区间与节点数判断变化。运行异常、报告缺失和缺少必测阶段属于验证失败。耗时变化需要解释，不设跨机器的固定门槛。
 
