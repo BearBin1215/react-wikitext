@@ -139,7 +139,7 @@ When rendering a page directly, these tags follow the [page-view rules](./syntax
 
 Conditions and selected branches lose surrounding ordinary spaces, tabs, and line breaks. They retain ideographic spaces (U+3000) and non-breaking spaces (U+00A0). A single ideographic space makes an `#if` condition true.
 
-`#expr` and `#ifexpr` follow MediaWiki operator precedence. `div` is an alias for `/`, and `%` is unsupported. The `round` operator rounds ties away from zero. For example, `{{#expr:-2.675 round 2}}` returns `-2.68`. The final `#expr` output uses at most 14 significant digits and rounds exact ties to an even last digit. Calculation errors and non-finite results produce `EXPRESSION_ERROR`.
+`#expr` and `#ifexpr` follow MediaWiki operator precedence. `div` is an alias for `/`, and `%` is unsupported. The `round` operator rounds ties away from zero. For example, `{{#expr:-2.675 round 2}}` returns `-2.68`. The final `#expr` output uses at most 14 significant digits and rounds exact ties to an even last digit; values with a decimal exponent below `-4` or at least `14` use uppercase `E` scientific notation. Calculation errors and non-finite results produce `EXPRESSION_ERROR`.
 
 Template and function output keeps implicit newlines. Evaluation is lazy: template names, parameter names and conditions are evaluated only when their scope needs them. String lengths and slices count Unicode code points; source offsets remain UTF-16.
 

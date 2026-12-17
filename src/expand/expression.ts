@@ -64,7 +64,17 @@ function evaluateRounds(input: string): number | undefined {
 function formatExpressionNumber(value: number): string {
   // oxlint-disable-next-line oxc/number-arg-out-of-range -- ES2022 支持 100 位小数，足以区分中点两侧的浮点值。
   const tie = /^(-?\d\.\d{12}[02468])50+(e[+-]\d+)$/u.exec(value.toExponential(100));
-  return String(Number(tie ? tie[1]! + tie[2]! : value.toPrecision(14)));
+  const rounded = Number(tie ? tie[1]! + tie[2]! : value.toPrecision(14));
+  if (!Number.isFinite(rounded) || rounded === 0) return String(rounded);
+
+  const scientific = rounded.toExponential(13);
+  const exponent = Number(scientific.slice(scientific.indexOf("e") + 1));
+  if (exponent < -4 || exponent >= 14) {
+    const [coefficient, exponentText] = scientific.split("e");
+    const trimmed = coefficient!.replace(/(\.\d*?[1-9])0+$/u, "$1").replace(/\.0+$/u, ".0");
+    return trimmed + "E" + exponentText;
+  }
+  return String(rounded);
 }
 
 export function evaluateExpression(input: string): string | undefined {
