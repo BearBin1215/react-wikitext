@@ -22,6 +22,15 @@ Installation is covered in [Quick start](../guide/quick-start.mdx).
 This site describes the main branch and may include unreleased changes. Run `npm view react-wikitext version engines dependencies` to check the version installed by default from npm and its runtime requirements. For an existing project, use its lockfile and the metadata of the installed package. Documentation sources for older versions are available under the corresponding GitHub version tags.
 :::
 
+## Upgrading from 0.8.x to 0.9.0
+
+Version 0.9.0 keeps the 0.8.0 runtime range, default parser, and all schema versions. It collects the following MediaWiki alignment fixes. Reparse or expand pages after upgrading and rebuild caches that include the package version.
+
+- **TOC directives**: `__TOC__` and `__FORCETOC__` take precedence over `__NOTOC__`, matching MediaWiki. Pages that relied on the old suppression order should set `toc: false`.
+- **Expression output**: `#expr` still keeps 14 significant digits, but values with a decimal exponent below `-4` or at least `14` now use uppercase `E` scientific notation. For example, `1e-5` becomes `1.0E-5` and `1e14` becomes `1.0E+14`.
+- **Source control characters**: the default parser preserves NUL and DEL in source text and the content after them, while syntax ranges continue to use the original UTF-16 offsets. In the extreme case where the source occupies every available single-unit marker, parsing returns `PARSE_FAILED`.
+- **Body boundaries**: fixes output around `nowiki` inside preformatted blocks, indented tables, `poem`, incomplete HTML, and related paragraph boundaries. Rebuild snapshots that depend on these boundaries from the original source.
+
 ## Upgrading from 0.7.x to 0.8.0
 
 Version 0.8.0 uses semantic HTML and MediaWiki classes for article content. The library theme is opt-in. Review your styles, DOM selectors, and snapshot caches when upgrading. The supported Node and React versions and the default parser are unchanged.
