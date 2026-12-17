@@ -1,4 +1,5 @@
 import { WikitextParseError } from "../ast/errors";
+import type { WikitextSyntaxNode, WikitextSyntaxRoot } from "../ast/model";
 import {
   createWikitextParser,
   type WikitextParseOptions,
@@ -11,6 +12,99 @@ import type { ParserConfig } from "../configs/types";
 import { buildSyntaxTree } from "./buildSyntax";
 import { getBrowserParser, PARSE_MAX_STAGE, PARSER_NAME, PARSER_VERSION } from "./loadParser";
 import { alignTableSyntax } from "./mediawikiCompatibility";
+
+interface ControlMarkers {
+  readonly nul?: string;
+  readonly del?: string;
+}
+
+const NUL = String.fromCharCode(0);
+const DEL = String.fromCharCode(0x7f);
+
+/** 上游解析器用 NUL 和 DEL 作内部标记；解析前暂时替换源码中的同值字符。 */
+function controlMarkers(source: string, needsNul: boolean, needsDel: boolean): ControlMarkers {
+  const used = new Set(source);
+  let nul: string | undefined;
+  let del: string | undefined;
+  let remaining = Number(needsNul) + Number(needsDel);
+  const ranges = [
+    [0xe000, 0xf8ff],
+    [0xfdd0, 0xfdef],
+    [0xfffe, 0xffff],
+  ] as const;
+  for (const [start, end] of ranges) {
+    for (let code = start; code <= end && remaining > 0; code++) {
+      const marker = String.fromCharCode(code);
+      if (used.has(marker)) continue;
+      if (needsNul && !nul) {
+        nul = marker;
+        remaining--;
+      } else if (needsDel && !del) {
+        del = marker;
+        remaining--;
+      }
+    }
+    if (remaining === 0) break;
+  }
+  if (remaining > 0) {
+    throw new WikitextParseError(
+      "PARSE_FAILED",
+      "The source uses every available single-unit marker for shielding control characters.",
+    );
+  }
+  return { nul, del };
+}
+
+function shieldControlCharacters(source: string): {
+  readonly source: string;
+  readonly markers?: ControlMarkers;
+} {
+  const needsNul = source.includes(NUL);
+  const needsDel = source.includes(DEL);
+  if (!needsNul && !needsDel) {
+    return { source };
+  }
+  const markers = controlMarkers(source, needsNul, needsDel);
+  let shieldedSource = source;
+  if (markers.nul) shieldedSource = shieldedSource.replaceAll(NUL, markers.nul);
+  if (markers.del) shieldedSource = shieldedSource.replaceAll(DEL, markers.del);
+  return { source: shieldedSource, markers };
+}
+
+function restoreControlMarkers(value: string, markers: ControlMarkers | undefined): string {
+  if (
+    !markers ||
+    (!(markers.nul && value.includes(markers.nul)) && !(markers.del && value.includes(markers.del)))
+  ) {
+    return value;
+  }
+  let restored = value;
+  if (markers.nul) restored = restored.replaceAll(markers.nul, NUL);
+  if (markers.del) restored = restored.replaceAll(markers.del, DEL);
+  return restored;
+}
+
+function restoreSyntaxMarkers(
+  root: WikitextSyntaxRoot,
+  markers: ControlMarkers | undefined,
+): WikitextSyntaxRoot {
+  if (!markers) return root;
+  const visit = (node: WikitextSyntaxNode): WikitextSyntaxNode => ({
+    ...node,
+    props: Object.fromEntries(
+      Object.entries(node.props).map(([key, value]) => [
+        key,
+        typeof value === "string" ? restoreControlMarkers(value, markers) : value,
+      ]),
+    ),
+    attributes: node.attributes.map((attribute) => ({
+      ...attribute,
+      value: attribute.value === null ? null : restoreControlMarkers(attribute.value, markers),
+    })),
+    children: node.children.map(visit),
+  });
+  return visit(root) as WikitextSyntaxRoot;
+}
 
 /** 创建默认解析器时的选项。 */
 export interface CreateWikiparserOptions {
@@ -54,9 +148,11 @@ function createWikiparserAdapter(config: ParserConfig): WikitextParserAdapter {
     version: PARSER_VERSION,
     parse(source, context) {
       const parser = getBrowserParser();
+      const shielded = shieldControlCharacters(source);
+      const parserSource = shielded.source;
       let rootToken;
       try {
-        rootToken = parser.parse(source, false, PARSE_MAX_STAGE, config, context.pageName);
+        rootToken = parser.parse(parserSource, false, PARSE_MAX_STAGE, config, context.pageName);
       } catch (error) {
         if (error instanceof WikitextParseError) {
           throw error;
@@ -73,15 +169,16 @@ function createWikiparserAdapter(config: ParserConfig): WikitextParserAdapter {
           "wikiparser-node returned an invalid token tree.",
         );
       }
-      const syntax = buildSyntaxTree(rootToken, source, context.limits);
+      const syntax = buildSyntaxTree(rootToken, parserSource, context.limits);
       try {
-        return alignTableSyntax(
+        const aligned = alignTableSyntax(
           syntax,
-          source,
+          parserSource,
           (probeSource) =>
             parser.parse(probeSource, false, PARSE_MAX_STAGE, config, context.pageName),
           context.limits ?? {},
         );
+        return restoreSyntaxMarkers(aligned, shielded.markers);
       } catch (error) {
         if (error instanceof WikitextParseError) throw error;
         throw new WikitextParseError(

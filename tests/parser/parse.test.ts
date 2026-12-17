@@ -10,7 +10,13 @@ import {
   type WikitextSyntaxNode,
   type WikitextSyntaxRoot,
 } from "@/parse";
-import { AST_SCHEMA_VERSION, flattenNodes } from "@/ast";
+import {
+  AST_SCHEMA_VERSION,
+  flattenNodes,
+  getSourceText,
+  restoreWikitextSnapshot,
+  serializeWikitextSnapshot,
+} from "@/ast";
 import { createPositionIndex } from "@/ast/position";
 import { cloneConfig } from "../helpers/parse";
 
@@ -290,6 +296,101 @@ describe("parseWikitext", () => {
         expect(child.range[1]).toBeLessThanOrEqual(node.range[1]);
       }
     }
+  });
+
+  it.each([
+    ["NUL", 0],
+    ["DEL", 0x7f],
+  ] as const)("preserves text after a %s in syntax and snapshots", (_name, code) => {
+    const control = String.fromCharCode(code);
+    const newline = String.fromCharCode(10);
+    const sources = ["a" + control + "b", "a" + control + newline + "b", "a" + control + "[[X]]b"];
+
+    for (const source of sources) {
+      const parsed = parseWikitext(source, { retainSyntax: true });
+      const syntax = parsed.syntax!;
+      expect(syntax.children.map((node) => source.slice(...node.range)).join("")).toBe(source);
+      expect(
+        flattenSyntax(syntax)
+          .filter((node) => node.type === "text")
+          .every((node) => source.slice(...node.range) === node.props.data),
+      ).toBe(true);
+
+      const textNodes = flattenNodes(parsed.ast).filter((node) => node.type === "text");
+      expect(textNodes.some((node) => node.value.includes(control))).toBe(true);
+      expect(textNodes.some((node) => node.value.includes("b"))).toBe(true);
+      const trailing = textNodes.find((node) => node.value.endsWith("b"));
+      expect(trailing).toBeDefined();
+      expect(getSourceText(parsed, trailing!)).toContain("b");
+
+      const restored = restoreWikitextSnapshot(serializeWikitextSnapshot(parsed));
+      expect(restored.source).toBe(source);
+      expect(
+        flattenNodes(restored.ast).some((node) => node.type === "text" && node.value.includes("b")),
+      ).toBe(true);
+    }
+  });
+
+  it("uses Unicode noncharacters when the source occupies the private-use area", () => {
+    const privateUse = Array.from({ length: 0x1900 }, (_, index) =>
+      String.fromCharCode(0xe000 + index),
+    ).join("");
+    const source = "a" + privateUse + String.fromCharCode(0) + "b";
+    const parsed = parseWikitext(source, { retainSyntax: true });
+
+    expect(
+      flattenSyntax(parsed.syntax!).some(
+        (node) => typeof node.props.data === "string" && node.props.data.endsWith("b"),
+      ),
+    ).toBe(true);
+    expect(
+      flattenNodes(parsed.ast).some((node) => node.type === "text" && node.value.endsWith("b")),
+    ).toBe(true);
+  });
+
+  it("allocates only the marker needed for the controls present", () => {
+    const occupied = [
+      ...Array.from({ length: 0x1900 }, (_, index) => 0xe000 + index),
+      ...Array.from({ length: 0x20 }, (_, index) => 0xfdd0 + index),
+      0xffff,
+    ]
+      .map((code) => String.fromCharCode(code))
+      .join("");
+    const source = occupied + String.fromCharCode(0) + "b";
+    const parsed = parseWikitext(source, { retainSyntax: true });
+    const textNodes = flattenNodes(parsed.ast).filter((node) => node.type === "text");
+
+    expect(textNodes.some((node) => node.value.includes(String.fromCharCode(0)))).toBe(true);
+    expect(textNodes.at(-1)?.value.endsWith("b")).toBe(true);
+  });
+
+  it("shields and restores NUL and DEL together", () => {
+    const nul = String.fromCharCode(0);
+    const del = String.fromCharCode(0x7f);
+    const source = "a" + nul + "b" + del + "c";
+    const parsed = parseWikitext(source, { retainSyntax: true });
+    const textNodes = flattenNodes(parsed.ast).filter((node) => node.type === "text");
+
+    expect(parsed.syntax!.children.map((node) => source.slice(...node.range)).join("")).toBe(
+      source,
+    );
+    expect(textNodes.map((node) => node.value).join("")).toBe(source);
+  });
+
+  it("rejects control characters when the source occupies every marker code unit", () => {
+    const markers = [
+      ...Array.from({ length: 0x1900 }, (_, index) => 0xe000 + index),
+      ...Array.from({ length: 0x20 }, (_, index) => 0xfdd0 + index),
+      0xfffe,
+      0xffff,
+    ]
+      .map((code) => String.fromCharCode(code))
+      .join("");
+    const source = markers + String.fromCharCode(0);
+    const error = parseError(() => parseWikitext(source));
+
+    expect(error.code).toBe("PARSE_FAILED");
+    expect(error.message).toContain("every available single-unit marker");
   });
 });
 
