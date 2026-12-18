@@ -135,7 +135,7 @@ function referenceSup(
     "a",
     {
       href: "#" + referenceNoteId(entry),
-      ariaLabel: context.labels.reference + " " + label,
+      ariaLabel: context.labels.reference + " [" + label + "]",
     },
     [
       element("span", { className: ["cite-bracket"] }, [textNode("[")]),

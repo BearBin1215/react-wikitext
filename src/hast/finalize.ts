@@ -351,7 +351,9 @@ function backlinkSpan(
         href,
         role: "doc-backlink",
         ariaLabel:
-          sups.length === 1 ? `${labels.reference} ${number}` : `${labels.reference} ${label}`,
+          sups.length === 1
+            ? "↑ " + labels.reference + " " + number
+            : labels.reference + " " + label,
       },
       children: [{ type: "text", value: label }],
     };

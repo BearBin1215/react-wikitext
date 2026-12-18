@@ -88,6 +88,9 @@ function tocEntryElement(entry: TocEntry, section: { value: number }): Element {
 const TOC_ID = "toc";
 const TOC_HEADING_ID = "mw-toc-heading";
 const TOC_TOGGLE_ID = "toctogglecheckbox";
+const TOC_TOGGLE_NAME_ID = "toctoggle-name";
+const TOC_TOGGLE_LABEL_ID = "toctogglelabel";
+const TOC_LIST_ID = "mw-toc-list";
 
 /**
  * 根据最终标题列表生成目录。
@@ -117,11 +120,11 @@ export function buildToc(
         "input",
         {
           type: "checkbox",
-          role: "button",
           id: TOC_TOGGLE_ID,
           className: ["toctogglecheckbox"],
           style: "display:none",
-          ariaLabel: labels.tocToggle,
+          ariaLabelledBy: [TOC_TOGGLE_NAME_ID, TOC_TOGGLE_LABEL_ID],
+          ariaControls: [TOC_LIST_ID],
         },
         [],
       ),
@@ -131,6 +134,7 @@ export function buildToc(
           element(
             "label",
             {
+              id: TOC_TOGGLE_LABEL_ID,
               className: ["toctogglelabel"],
               htmlFor: [TOC_TOGGLE_ID],
               dataHide: labels.tocHide,
@@ -139,10 +143,13 @@ export function buildToc(
             [],
           ),
         ]),
+        element("span", { id: TOC_TOGGLE_NAME_ID, className: ["toctoggleaccessible"] }, [
+          textNode(labels.tocToggle),
+        ]),
       ]),
       element(
         "ul",
-        { role: "list" },
+        { id: TOC_LIST_ID, role: "list" },
         entries.map((entry) => tocEntryElement(entry, section)),
       ),
     ],

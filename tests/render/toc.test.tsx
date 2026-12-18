@@ -200,6 +200,9 @@ describe("table of contents", () => {
       'id="toc" class="toc" role="navigation" aria-labelledby="mw-toc-heading"',
     );
     expect(html).toContain('id="toctogglecheckbox" class="toctogglecheckbox"');
+    expect(html).toContain(
+      'aria-labelledby="toctoggle-name toctogglelabel" aria-controls="mw-toc-list"',
+    );
     expect(html).toContain('<div class="toctitle">');
     expect(html).toContain('<h2 id="mw-toc-heading">Contents</h2>');
     expect(html).toContain('<span class="toctogglespan">');
@@ -207,7 +210,11 @@ describe("table of contents", () => {
     expect(html).toContain('for="toctogglecheckbox"');
     expect(html).toContain('data-hide="hide"');
     expect(html).toContain('data-show="show"');
-    expect(html).toContain('aria-label="Toggle table of contents"');
+    expect(html).toContain(
+      'id="toctoggle-name" class="toctoggleaccessible">Toggle table of contents</span>',
+    );
+    expect(html).not.toContain('role="button"');
+    expect(html).not.toContain('aria-label="Toggle table of contents"');
   });
 
   it("maps the TOC controls and labelledby through the instance prefix", () => {
@@ -221,6 +228,12 @@ describe("table of contents", () => {
     expect(html).toContain('id="inst-mw-toc-heading"');
     expect(html).toContain('id="inst-toctogglecheckbox"');
     expect(html).toContain('for="inst-toctogglecheckbox"');
+    expect(html).toContain('id="inst-toctoggle-name"');
+    expect(html).toContain('id="inst-toctogglelabel"');
+    expect(html).toContain(
+      'aria-labelledby="inst-toctoggle-name inst-toctogglelabel" aria-controls="inst-mw-toc-list"',
+    );
+    expect(html).toContain('id="inst-mw-toc-list"');
   });
 
   it("maps TOC links through the instance prefix", () => {

@@ -132,7 +132,8 @@ The library emits semantic structure, but it is not a complete accessibility lay
 - The root container only sets the `lang` and `dir` you pass; otherwise it inherits from the host.
 - Headings use real `<h1>`–`<h6>` elements; see [Styling and components](./customization.mdx) for anchor strategies.
 - The TOC uses `div[role="navigation"]` with `aria-labelledby` pointing to the heading supplied by `labels.toc`.
-- The reference section has `role="doc-endnotes"`; reference links use an `aria-label` of the form "Reference N".
+- The TOC toggle keeps native checkbox semantics. Its accessible name includes the visible “show” or “hide” action, and `aria-controls` points to the list. Confirm spoken output with the screen readers you support.
+- The reference section has `role="doc-endnotes"`; reference link names include the visible bracketed number, and single backlinks include an up arrow and the reference number.
 - The category area uses `role="navigation"` with a visible label, and table `<th>` cells get `scope="col"` by default.
 - Image `alt` comes from `resolveImage`'s `alt`, the `alt=` parameter, or the caption text, falling back to the file name.
 - Some hints (blocked HTML, degraded tables, redirects) use `role="note"` text.

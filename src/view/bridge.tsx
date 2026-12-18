@@ -45,6 +45,21 @@ function mapProps(
       .join(" ");
     delete next.ariaLabelledBy;
   }
+  const controls = next["aria-controls"] ?? next.ariaControls;
+  if (typeof controls === "string") {
+    next["aria-controls"] = controls
+      .split(/\s+/u)
+      .filter(Boolean)
+      .map((value) => context.mapId(value))
+      .join(" ");
+    delete next.ariaControls;
+  } else if (Array.isArray(controls)) {
+    next["aria-controls"] = controls
+      .filter((value): value is string => typeof value === "string" && value.length > 0)
+      .map((value) => context.mapId(value))
+      .join(" ");
+    delete next.ariaControls;
+  }
   if (typeof next.href === "string" && next.href.startsWith("#") && next.href.length > 1) {
     next.href = context.mapHref(next.href);
   }

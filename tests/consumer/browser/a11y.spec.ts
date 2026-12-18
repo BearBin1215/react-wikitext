@@ -15,9 +15,9 @@ const EVIDENCE_DIR = resolve("test-results/a11y");
  */
 const CLASSIFIED_INCOMPLETE: Readonly<Record<string, string>> = {
   "color-contrast":
-    "非文本字符与浮动 table-caption 的前景色无法自动计算；人工核对沿用 token 颜色，待屏幕阅读器抽查记录。",
+    "引用符号、浮动 table-caption 与 AST 折叠符号的绘制上下文使 axe 无法可靠判断对比度，需人工核对对应主题中的前景色和背景色。",
   "label-content-name-mismatch":
-    "引用链接显示 [N]、↑ 或 N.M，可访问名称为 Reference 加序号；符号与名称的对应仍需人工语音控制抽查。",
+    "单条引用回链可见上箭头，名称包含该箭头与引用序号；axe 无法判定辅助技术怎样朗读符号及是否便于语音控制，需人工听读确认。",
 };
 
 interface Focused {
@@ -31,6 +31,7 @@ interface Focused {
   readonly rowOutlineStyle: string;
   readonly tocLink: boolean;
   readonly referenceLink: boolean;
+  readonly tocToggle: boolean;
 }
 
 function collectErrors(page: Page): string[] {
@@ -142,11 +143,14 @@ async function focused(page: Page): Promise<Focused> {
       text: element?.textContent?.trim().slice(0, 80) ?? "",
       href: element instanceof HTMLAnchorElement ? element.getAttribute("href") : null,
       outlineStyle: element ? getComputedStyle(element).outlineStyle : "",
-      role: element?.getAttribute("role") ?? "",
+      role:
+        element?.getAttribute("role") ??
+        (element instanceof HTMLInputElement && element.type === "checkbox" ? "checkbox" : ""),
       treeLabel: element?.getAttribute("data-tree-label") ?? "",
       rowOutlineStyle: row ? getComputedStyle(row).outlineStyle : "",
       tocLink: element?.matches(".toc li > a") ?? false,
       referenceLink: element?.matches("sup.reference > a") ?? false,
+      tocToggle: element?.matches(".toc .toctogglecheckbox") ?? false,
     };
   });
 }
@@ -225,13 +229,22 @@ test.describe("@a11y", () => {
     const toc = page.locator("#second-toc");
     const link = toc.getByRole("link", { name: /Alpha/u, includeHidden: true });
     const label = toc.locator("label");
-    const toggle = toc.getByRole("button");
+    const toggle = toc.locator(".toctogglecheckbox");
+    const showName = "Toggle table of contents show";
+    const hideName = "Toggle table of contents hide";
     const caption = () => label.evaluate((el) => getComputedStyle(el, "::after").content);
     await expect(link).toBeVisible();
+    await expect(toc.getByRole("checkbox", { name: hideName })).toHaveAttribute(
+      "aria-controls",
+      "second-mw-toc-list",
+    );
+    await expect(toggle).not.toBeChecked();
     await label.click();
     await expect(link).toBeHidden();
+    await expect(toc.getByRole("checkbox", { name: showName })).toBeChecked();
     await toggle.press("Space");
     await expect(link).toBeVisible();
+    await expect(toc.getByRole("checkbox", { name: hideName })).not.toBeChecked();
 
     await page.evaluate(() => {
       document.documentElement.classList.add("client-js");
@@ -246,11 +259,14 @@ test.describe("@a11y", () => {
     await expect(link).toBeHidden();
     await label.click();
     await expect(link).toBeVisible();
+    await expect(toc.getByRole("checkbox", { name: hideName })).toBeChecked();
     await expect.poll(caption).toBe('"hide"');
     await toggle.press("Space");
     await expect(link).toBeHidden();
+    await expect(toc.getByRole("checkbox", { name: showName })).not.toBeChecked();
     await expect.poll(caption).toBe('"show"');
     await page.keyboard.press("Space");
+    await expect(toc.getByRole("checkbox", { name: hideName })).toBeChecked();
     await link.click();
     await expect(page.locator(":target")).toHaveId("second-Alpha");
   });
@@ -265,6 +281,17 @@ test.describe("@a11y", () => {
       .first();
     await expect(placeholder).toBeVisible();
     await expect(placeholder.locator("a, button, [role='button'], [tabindex]")).toHaveCount(0);
+
+    const toggle = await tabUntil(page, (value) => value.tocToggle);
+    expect(toggle.role).toBe("checkbox");
+    expect(toggle.outlineStyle).not.toBe("none");
+    const firstToggle = page.locator(".toc .toctogglecheckbox").first();
+    await expect(firstToggle).toBeFocused();
+    await expect(firstToggle).not.toBeChecked();
+    await page.keyboard.press("Space");
+    await expect(firstToggle).toBeChecked();
+    await page.keyboard.press("Space");
+    await expect(firstToggle).not.toBeChecked();
 
     const toc = await tabUntil(page, (value) => value.tocLink);
     expect(toc.outlineStyle).not.toBe("none");
@@ -282,6 +309,18 @@ test.describe("@a11y", () => {
     await page.keyboard.press("Enter");
     await expect.poll(() => page.evaluate(() => globalThis.location.hash)).toMatch(/cite_ref-/u);
 
+    expect(errors).toEqual([]);
+  });
+
+  test("render errors appear in a live alert after client interaction", async ({ page }) => {
+    const errors = collectErrors(page);
+    await page.goto("/a11y/");
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await page.getByRole("button", { name: "Trigger render error" }).click();
+    const alert = page.getByRole("alert");
+    await expect(alert).toBeVisible();
+    await expect(alert).toContainText("Render failed: table");
+    await expect(alert.locator("pre")).toHaveText("{|\n| a\n|}");
     expect(errors).toEqual([]);
   });
 

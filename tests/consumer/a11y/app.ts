@@ -60,6 +60,7 @@ function DevtoolsFixture() {
 }
 
 function App({ dark }: { readonly dark: boolean }) {
+  const [renderFailureEnabled, setRenderFailureEnabled] = useState(false);
   return createElement(
     "main",
     dark ? { "data-wikitext-theme": "dark" } : {},
@@ -89,10 +90,15 @@ function App({ dark }: { readonly dark: boolean }) {
       "section",
       { "aria-labelledby": "states-heading" },
       createElement("h2", { id: "states-heading" }, "States"),
+      createElement(
+        "button",
+        { type: "button", onClick: () => setRenderFailureEnabled(true) },
+        "Trigger render error",
+      ),
       createElement(WikitextView, {
         className: "wikitext-theme",
         snapshot: failing,
-        semanticComponents: { table: ThrowingTable },
+        ...(renderFailureEnabled ? { semanticComponents: { table: ThrowingTable } } : {}),
       }),
     ),
     createElement(DevtoolsFixture),

@@ -154,12 +154,14 @@ describe("references", () => {
       { resolveLink: () => ({ href: "/wiki/L" }) },
     );
     const list = listPart(html);
-    expect(html).toContain('aria-label="Reference 1"');
+    expect(html).toContain('aria-label="Reference [1]"');
     expect(html).toContain('href="#cite_note-1"');
     expect(html).toContain('href="#cite_note-2"');
     expect(html).toContain('title="first [[L]]"');
     expect(textOf(html)).toContain("[1]");
     expect(textOf(html)).toContain("[2]");
+    expect(html).toContain('aria-label="Reference [1]"');
+    expect(html).toContain('aria-label="Reference [2]"');
     expect(list).toContain('id="cite_note-1"');
     expect(list).toContain('id="cite_note-2"');
     expect(list).toContain('class="references"');
@@ -190,6 +192,7 @@ describe("references", () => {
     expect(html).toContain('id="cite_note-a-1"');
     expect(html).toContain('id="cite_ref-a_1-0"');
     expect(html).toContain('id="cite_ref-a_1-1"');
+    expect(html).toContain('aria-label="Reference [g 1]"');
     expect(html).not.toContain(">y<");
   });
 
@@ -204,6 +207,7 @@ describe("references", () => {
     expect(textOf(html)).toContain("[1]");
     expect(listPart(html)).toContain('id="cite_note-empty-1"');
     expect(listPart(html)).toContain('role="doc-backlink"');
+    expect(listPart(html)).toContain('aria-label="↑ Reference 1"');
     expect(listPart(html)).toContain('class="mw-cite-backlink"');
     expect(listPart(html)).toContain("mw-ext-cite-error");
     expect(textOf(html)).toContain('No text was provided for reference "empty".');
@@ -222,7 +226,7 @@ describe("references", () => {
 
   it("uses labels for the accessible link name", () => {
     const html = render("<ref>x</ref>", {}, { labels: { reference: "引用" } });
-    expect(html).toContain('aria-label="引用 1"');
+    expect(html).toContain('aria-label="引用 [1]"');
   });
 
   it("maps note ids and links through the instance prefix", () => {

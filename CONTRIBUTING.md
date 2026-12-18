@@ -41,7 +41,7 @@ pnpm test
 | 验收台、编辑交互或调度 | `pnpm test:e2e` | 开发态浏览器流程正常。 |
 | 构建、导出、类型或依赖 | `pnpm test:consumer` | ESM、CJS、声明、CSS 和入口隔离符合预期。 |
 | 渲染产物、样式、解析器加载或 Worker | `pnpm test:consumer:browser` | Vite 与 webpack 生产宿主能执行相关路径。 |
-| 无障碍与交互 | `pnpm test:a11y` | 键盘、焦点和自动检查通过，人工复核项有明确依据。 |
+| 无障碍与交互 | `pnpm test:a11y` | 键盘、焦点和自动检查通过；人工屏幕阅读器抽查按[检查说明](tests/consumer/a11y/README.md)进行。 |
 | 表格布局或渲染预算 | `pnpm test:budget` | 真实单元格保留，宽表在预期容器内滚动。 |
 | 性能 | `pnpm bench` | 报告完整，附相同环境下的前后对比。 |
 

@@ -132,7 +132,8 @@ export default function Demo() {
 - 根容器只设置调用方传入的 `lang` 与 `dir`；缺省时继承宿主。
 - 标题使用真实的 `<h1>`–`<h6>`，锚点策略见[样式与组件](./customization.mdx)。
 - 目录使用 `div[role="navigation"]`，通过 `aria-labelledby` 关联来自 `labels.toc` 的标题。
-- 引用区带 `role="doc-endnotes"`，引用链接带“引用 N”的 `aria-label`，注释项带回链。
+- 目录折叠控件保留原生复选框语义；其可访问名称包含当前可见的“显示”或“隐藏”动作，并通过 `aria-controls` 关联目录列表。实际播报仍需在目标屏幕阅读器中确认。
+- 引用区带 `role="doc-endnotes"`，引用链接的 `aria-label` 包含可见的方括号编号，单条回链名称包含上箭头和引用序号，注释项带回链。
 - 分类区带 `role="navigation"` 与可见的分类标签；表格 `<th>` 默认带 `scope="col"`。
 - 图片的 `alt` 依次取 `resolveImage` 的 `alt`、`alt=` 参数与说明文字；都不存在时使用文件名。
 - 部分提示（被拦截的 HTML、降级表格、重定向）使用 `role="note"` 的文本。
