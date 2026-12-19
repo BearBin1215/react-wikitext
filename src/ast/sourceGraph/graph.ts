@@ -52,7 +52,7 @@ export function expandedSourceId(key: string, revision: string, text: string): W
 }
 
 /** 来源图构建预算；超过时由调用方使整次编译失败，不静默丢弃映射。 */
-export interface SourceGraphLimits {
+interface SourceGraphLimits {
   readonly maxSources?: number;
   readonly maxSegments?: number;
   readonly maxInvocations?: number;
@@ -128,7 +128,7 @@ export function createSourceGraphBuilder(limits: SourceGraphLimits = {}): Source
 }
 
 /** 归一化结果与显式映射片段。 */
-export interface NormalizedWithSegments {
+interface NormalizedWithSegments {
   readonly text: string;
   /** 未变化的片段与换行替换片段；坐标都在输入与归一化文本中有效。 */
   readonly segments: readonly WikitextSourceSegment[];

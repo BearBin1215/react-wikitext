@@ -234,7 +234,6 @@ describe("compiler caching", () => {
     const two = createWikitextCompiler({ parser, provider });
     await one.compile(compileInput("{{T}}"));
     await two.compile(compileInput("{{T}}"));
-    // 两个实例各自编译一次；不共享模板语法程序。
     expect(one.getStats().programCompilations).toBe(1);
     expect(two.getStats().programCompilations).toBe(1);
     await one.dispose();

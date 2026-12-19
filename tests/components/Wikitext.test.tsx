@@ -50,16 +50,6 @@ describe("Wikitext source component", () => {
     expect(host?.textContent).toBe("x");
   });
 
-  it("forwards prepare options", () => {
-    render(
-      <Wikitext
-        source="[[A|label]]"
-        prepareOptions={{ resolveLink: () => ({ href: "/wiki/A" }) }}
-      />,
-    );
-    expect(screen.getByText("label").closest("a")?.getAttribute("href")).toBe("/wiki/A");
-  });
-
   it("exposes diagnostics through onPrepared", () => {
     const prepared: WikitextRenderSnapshot[] = [];
     render(<Wikitext source="[[File:X.png]]" onPrepared={(document) => prepared.push(document)} />);

@@ -1,7 +1,7 @@
 import { decodeHTML } from "entities";
 
 /** text token 按换行切分后的一段；换行符不进入 `text`。 */
-export interface TextLineSegment {
+interface TextLineSegment {
   readonly text: string;
   /** `text` 在源码中的起点。 */
   readonly start: number;

@@ -48,7 +48,7 @@ export const FILE_VERTICAL_ALIGNMENT_NAMES: ReadonlySet<string> = new Set([
 export const FILE_FLAG_NAMES: ReadonlySet<string> = new Set(["border"]);
 
 /** 尺寸参数解析出的合法维度；0 等无效值不会出现。 */
-export interface FileSizeValue {
+interface FileSizeValue {
   readonly width?: number;
   readonly height?: number;
 }

@@ -1,7 +1,8 @@
-import type { Element, ElementContent, Properties } from "hast";
+import type { Element, ElementContent } from "hast";
 import type { WikitextLabels } from "../ast/labels";
 import type { WikitextHeadingInfo } from "../ast/model";
 import { fragmentHref } from "./anchors";
+import { element, textNode } from "./primitives";
 
 /** MediaWiki 默认在标题数达到该值时自动生成目录。 */
 export const TOC_AUTO_MIN_HEADINGS = 4;
@@ -16,14 +17,6 @@ interface TocEntry {
   readonly heading: WikitextHeadingInfo;
   readonly children: TocEntry[];
   number: string;
-}
-
-function textNode(value: string): ElementContent {
-  return { type: "text", value };
-}
-
-function element(tagName: string, properties: Properties, children: ElementContent[]): Element {
-  return { type: "element", tagName, properties, children };
 }
 
 function buildEntries(headings: readonly WikitextHeadingInfo[]): TocEntry[] {

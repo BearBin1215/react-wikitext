@@ -7,7 +7,7 @@ import type { WikitextMappingPrecision, WikitextSourceSpan } from "./types";
  * `source` 与 `text` 等长时表示可逐字符对应的来源；文本经过函数转换后
  * 不再保留 `source`，改用 `anchor` 关联产生结果的调用位置。
  */
-export interface WikitextOutputPiece {
+interface WikitextOutputPiece {
   readonly text: string;
   /** 仅在求值期间标识受保护片段。重复读取同一实参须保留相同身份。 */
   readonly rawId?: symbol;

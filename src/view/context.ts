@@ -1,7 +1,8 @@
 import { createContext, useContext, useMemo } from "react";
 import type { ElementContent, Root, RootContent } from "hast";
 import type { Components } from "hast-util-to-jsx-runtime";
-import { isWikitextParentNode, type WikitextNode, type WikitextRenderSnapshot } from "../ast/model";
+import { flattenNodes } from "../ast/query";
+import type { WikitextNode, WikitextRenderSnapshot } from "../ast/model";
 import { hastNodeId } from "../shared/hast";
 import type {
   WikitextHtmlComponents,
@@ -74,17 +75,7 @@ export function useWikitextIds(): WikitextInstanceIds {
  * @param snapshot 渲染快照。
  */
 export function createSemanticIndex(snapshot: WikitextRenderSnapshot): Map<string, WikitextNode> {
-  const index = new Map<string, WikitextNode>();
-  const visit = (node: WikitextNode): void => {
-    index.set(node.id, node);
-    if (isWikitextParentNode(node)) {
-      for (const child of node.children) {
-        visit(child);
-      }
-    }
-  };
-  visit(snapshot.ast);
-  return index;
+  return new Map(flattenNodes(snapshot.ast).map((node) => [node.id, node] as const));
 }
 
 /**
