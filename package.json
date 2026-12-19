@@ -262,8 +262,8 @@
     "inline-style-parser": "0.2.9",
     "is-plain-obj": "4.1.0",
     "mdast-util-from-markdown": "2.1.0",
-    "mdast-util-mdx-jsx": "3.2.2",
-    "mdast-util-to-markdown": "2.2.6",
+    "mdast-util-mdx-jsx": "3.2.1",
+    "mdast-util-to-markdown": "2.2.5",
     "micromark-util-types": "2.0.3",
     "property-information": "7.2.0",
     "space-separated-tokens": "2.0.2",
@@ -273,6 +273,9 @@
     "unist-util-position": "5.0.0",
     "unist-util-stringify-position": "4.0.0",
     "vfile": "6.0.3",
-    "vfile-message": "4.0.4"
+    "vfile-message": [
+      "4.0.3",
+      "4.0.4"
+    ]
   }
 }
