@@ -31,6 +31,14 @@ Version 0.9.0 keeps the 0.8.0 runtime range, default parser, and all schema vers
 - **Source control characters**: the default parser preserves NUL and DEL in source text and the content after them, while syntax ranges continue to use the original UTF-16 offsets. In the extreme case where the source occupies every available single-unit marker, parsing returns `PARSE_FAILED`.
 - **Body boundaries**: fixes output around `nowiki` inside preformatted blocks, indented tables, `poem`, incomplete HTML, and related paragraph boundaries. Rebuild snapshots that depend on these boundaries from the original source.
 
+## Upgrading from 0.9.0 to 0.9.1
+
+Version 0.9.1 is a compatible fix release: the public API, runtime range, and schema versions are unchanged. It adds accessible semantics for the table of contents and references, so some rendered attributes and accessible names change.
+
+- **TOC toggle**: keeps native checkbox semantics, names the control from the toggle name and the visible show or hide action, and points `aria-controls` at the TOC list. Instance prefixes also map the new control and list ids.
+- **Reference links**: accessible names for reference markers include the visible bracketed number; a note with one backlink includes an up arrow and the reference number in its accessible name.
+- If a cache stores rendered HTML, include the package version in its key and prepare fresh render snapshots. No public API migration or schema update is required.
+
 ## Upgrading from 0.7.x to 0.8.0
 
 Version 0.8.0 uses semantic HTML and MediaWiki classes for article content. The library theme is opt-in. Review your styles, DOM selectors, and snapshot caches when upgrading. The supported Node and React versions and the default parser are unchanged.
