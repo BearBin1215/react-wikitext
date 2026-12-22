@@ -1,11 +1,11 @@
 ---
 title: 自定义解析器
-description: 通过 adapter 接入其他解析器，从 /ast 创建 parser 并进入准备与渲染。
+description: 将现有 wikitext 解析器接入语义处理、准备与 React 渲染流程。
 ---
 
 # 自定义解析器
 
-默认解析器是 `wikiparser-node@2.2.2`。如果宿主已经有别的 wikitext 解析器，可以通过 adapter 把它的输出转换成库定义的源码语法树，再复用语义 AST、准备、HAST 与 React 渲染。
+当应用已使用其他 wikitext 解析器，或需要自定义语法识别时，可以通过 adapter 将解析结果转换为 `react-wikitext` 所需的源码语法树。本页说明输入树的格式、校验条件和后续渲染接线；默认解析器仍由 `/parse` 提供。
 
 ## 创建工厂
 
@@ -13,9 +13,9 @@ description: 通过 adapter 接入其他解析器，从 /ast 创建 parser 并�
 import { createWikitextParser, type WikitextParserAdapter } from "react-wikitext/ast";
 ```
 
-`/ast` 不加载默认解析器，也不加载 React。`/parse` 也导出同一个工厂，但导入 `/parse` 会初始化默认 IIFE；只想使用自定义 adapter 时不要从那里导入。
+`/ast` 提供不加载 React 和默认解析器的自定义 parser 工厂。`/parse` 也导出同一个工厂，但导入 `/parse` 会初始化默认 IIFE；只使用自定义 adapter 时，应从 `/ast` 导入。
 
-adapter 只负责把源码转换为源码语法树；源码归一化、预算合并、语义 AST 构建、诊断与 `meta` 由工厂完成。`context.limits` 提供有效的 `maxSyntaxNodes` 与 `maxDepth`，适配器可以据此提前停止。
+adapter 负责将源码转换为源码语法树；源码归一化、预算合并、语义 AST 构建、诊断和 `meta` 由工厂处理。`context.limits` 提供合并后的 `maxSyntaxNodes` 与 `maxDepth`，adapter 可据此提前停止解析。
 
 ## 语法树格式
 
@@ -31,7 +31,7 @@ adapter 只负责把源码转换为源码语法树；源码归一化、预算合
 | `attributes` | `{ name, value, range }[]`；没有属性时写空数组                                   |
 | `children`   | 子节点数组；没有子节点时写空数组                                                 |
 
-工厂会校验根节点、range 有限性、position 一致性、节点数与深度预算。返回非法树时抛 `WikitextParseError`；adapter 抛出的异常会包成 `PARSE_FAILED` 并保留 `cause`。
+工厂会校验根节点、range 有限性、position 一致性、节点数和深度预算。adapter 返回非法树时会抛出 `WikitextParseError`；adapter 自身抛出的异常会包装为 `PARSE_FAILED`，并保留在 `cause` 中。
 
 语义阶段直接复用默认适配器的 token 词汇，例如：
 
@@ -43,7 +43,7 @@ adapter 只负责把源码转换为源码语法树；源码归一化、预算合
 
 ## 完整示例
 
-下面的 adapter 只识别 `== 标题 ==`、`[[目标|标签]]` 与普通段落。示例是一份完整适配器，代码较长；接线方式在示例之后，可以先跳到那里再回来读解析细节。
+以下 adapter 仅识别 `== 标题 ==`、`[[目标|标签]]` 和普通段落。完整示例展示从解析器适配到 React 渲染的接线；若只需了解调用顺序，可先跳到后续的“解析、准备与渲染”小节。
 
 ```tsx preview
 import {
@@ -187,13 +187,13 @@ export default function Demo() {
 
 ## 解析、准备与渲染
 
-上面的预览把 adapter 注册给 `createWikitextParser`，再依次交给 `prepareWikitext` 与 `WikitextView`。准备和渲染与默认 parser 完全共用；`document.meta.parser` / `parserVersion` 来自 adapter。
+示例将 adapter 注册给 `createWikitextParser`，随后把结果依次交给 `prepareWikitext` 与 `WikitextView`。自定义解析器生成的快照与默认解析器生成的快照共用准备和渲染流程；`document.meta.parser` 与 `parserVersion` 记录 adapter 提供的信息。
 
 ## 边界
 
-- 库不提供“任意语法树都能变成完整 wikitext 语义”的承诺；只保证默认适配器使用的 token 词汇。
+- `react-wikitext` 不保证任意语法树都能转换为完整 wikitext 语义；语义阶段识别的 token 词汇以默认适配器实际使用的类型为准。
 - 返回的语法树必须使用 LF 归一化后的源码坐标；不要在 adapter 内提前做 CRLF 转换或返回原源码 offset。
-- adapter 是可信代码；它构造的节点会进入后续清洗，但不应伪造源码位置。
+- adapter 属于可信代码；它构造的节点会进入后续清洗，但不得伪造源码位置。
 - 需要模板展开时，把同一个 parser 传给 [`/expand`](../api/expand.mdx)；展开结果仍是 wikitext，会重新解析。
 
 ## 相关

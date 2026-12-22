@@ -5,7 +5,7 @@ description: Semantic node model, query helpers, source normalization, and parse
 
 # AST `/ast`
 
-`/ast` loads neither the parser nor React, so it works on the server, in a Worker, or in plain data-processing scripts.
+`/ast` provides semantic node and source syntax tree types, snapshot queries, source mapping, and serialization helpers without loading the default parser or React. Use it to inspect node origins, locate source ranges, or work with results from a custom parser.
 
 ```ts
 import {
@@ -201,7 +201,8 @@ const normalized = normalizeSource(raw, maxSourceLength);
 
 - Only CRLF / CR → LF; no other character changes.
 - `DEFAULT_MAX_SOURCE_LENGTH` is 100,000; exceeding it throws `WikitextParseError("SOURCE_TOO_LONG")`.
-- All coordinates are based on normalized LF source. The library provides no mapping back to original offsets.
+- `normalizeSource()` returns LF text and whether normalization occurred; it does not return an offset map. A parse snapshot's `graph` records original and normalized text with newline-normalization segments; use `mapSourceSpan()` to map ranges supported by the source graph.
+- Parse and semantic node coordinates remain based on normalized LF source. Source graph query results describe the boundaries, precision, and unmapped ranges of CRLF/CR-to-LF mappings.
 
 ## Serialization
 

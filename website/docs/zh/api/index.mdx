@@ -1,60 +1,64 @@
 ---
 title: 入口总览
-description: 子路径提供的功能、加载边界与解析/渲染快照的区别。
+description: 根据渲染任务选择 react-wikitext 的公共入口，并了解快照和样式导入边界。
 ---
 
 # 入口总览
 
-库按子路径提供功能，宿主可以只加载需要的部分。根入口是主入口；`react-wikitext/view` 是不加载解析器的精简入口。管线的阶段、可选展开与快照类型见[工作原理](../guide/concepts.mdx)。
+本页按使用任务介绍各公共子路径，并说明它们会加载哪些依赖。只需在客户端显示源码时使用根入口；需要服务端准备、独立解析或扩展处理时，再组合子路径。
 
-## 子路径
+## 按任务选择入口
 
-| 子路径                                      | 内容                                                                                                | 加载解析器         | 加载 React |
-| ------------------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------ | ---------- |
-| [`react-wikitext`](./react.mdx)             | `Wikitext`、`WikitextView`、`WikitextFragment`、Context Hook、组件类型与精选语义类型                | 是                 | 是         |
-| [`react-wikitext/ast`](./ast.mdx)           | 语义模型、查询、辅助函数、纯解析器工厂、源码归一化、序列化                                          | 否                 | 否         |
-| [`react-wikitext/parse`](./parse.mdx)       | 默认解析器、`parseWikitext`、解析选项、解析错误                                                     | 是                 | 否         |
-| [`react-wikitext/expand`](./expand.mdx)     | `createWikitextCompiler`、provider、编译类型与错误                                                  | 否（宿主注入）     | 否         |
-| [`react-wikitext/preview`](./preview.mdx)   | `useWikitextPreview`、executor 协议、worker transport                                               | 否                 | 是         |
-| [`react-wikitext/worker`](./worker.mdx)     | `createWikitextWorkerHandler`、`attachWikitextWorker`、消息协议                                     | 否（宿主注入）     | 否         |
-| [`react-wikitext/hast`](./prepare.mdx)      | `prepareWikitext`、`prepareWikitextAsync`、解析回调、策略、文案、标题策略、URL 工具、渲染快照序列化 | 否                 | 否         |
-| [`react-wikitext/unified`](./unified.mdx)   | `createWikitextProcessor`、固定顺序的 unified 集成（不提供完整 Processor 生命周期）                 | 否（需注入解析器） | 否         |
-| [`react-wikitext/view`](./view.mdx)         | `WikitextView`、`WikitextFragment`、Context Hook、组件类型                                          | 否                 | 是         |
-| [`react-wikitext/configs`](./configs.mdx)   | `MEDIAWIKI_CONFIG`、`createMediaWikiConfig`、`ParserConfig`                                         | 否                 | 否         |
-| [`react-wikitext/devtools`](./devtools.mdx) | `AstTree`、`NodeInspector`、节点区间/源码查询、选择恢复辅助函数与调试文案类型                       | 否                 | 是         |
-| `react-wikitext/styles.css`                 | 完整主题与专有界面，自带变量；通过 `wikitext-theme` 启用                                            | —                  | —          |
-| `react-wikitext/components.css`             | 仅专有界面，自带变量；通过 `wikitext-ui` 启用，保留宿主正文样式                                     | —                  | —          |
-| `react-wikitext/tokens.css`                 | 主题变量；只覆盖变量时单独导入，避免重复样式                                                        | —                  | —          |
-| `react-wikitext/devtools.css`               | 调试组件样式，自带主题变量                                                                          | —                  | —          |
+| 任务                                       | 推荐入口                                        | 说明                                                                           |
+| ------------------------------------------ | ----------------------------------------------- | ------------------------------------------------------------------------------ |
+| 在客户端直接渲染源码                       | `react-wikitext`                                | `Wikitext` 完成解析、准备和 React 渲染。                                       |
+| 显示已有渲染快照                           | `react-wikitext/view`                           | 不加载解析器；用于服务端准备、缓存复用或客户端轻量渲染。                       |
+| 解析源码或自定义解析配置                   | `react-wikitext/parse`                          | 提供默认解析器和 `parseWikitext`。                                             |
+| 分析 AST 或源码位置                        | `react-wikitext/ast`                            | 提供节点类型、查询、来源映射和序列化辅助函数；自定义解析器工厂不含默认解析器。 |
+| 将解析快照准备为安全渲染结果               | `react-wikitext/hast`                           | 执行语义插件、HAST 插件和最终清洗。                                            |
+| 按需展开模板                               | `react-wikitext/expand`                         | 使用宿主提供的模板源码；不会自行请求网络或执行 Lua。                           |
+| 使用 unified 风格插件阶段                  | `react-wikitext/unified`                        | 固定阶段顺序的适配器，不提供完整的 unified Processor 生命周期。                |
+| 配置解析器、链接和媒体地址                 | `react-wikitext/configs`、`react-wikitext/hast` | 站点配置用于解析；链接和图片解析回调属于准备阶段。                             |
+| 在 Worker 中运行、调度编辑器预览或检查 AST | `/worker`、`/preview`、`/devtools`              | 可选工具，不是基本渲染的依赖。                                                 |
 
-根入口不导出 parse、expand、hast、unified 与 devtools 子路径的入口 API；需要这些能力时从对应子路径导入。
+## 公共子路径
 
-## 解析快照与渲染快照
+| 子路径                                      | 主要导出                                                                      | 加载解析器   | 加载 React |
+| ------------------------------------------- | ----------------------------------------------------------------------------- | ------------ | ---------- |
+| [`react-wikitext`](./react.mdx)             | `Wikitext`、视图组件、Context Hook、组件类型和精选语义类型                    | 是           | 是         |
+| [`react-wikitext/view`](./view.mdx)         | `WikitextView`、`WikitextFragment`、Context Hook 和组件类型                   | 否           | 是         |
+| [`react-wikitext/parse`](./parse.mdx)       | `createWikiparser`、`parseWikitext`、解析器类型和解析错误                     | 是           | 否         |
+| [`react-wikitext/ast`](./ast.mdx)           | AST 模型、查询、来源图、纯解析器工厂和序列化辅助函数                          | 否           | 否         |
+| [`react-wikitext/hast`](./prepare.mdx)      | `prepareWikitext`、`prepareWikitextAsync`、准备选项、清洗工具和渲染快照序列化 | 否           | 否         |
+| [`react-wikitext/expand`](./expand.mdx)     | `createWikitextCompiler`、模板 provider、编译类型和错误                       | 否，宿主注入 | 否         |
+| [`react-wikitext/unified`](./unified.mdx)   | `createWikitextProcessor` 和固定顺序的 unified 适配器                         | 否，宿主注入 | 否         |
+| [`react-wikitext/configs`](./configs.mdx)   | MediaWiki 配置常量、配置构造器和配置类型                                      | 否           | 否         |
+| [`react-wikitext/worker`](./worker.mdx)     | Worker 消息处理器和协议类型                                                   | 否，宿主注入 | 否         |
+| [`react-wikitext/preview`](./preview.mdx)   | `useWikitextPreview` 和 Worker transport                                      | 否           | 是         |
+| [`react-wikitext/devtools`](./devtools.mdx) | AST 树、节点检查器和选择恢复辅助函数                                          | 否           | 是         |
 
-- 解析快照 `WikitextParsedSnapshot`：由 `/parse` 产生，字段定义见[解析 `/parse`](./parse.mdx)。
-- 渲染快照 `WikitextRenderSnapshot`：由 `/hast` 准备产生，字段定义见[准备 `/hast`](./prepare.mdx)。
+样式通过独立子路径导入：`react-wikitext/styles.css` 提供完整主题与专有界面；`react-wikitext/components.css` 只样式化专有界面；`react-wikitext/tokens.css` 只提供主题变量；`react-wikitext/devtools.css` 为调试组件提供样式。详见[样式与组件定制](../guide/customization.mdx)。
 
-解析快照里的 `ast` 是原始归一化结果，准备阶段不会修改它；渲染快照里的 `ast` 是插件处理后的工作树，节点 id 已重新分配。渲染快照的 `hast` 已完成清洗与最终整理，包含目录、引用区与分类底栏；`WikitextView` 只接受渲染快照。
+根入口不导出 `/parse`、`/expand`、`/hast`、`/unified` 与 `/devtools` 的专属 API。使用这些能力时，应从对应子路径导入。
 
-查询转换后的节点时，必须使用渲染快照；不要用渲染快照里的 id 查原始解析快照。
+## 两种快照
 
-## 如何选择
+- `WikitextParsedSnapshot` 是 `/parse` 产生的解析结果。其 `ast` 是归一化后的原始语义树，字段和诊断见[解析参考](./parse.mdx)。
+- `WikitextRenderSnapshot` 是 `/hast` 准备后的结果，供 `WikitextView` 渲染。其 `ast` 是插件处理后的工作树，节点 id 会重新分配；其 `hast` 已完成清洗和最终整理，并可包含目录、引用区和分类底栏。
 
-| 需求                              | 使用                                     |
-| --------------------------------- | ---------------------------------------- |
-| 客户端直接渲染源码                | 根入口 `Wikitext`                        |
-| 服务端准备、客户端只渲染          | `/parse` + `/hast` + `/view`             |
-| 只做解析或 AST 分析               | `/parse` + `/ast`                        |
-| 调试解析结果                      | `/parse` + `/devtools`                   |
-| 展开模板后再渲染                  | `/expand` + `/hast` + `/view`            |
-| 将 wikitext 接入 unified 风格管线 | `/unified`（固定顺序，需显式注入解析器） |
-| 只替换站点配置                    | `/configs` + `/parse`                    |
+准备过程不会修改原始解析快照。查询转换后的节点时使用渲染快照；不能用渲染快照中的节点 id 查询解析快照。快照序列化和恢复契约见[准备参考](./prepare.mdx)。
 
-## 类型与错误
+## 入口与加载边界
 
-- 错误类由根入口与各自的功能入口导出；完整导出范围见[错误与诊断](./errors.mdx)。
-- `WikitextLabels` 类型可从 `/ast` 与 `/view` 导入；默认值 `DEFAULT_WIKITEXT_LABELS` 与 `DEFAULT_PREPARE_POLICY` 从 `/hast` 导出。
-- 完整节点子类型、`WikitextNodeBase`、`KnownWikitextDiagnosticCode` 与 `WikitextStage` 从 `/ast` 导入；根入口只导出视图组件会用到的精选语义类型。
-- `stage` 与诊断字段的定义见[错误与诊断](./errors.mdx)。
+| 组合                                     | 用途                                               |
+| ---------------------------------------- | -------------------------------------------------- |
+| 根入口 `Wikitext`                        | 客户端直接渲染源码。                               |
+| `/parse` + `/hast` + `/view`             | 在 React 之外解析和准备，再渲染快照。              |
+| `/parse` + `/ast`                        | 独立解析或分析 AST。                               |
+| `/expand` + `/parse` + `/hast` + `/view` | 展开受支持的模板内容后准备和渲染。                 |
+| `/unified`                               | 用固定顺序的处理器组合解析、语义插件和 HAST 插件。 |
+| `/worker` + `/preview`                   | 在 Worker 中执行并调度编辑器预览。                 |
 
-版本、结构版本与运行时要求见[状态与兼容性](../project/status.mdx)。
+根入口和 `/view` 是客户端组件入口；其他入口是否适合服务端取决于其导出的功能。React Server Components 与 hydration 的边界见[服务端与框架](../guide/server-rendering.mdx)。
+
+错误类由根入口及各自功能入口导出；错误与不导致调用失败的诊断有不同处理方式，详见[错误与诊断](./errors.mdx)。运行时、发布版本和许可范围见[状态与兼容性](../project/status.mdx)。

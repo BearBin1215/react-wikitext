@@ -1,16 +1,18 @@
 ---
-title: configs
-description: MEDIAWIKI_CONFIG、createMediaWikiConfig 与 ParserConfig。
+title: 解析器配置 /configs
+description: 通过默认 MediaWiki 配置或局部覆盖创建解析器所用的站点配置。
 ---
 
-# configs
+# 解析器配置 `/configs`
+
+需要调整命名空间、标签或其他站点解析规则时，使用本入口创建 `ParserConfig`；解析预算仍属于 `/parse` 的选项。配置对象在解析器创建时复制并固定。
 
 ```ts
 import { MEDIAWIKI_CONFIG, createMediaWikiConfig } from "react-wikitext/configs";
 import type { ParserConfig, ParserConfigOverrides } from "react-wikitext/configs";
 ```
 
-`/configs` 只包含站点配置常量、构造器与类型，不加载解析器或 React。配置在创建解析器时固定；之后修改原对象不会影响解析器。
+`/configs` 只导出站点配置常量、构造器与类型，不加载解析器或 React。
 
 ## 常量与构造器
 

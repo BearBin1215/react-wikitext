@@ -5,11 +5,13 @@ description: Worker handler, message protocol, cancellation and error payload.
 
 # Worker `/worker`
 
+Use this entry to connect a message handler when compilation and preparation should run in a Web Worker. `/worker` does not create a Worker, transfer a compiler or provider, or manage their lifecycle; this page covers wiring, protocol payloads, and cancellation boundaries.
+
 ```ts
 import { attachWikitextWorker, createWikitextWorkerHandler } from "react-wikitext/worker";
 ```
 
-`/worker` provides a worker handler: it reuses a host-provided compiler inside a Worker, runs compile and prepare, and returns a plain-data render snapshot. The host owns Worker creation, the compiler, URLs, bundling and CSP. It loads only preparation and serialization tools, not a parser or React.
+This entry loads preparation and serialization tools only, not a parser or React. The host creates the compiler inside the Worker and owns the script URL, bundling, and CSP.
 
 ## Wiring
 
@@ -60,7 +62,7 @@ type WikitextWorkerResponse =
 ```
 
 - Only serializable data crosses the boundary; functions, compilers, providers and `AbortSignal` never enter `postMessage`.
-- The protocol does not forward provider requests: instantiate a remote provider inside the Worker and handle auth, batching and cancellation in `provider.getMany`.
+- The protocol does not forward provider requests: instantiate a remote provider inside the Worker; the host implements authentication, batching, and cancellation in `provider.getMany`.
 - Error payloads carry `code`, `name`, `message` and an optional `location`, matching main-thread errors.
 - When sending protocol messages directly, use a new `id` for every compilation so that old replies cannot be mistaken for current ones. The `/preview` transport assigns IDs automatically.
 
@@ -70,7 +72,7 @@ Cancellation is cooperative: `cancel` stops that request's queueing and waiting 
 
 After cancellation, the handler skips preparation even if the compiler still returns a result. The function returned by `attachWikitextWorker` removes the listener, cancels pending requests and stops sending results. The host still owns the compiler and calls `compiler.dispose()` separately when needed.
 
-To hard-interrupt synchronous work, call `worker.terminate()` and rebuild the execution instance; its caches are discarded. The library does not interrupt a synchronous parser for you.
+To hard-interrupt synchronous work, call `worker.terminate()` and rebuild the execution instance; its caches are discarded. The library does not interrupt a synchronous parser.
 
 ## Related
 

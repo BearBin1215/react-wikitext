@@ -1,29 +1,31 @@
 ---
 title: Overview
-description: What react-wikitext is for, what it deliberately does not do, and when to use it.
+description: Learn which content scenarios suit react-wikitext and choose an integration path.
 ---
 
 # Overview
 
-`react-wikitext` is a React-first library for rendering and preparing MediaWiki-style wikitext. Core data structures such as parse snapshots, semantic ASTs, and render snapshots have explicit types. The library does not talk to the MediaWiki API, execute Lua, or own your routes.
+`react-wikitext` converts MediaWiki-style wikitext into composable React content while letting your application control links, media, templates, and styles. This page describes suitable uses, capability boundaries, and where to continue.
+
+It provides typed parse snapshots, semantic ASTs, and render snapshots. It does not connect to the MediaWiki API, execute Lua, or own your routes.
 
 ## What it solves
 
-A common shortcut is to inject pre-rendered HTML with `dangerouslySetInnerHTML`, or to embed a wiki page in an `iframe`. Neither composes well: the first bypasses React, and the second cannot reuse your styles or interactions.
+Wiki content can be embedded in a React application as pre-rendered HTML or an `iframe`. Injected HTML does not participate in the React component tree; an iframe cannot reuse the host's styles and interactions.
 
-`react-wikitext` outputs React elements instead of HTML strings. It exposes an inspectable semantic tree and a sanitized HAST before rendering, leaves links, images, and templates to the host, and can parse and prepare on the server, in a worker, or behind a cache while the client receives a snapshot.
+`react-wikitext` outputs React elements and exposes an inspectable semantic tree and sanitized HAST before rendering. Your application supplies links, images, and template data. Parsing and preparation can run on a server, in a Worker, or behind a cache, with the render snapshot passed to the client.
 
 ## Capabilities
 
-| Layer                    | Capabilities                                                                                                       |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| Core rendering           | Parse source into a semantic AST, prepare sanitized HAST, and render React; the root entry covers the default path |
-| Optional content compile | `/expand` uses host-provided template source for a supported subset of pure wikitext expansion                     |
-| Optional runtime tools   | `/worker`, `/preview`, and `/devtools` support isolated execution, live scheduling, and inspection                 |
+| Layer                       | Capabilities                                                                                                       |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Core rendering              | Parse source into a semantic AST, prepare sanitized HAST, and render React; the root entry covers the default path |
+| Optional template expansion | `/expand` uses host-provided template source for a supported subset of pure wikitext expansion                     |
+| Optional runtime tools      | `/worker`, `/preview`, and `/devtools` support isolated execution, live scheduling, and inspection                 |
 
 ### Default output
 
-The example below configures no resolvers. Template and file placeholders and non-navigable links are expected defaults, not render failures:
+The example below configures no resolvers, so templates and images use placeholders and links to other pages are not navigable. These are expected defaults, not render failures. Placeholder labels default to English and can be overridden with `labels`:
 
 ```tsx preview
 import { Wikitext } from "react-wikitext";
@@ -69,8 +71,11 @@ Other tools fit better in these cases:
 - See [Status and compatibility](../project/status.mdx) for the full matrix of runtime support, the pinned parser version, and licensing.
   :::
 
-## Next steps
+## Choose what to read next
 
-- [Quick start](./quick-start.mdx): install and render a first snippet.
-- [How it works](./concepts.mdx): the pipeline, snapshots, and entry boundaries.
-- [Syntax support](./syntax-support.mdx): whether a construct renders, becomes a placeholder, or degrades.
+| Requirement                                                           | Start here                             |
+| --------------------------------------------------------------------- | -------------------------------------- |
+| Render source directly on the client                                  | [Quick start](./quick-start.mdx)       |
+| Add async plugins, reuse prepared output, or override components      | [Basic usage](./usage.mdx)             |
+| Move parsing and preparation to a server, or check loading boundaries | [How it works](./concepts.mdx)         |
+| Check whether syntax renders, uses a placeholder, or degrades         | [Syntax support](./syntax-support.mdx) |

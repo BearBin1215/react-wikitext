@@ -3,26 +3,24 @@ title: Quick Start
 description: Install react-wikitext and render a wikitext snippet as React elements.
 ---
 
+import { PackageManagerTabs } from "@rspress/core/theme";
+
 # Quick Start
 
-This page renders a snippet. For pipeline, snapshot, and entry trade-offs, see [How it works](./concepts.mdx).
+This page covers installation, styles, and a first render with the root `Wikitext` component. When you need to separate parsing from rendering, continue with [Basic usage](./usage.mdx) and [How it works](./concepts.mdx).
 
 ## Requirements
 
-- React `>=18.2 <20` (peer dependency); `react-dom` is optional for server rendering or hydration.
+- React `>=18.2 <20` (peer dependency). `react-dom` is an optional peer dependency; install it for server rendering or hydration.
 - Node `^22.13 || >=24.11` for builds or server execution.
 
-This site tracks the main branch, so these requirements may change before an npm release. See [Status and compatibility](../project/status.mdx) for documentation versus published versions, the full matrix, and the upgrade notes.
+This site tracks the main branch, so these requirements may change before an npm release. See [Status and compatibility](../project/status.mdx) for documentation versus published versions and the current compatibility matrix, and [Upgrade guide](../project/migrations.mdx) for version changes and upgrade steps.
 
 ## Installation
 
-| Package manager | Command                      |
-| --------------- | ---------------------------- |
-| pnpm            | `pnpm add react-wikitext`    |
-| npm             | `npm install react-wikitext` |
-| yarn            | `yarn add react-wikitext`    |
+<PackageManagerTabs command="install react-wikitext" />
 
-The stylesheet is imported once:
+Import the stylesheet once at your application entry:
 
 ```ts
 import "react-wikitext/styles.css";
@@ -53,7 +51,7 @@ export default function Article() {
 `Wikitext` and `WikitextView` run only in Client Components; the root entry and `/view` ship a `"use client"` directive. See [server preparation](./server-rendering.mdx) for the server-side path.
 :::
 
-## What you get
+## Default output
 
 By default:
 
@@ -67,9 +65,9 @@ See [Syntax support](./syntax-support.mdx) for per-construct status and [Renderi
 
 ## Next steps
 
-- [How it works](./concepts.mdx): why parsing and preparation are separate, and when to use `/view`.
-- [Basic usage](./usage.mdx): explicit pipeline, async plugins, and component overrides.
+- [Basic usage](./usage.mdx): source component, explicit pipeline, async plugins, and component overrides.
 - [Links and images](./links-and-images.mdx): connect your router and media service.
+- [How it works](./concepts.mdx): how parsing, preparation, rendering, and snapshots relate.
 - [Server rendering](./server-rendering.mdx): server preparation, serialization, and hydration.
 - [Troubleshooting](./troubleshooting.mdx): placeholders, errors, and configuration issues.
 - [Entry points](../api/index.mdx): what each subpath exports.

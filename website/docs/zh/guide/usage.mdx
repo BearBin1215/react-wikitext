@@ -1,11 +1,20 @@
 ---
 title: 基本用法
-description: 源码组件、显式管线、异步插件与组件覆盖。
+description: 选择源码组件或显式管线，并接入异步插件与自定义组件。
 ---
 
 # 基本用法
 
-库支持源码组件与显式管线：源码组件适合直接渲染；显式管线把解析、准备与视图拆开，适合服务端、缓存、Worker 与异步处理。两者的产物与入口关系见[工作原理](./concepts.mdx)。
+本页介绍两种接入方式：由源码组件完成常规客户端渲染，或显式调用解析、准备和视图阶段，以便接入服务端、缓存、Worker 或异步插件。阶段与快照的边界见[工作原理](./concepts.mdx)。
+
+## 选择接入方式
+
+| 需求                    | 接入方式                                                  |
+| ----------------------- | --------------------------------------------------------- |
+| 在客户端直接渲染源码    | 根入口 `Wikitext`，由组件同步完成解析与准备               |
+| 在 React 之外解析或准备 | 显式组合 `/parse`、`/hast` 与 `/view`                     |
+| 使用异步插件            | 在渲染前调用 `prepareWikitextAsync`，再把结果交给视图组件 |
+| 仅替换展示方式          | 将已有 `WikitextRenderSnapshot` 传给 `WikitextView`       |
 
 ## 源码组件
 
@@ -26,13 +35,13 @@ export function Article({ source }: { source: string }) {
 }
 ```
 
-`Wikitext` 在组件内同步完成：
+`Wikitext` 在组件内同步完成以下步骤：
 
 1. 用 `parseWikitext` 或传入的 `parser` 解析源码。
 2. 用 `prepareWikitext` 克隆语义树、运行插件、生成 HAST 并清洗。
 3. 用 `WikitextView` 渲染。
 
-它用两个 `useMemo` 分别缓存解析与准备结果：解析依赖 `[parser, source, parseOptions]`，准备依赖上一次的解析结果与 `prepareOptions`。只改 `prepareOptions` 时不会重新解析；但每次渲染都传入新的 `parseOptions` 对象会重新解析，请把选项放在组件外或用 `useMemo` 固定。
+组件使用两个 `useMemo` 分别缓存解析与准备结果：解析阶段依赖 `[parser, source, parseOptions]`，准备阶段依赖解析结果与 `prepareOptions`。只改 `prepareOptions` 不会重新解析；每次渲染都创建新的 `parseOptions` 对象则会触发重新解析。请将选项对象定义在组件外，或使用 `useMemo` 固定其引用。
 
 :::warning 警告
 根入口只走同步准备。`wikitextPlugins` / `rehypePlugins` 中出现异步插件时，`Wikitext` 会抛出 `ASYNC_PLUGIN_IN_SYNC_PATH`。需要异步插件时改用显式管线。
@@ -59,7 +68,7 @@ export function renderArticle(source: string) {
 }
 ```
 
-解析与准备都可以在 React 之外完成。`prepareWikitext` 不修改原始解析快照；插件在克隆的语义树上运行。
+解析与准备可以在 React 之外完成。`prepareWikitext` 不修改原始解析快照，插件在克隆的语义树上运行。
 
 解析器可以在模块加载时创建一次并复用。配置在创建时固定，更换站点配置需要创建新的解析器：
 
@@ -75,7 +84,7 @@ export const parser = createWikiparser({
 
 ## 复用准备结果
 
-准备阶段会重新执行插件、HAST 转换与清洗。同一份源码只改了展示组件时，不需要重新准备：
+准备阶段会重新执行插件、HAST 转换与清洗。若解析输入和准备选项未变化，仅展示组件发生变化，则可以复用已有渲染快照：
 
 ```tsx
 import type { WikitextRenderSnapshot } from "react-wikitext/hast";
@@ -96,12 +105,12 @@ function Article({ prepared }: { prepared: WikitextRenderSnapshot }) {
 ```
 
 - 解析结果的缓存键至少包含源码、`pageName` 与站点配置。
-- 准备结果的缓存键还要包含解析回调、插件、`policy`、`labels` 与 `headingIdStrategy`。
+- 准备结果的缓存键还应包含解析回调、插件、`policy`、`labels` 与 `headingIdStrategy`。
 - 缓存与失效策略见[性能与预算](./performance.mdx)。
 
 ## 异步插件
 
-同步入口遇到异步插件会抛错。需要异步转换时使用 `prepareWikitextAsync`：
+同步入口遇到异步插件会抛出错误。需要异步转换时，使用 `prepareWikitextAsync`：
 
 ```tsx
 import { prepareWikitextAsync } from "react-wikitext/hast";
@@ -116,11 +125,11 @@ const prepared = await prepareWikitextAsync(document, {
 });
 ```
 
-React 渲染前必须完成准备；`WikitextView` 不会等待 Promise。服务端场景见[服务端与框架](./server-rendering.mdx)。
+必须在 React 渲染前完成准备；`WikitextView` 不会等待 Promise。服务端接入方式见[服务端与框架](./server-rendering.mdx)。
 
 ## 组件覆盖
 
-`Wikitext` 与 `WikitextView` 都接受 `components`（按 HTML 标签）与 `semanticComponents`（按 wiki 语义类型）。覆盖点属于可信代码，适合接入设计系统：
+`Wikitext` 与 `WikitextView` 均接受两类组件映射：`components` 按 HTML 标签覆盖渲染，`semanticComponents` 按 wiki 语义类型覆盖渲染。自定义组件属于可信代码，可用于接入设计系统：
 
 ```tsx preview
 import type { ReactNode } from "react";
@@ -158,7 +167,7 @@ export default function Demo() {
 }
 ```
 
-完整映射与属性见 [React 组件 API](../api/react.mdx)，样式、文案与标题锚点见[样式与组件](./customization.mdx)。
+组件映射与属性见 [React 组件 API](../api/react.mdx)；样式、文案和标题锚点见[样式与组件定制](./customization.mdx)。
 
 ## 相关
 

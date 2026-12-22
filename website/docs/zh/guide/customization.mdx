@@ -1,108 +1,57 @@
 ---
 title: 样式与组件定制
-description: 主题变量、文案、标题锚点、插件与组件覆盖点。
+description: 选择主题入口，调整变量与文案，并按需替换视图组件。
 ---
 
 # 样式与组件定制
 
-库使用语义 HTML 与 MediaWiki 类名输出正文，并提供可选主题、CSS 变量和组件覆盖点。
+本页按应用侧的定制任务组织：先选择正文样式，再覆盖主题和文案，最后替换 HTML 或 wiki 语义组件。若要配置站内路由或媒体地址，请先阅读[链接与图片](./links-and-images.mdx)。
 
 ## 样式
 
-按宿主需求选择样式入口：
+按宿主对正文样式的控制程度选择一个 CSS 入口：
 
-| 入口                            | 启用类           | 用途                               |
+| CSS 入口                        | 启用类           | 输出                               |
 | ------------------------------- | ---------------- | ---------------------------------- |
-| `react-wikitext/styles.css`     | `wikitext-theme` | 完整正文主题，包含专有界面和变量   |
-| `react-wikitext/components.css` | `wikitext-ui`    | 仅专有界面和变量，正文沿用宿主样式 |
-| `react-wikitext/tokens.css`     | 无               | 仅主题变量                         |
-
-引入完整主题，并在容器上添加 `wikitext-theme`：
+| `react-wikitext/styles.css`     | `wikitext-theme` | 正文主题、专有界面和变量           |
+| `react-wikitext/components.css` | `wikitext-ui`    | 专有界面和变量，正文样式由宿主提供 |
+| `react-wikitext/tokens.css`     | 无               | 仅变量                             |
 
 ```tsx
+import { Wikitext } from "react-wikitext";
 import "react-wikitext/styles.css";
 
 <Wikitext source={source} className="wikitext-theme" />;
 ```
 
-- `wikitext-theme` 启用完整正文排版和专有界面；`wikitext-ui` 仅启用专有界面。`styles.css` 已包含 `components.css` 的规则，无需同时导入。两种入口都包含变量，可以直接作为样式表加载。
-- 单独导入 CSS 不会启用排版或界面样式；`data-wikitext-theme="dark"` 只切换变量，仍需相应的启用类。完整主题的字体族继承宿主，专有入口也保留宿主的正文字号与行高。
-- 根容器始终带 `wikitext-view`，该类用于定位视图，不自动启用样式。主题类也可以添加到包住多个视图的祖先容器。
-- 段落、列表、表格和原始 HTML 使用原生标签，保留源码中允许的 class。标题使用 `.mw-heading > h1`–`h6`，主锚点在标题元素上。外链、引用、目录、分类和已解析图片使用 `external`、`reference`、`references`、`toc`、`catlinks`、`mw-file-element` 等 MediaWiki 类名。
-- 未展开模板、文件占位、未知节点、渲染错误与自定义画廊等库专有界面保留 `wikitext-*` 类名。定制正文时优先使用主题容器下的标签或对应 MediaWiki 类名。
-- 除目录折叠 checkbox 的固定 `display:none` 外，内联样式只保留白名单内的排版与外观声明，危险值整条丢弃；严格 CSP 下可按需放行 `style-src`。
+`styles.css` 已包含 `components.css` 的规则，不要重复导入。两个界面入口均包含主题变量；`tokens.css` 适用于只需要变量的页面。根节点始终带 `wikitext-view`，该类用于定位视图，本身不会启用样式。启用类可以放在单个视图或包住多个视图的祖先容器上。
 
 ### 在 MediaWiki 站点中使用
 
-在站点已有的 `.mw-parser-output` 容器内渲染时，可以直接沿用皮肤和站点 CSS：
+如果视图位于站点已有的 `.mw-parser-output` 容器内，可以省略 `wikitext-theme`，直接沿用已加载的皮肤样式：
 
 ```tsx
 <Wikitext source={source} lang="zh-CN" />
 ```
 
-如果挂载位置不在正文中，可在宿主元素上添加站点所需的内容类，例如 `mw-parser-output`。具体样式取决于站点皮肤、扩展和已加载的样式模块；复用类名不会自动加载 MediaWiki 模块。库专有占位与画廊可以使用独立入口，也可以由宿主通过 `semanticComponents` 替换：
+库复用语义 HTML 和 MediaWiki 类名，但不会替宿主加载站点的 CSS 模块。若挂载位置不在正文容器内，可在宿主元素上添加皮肤要求的内容类。普通段落、标题、列表、表格、图片、引用、目录与分类继续由宿主样式控制；`components.css` 为模板和文件占位、画廊、扩展源码面板、未知节点、渲染错误及辅助结构提供样式。标题结构为 `.mw-heading > h1`–`h6`，外链、引用、目录、分类和图片复用 MediaWiki 类名；库专有状态保留 `wikitext-*` 类。
 
-```tsx
-import "react-wikitext/components.css";
+预览中的目录与 MediaWiki 页面目录互相独立：Vector 2022 侧栏不会自动收录预览标题；沿用皮肤样式时，目录可能没有可见折叠控件，Minerva 也可能在窄屏隐藏目录。宿主提供独立导航后，可用 `prepareOptions={{ toc: false }}` 关闭正文目录，或只隐藏 `.wikitext-toc`。启用脚本的 Minerva 页面中，预览目录默认折叠，其他皮肤及独立页面默认展开。
 
-<Wikitext source={source} className="wikitext-ui" lang="zh-CN" />;
-```
+站点脚本也可能改写预览 DOM。小工具可以监听 `wikipage.content` 挂载组件，但不应在 React 视图仍位于该区域时再次运行会移动或删除内容的脚本；例如 Timeless 移动表格后，React 再删除表格可能失败。
 
-该入口只处理未展开模板、文件占位、自定义画廊、扩展源码面板、未知节点、渲染错误及库生成的结构辅助样式，不修改普通段落、标题、列表、表格或 MediaWiki 媒体、引用、目录和分类的基础外观。
+## 主题变量与容器属性
 
-站点的目录和预览中的目录各自独立。Vector 2022 的侧栏不会自动收录预览标题。仅沿用皮肤样式时，预览目录可能缺少可见的折叠控件，Minerva 也可能在窄屏隐藏目录。宿主自行提供导航时，可用 `prepareOptions={{ toc: false }}` 关闭正文目录，读取[渲染快照中的标题](#标题锚点)。
+完整主题的变量可以在视图容器或任意祖先上覆盖。默认值和深色预设使用零特异性选择器；`data-wikitext-theme="dark"` 只切换变量，仍需用 `wikitext-theme` 启用主题。
 
-如果预览需要独立的正文主题，可导入 `styles.css`，只在预览视图上启用 `wikitext-theme`。在启用脚本的 Minerva 页面中，预览目录默认折叠，勾选时展开。其他皮肤及独立页面中的预览目录默认展开。
-
-站点脚本也可能改变预览结构。小工具可以监听 `wikipage.content` 来挂载组件。挂载后，避免对包含 React 视图的区域再次触发该钩子。例如 Timeless 会移动表格节点，随后 React 删除表格时可能失败。
-
-### 覆盖优先级
-
-正文与专有界面的内部选择器使用 `:where()`，只保留启用类的特异性 `0-1-0`；伪元素规则为 `0-1-1`。内部基础样式、状态和修饰规则按源码顺序覆盖。业务样式通常可以用一个容器类加标签或一个类选择器覆盖，无需复制库的完整选择器：
-
-```css
-/* 放在库样式之后；同等特异性时后声明者生效。 */
-.article td {
-  padding: 0.5em;
-}
-
-.article .wikitext-template {
-  border-radius: 0;
-}
-```
-
-默认样式不放入命名层。需要统一管理 reset、库和业务样式时，可在应用 CSS 中选择层叠接入；此时由该 CSS 统一导入，移除 JavaScript 中对同一库入口的直接导入：
-
-```css
-@layer reset, wikitext, app;
-@import "./reset.css" layer(reset);
-@import "react-wikitext/components.css" layer(wikitext);
-
-@layer app {
-  .wikitext-template {
-    border-radius: 0;
-  }
-}
-```
-
-使用完整主题时，将导入路径换为 `react-wikitext/styles.css`。在普通声明中，后面的层优先于前面的层，未分层规则优先于所有命名层，因此需要参与排序的 reset 也应放入层内。优先级说明不改变源码内联样式的优先级；目录折叠 checkbox 为覆盖固定的内联 `display:none` 保留了必要的 `!important`。
-
-### CSS 变量
-
-| 变量                        | 用途           |
-| --------------------------- | -------------- |
-| `--wikitext-text`           | 正文颜色       |
-| `--wikitext-muted`          | 次要文本       |
-| `--wikitext-border`         | 边框与分隔线   |
-| `--wikitext-border-strong`  | 强调边框       |
-| `--wikitext-accent`         | 链接与强调色   |
-| `--wikitext-accent-soft`    | 强调背景       |
-| `--wikitext-neutral`        | 中性表面背景   |
-| `--wikitext-placeholder-bg` | 占位背景       |
-| `--wikitext-danger`         | 错误与阻止提示 |
-| `--wikitext-font-mono`      | 等宽文本       |
-
-默认变量通过零特异性的 `:where(:root)` 定义，深色预设也使用零特异性选择器，可以在根节点或任意祖先覆盖：
+| 变量                                              | 用途                   |
+| ------------------------------------------------- | ---------------------- |
+| `--wikitext-text`、`--wikitext-muted`             | 正文与次要文本         |
+| `--wikitext-border`、`--wikitext-border-strong`   | 普通与强调边框         |
+| `--wikitext-accent`、`--wikitext-accent-soft`     | 链接、强调色与强调背景 |
+| `--wikitext-neutral`、`--wikitext-placeholder-bg` | 中性表面与占位背景     |
+| `--wikitext-danger`                               | 错误与阻止提示         |
+| `--wikitext-font-mono`                            | 等宽文本               |
 
 ```css
 .article-theme {
@@ -110,147 +59,93 @@ import "react-wikitext/components.css";
   --wikitext-accent: #0969da;
   --wikitext-border: #d0d7de;
 }
+
+.article-theme[data-theme="dark"] {
+  --wikitext-text: #e6edf3;
+  --wikitext-accent: #4493f8;
+  --wikitext-border: #30363d;
+}
 ```
-
-深色主题可以通过 `[data-wikitext-theme="dark"]` 或宿主自己的选择器覆盖同一组变量。
-
-变量单独发布在 `react-wikitext/tokens.css`。只需要变量时导入该入口；完整主题、专有界面和调试样式均已包含变量，无需额外导入：
-
-```tsx
-import "react-wikitext/tokens.css"; // 只有变量
-// import "react-wikitext/styles.css"; // 完整样式，已经包含变量
-```
-
-### 容器属性
 
 ```tsx
 <Wikitext
   source={source}
   lang="zh-CN"
   dir="ltr"
-  className="wikitext-theme article"
-  containerProps={{ "data-page": "example" }}
+  className="wikitext-theme article-theme"
+  containerProps={{ "data-theme": theme, "data-page": "example" }}
 />
 ```
 
-`className` 与 `containerProps.className` 会和 `wikitext-view` 合并。`containerProps` 在类型层排除了 `dangerouslySetInnerHTML`。
+`className`、`containerProps.className` 与 `wikitext-view` 合并；`containerProps` 不接受 `dangerouslySetInnerHTML`。主题字体继承宿主。正文和专有界面内部选择器使用 `:where()`，启用类提供 `0-1-0` 的特异性，伪元素规则为 `0-1-1`；一般用一个宿主容器选择器即可覆盖。默认规则不放入 cascade layer。若应用使用层叠层管理样式顺序，应将 reset、库样式和应用样式统一放入层内；未分层规则优先于命名层。目录折叠 checkbox 为覆盖固定的内联 `display:none` 保留 `!important`。
 
 ## 文案
 
-所有用户可见的占位与提示都来自 `labels`。准备选项接受 `Partial<WikitextLabels>`，未提供的字段沿用默认英文文案。
+`labels` 用于覆盖用户可见文案；未指定字段沿用内置英文。常见替换如下：
 
 ```tsx
 <Wikitext
   className="wikitext-theme"
   source={source}
+  lang="zh-CN"
   prepareOptions={{
     labels: {
       templateNotExpanded: "模板未展开",
       filePlaceholder: "文件",
       toc: "目录",
-      // 其余字段见下表
+      renderFailed: "此区块无法显示",
     },
   }}
 />
 ```
 
-| 字段                           | 默认值                                                                  |
-| ------------------------------ | ----------------------------------------------------------------------- |
-| `templateNotExpanded`          | `Template not expanded`                                                 |
-| `parserFunctionNotEvaluated`   | `Parser function not evaluated`                                         |
-| `filePlaceholder`              | `File`                                                                  |
-| `reference`                    | `Reference`                                                             |
-| `referenceError`               | `Cite error`                                                            |
-| `referenceMissingContent`      | `No text was provided for reference "{name}".`                          |
-| `referenceDuplicateDefinition` | `Reference "{name}" is defined more than once with different content.`  |
-| `referenceInvalidParameter`    | `Invalid {tag} parameter: {parameter}.`                                 |
-| `referenceEmpty`               | `An unnamed reference must have content.`                               |
-| `referenceNested`              | `Nested <ref> or <references> tags are not allowed here.`               |
-| `referenceGroupMismatch`       | `Reference "{name}" belongs to a different group: "{group}".`           |
-| `referenceListUnused`          | `Reference "{name}" is defined in the list but was not used before it.` |
-| `toc`                          | `Contents`                                                              |
-| `tocHide`                      | `hide`                                                                  |
-| `tocShow`                      | `show`                                                                  |
-| `tocToggle`                    | `Toggle table of contents`                                              |
-| `categories`                   | `Categories`                                                            |
-| `unknownNode`                  | `Unsupported node`                                                      |
-| `redirectTo`                   | `Redirect to`                                                           |
-| `blockedLink`                  | `Blocked link`                                                          |
-| `blockedHtml`                  | `Blocked HTML`                                                          |
-| `renderFailed`                 | `Render failed`                                                         |
-| `nestedTableUnsupported`       | `Nested table not supported`                                            |
-| `pageDoesNotExist`             | `(page does not exist)`                                                 |
+生效文案写入渲染快照，视图及其子组件共享同一份值。引用错误文案可使用 `{name}`、`{group}`、`{tag}` 和 `{parameter}` 占位符；替换结果按纯文本显示。完整字段和默认值见 [`/hast` 文案选项](../api/prepare.mdx#文案与标题)。
 
-实际生效的文案会写入 `WikitextRenderSnapshot.meta.labels`，视图与组件读取同一份文案。
-
-引用错误文案中的 `{name}`、`{group}`、`{tag}` 与 `{parameter}` 按字段替换为对应名称，结果按纯文本显示。例如可将 `referenceMissingContent` 设为 `引用 {name} 缺少正文。`。
-
-下面的示例同时覆盖主题变量与占位文案，可以直接看到两者对输出的影响：
-
-```tsx preview
-import { Wikitext } from "react-wikitext";
-import "react-wikitext/styles.css";
-
-const source = `'''粗体'''与 {{Infobox|title=模板}}。
-
-[[File:Example.png|图片占位]]`;
-
-export default function Demo() {
-  return (
-    <div className="labels-theme">
-      <Wikitext
-        className="wikitext-theme"
-        source={source}
-        lang="zh-CN"
-        prepareOptions={{
-          labels: {
-            templateNotExpanded: "模板未展开",
-            filePlaceholder: "文件",
-          },
-        }}
-      />
-    </div>
-  );
-}
-```
+| 字段                                                 | 默认值                                                                                                |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `templateNotExpanded` / `parserFunctionNotEvaluated` | `Template not expanded` / `Parser function not evaluated`                                             |
+| `filePlaceholder`                                    | `File`                                                                                                |
+| `reference` / `referenceError`                       | `Reference` / `Cite error`                                                                            |
+| `referenceMissingContent`                            | `No text was provided for reference "{name}".`                                                        |
+| `referenceDuplicateDefinition`                       | `Reference "{name}" is defined more than once with different content.`                                |
+| `referenceInvalidParameter`                          | `Invalid {tag} parameter: {parameter}.`                                                               |
+| `referenceEmpty` / `referenceNested`                 | `An unnamed reference must have content.` / `Nested <ref> or <references> tags are not allowed here.` |
+| `referenceGroupMismatch`                             | `Reference "{name}" belongs to a different group: "{group}".`                                         |
+| `referenceListUnused`                                | `Reference "{name}" is defined in the list but was not used before it.`                               |
+| `toc` / `tocHide` / `tocShow` / `tocToggle`          | `Contents` / `hide` / `show` / `Toggle table of contents`                                             |
+| `categories` / `unknownNode` / `redirectTo`          | `Categories` / `Unsupported node` / `Redirect to`                                                     |
+| `blockedLink` / `blockedHtml` / `renderFailed`       | `Blocked link` / `Blocked HTML` / `Render failed`                                                     |
+| `nestedTableUnsupported` / `pageDoesNotExist`        | `Nested table not supported` / `(page does not exist)`                                                |
 
 ## 标题锚点
 
-```ts
-type WikitextHeadingIdStrategy = "instance" | "mediawiki" | "none";
+| 策略               | 使用场景                               | 结果                                     |
+| ------------------ | -------------------------------------- | ---------------------------------------- |
+| `instance`（默认） | 多实例视图或无法保证单实例的页面       | 视图为锚点添加实例前缀，避免 DOM id 冲突 |
+| `mediawiki`        | 需兼容既有 `#Section` 链接的单实例页面 | 使用裸锚点，不添加实例前缀               |
+| `none`             | 页面不需要标题跳转                     | 不生成标题 id 和目录链接                 |
+
+策略通过准备选项设置。应用侧目录应从同一渲染快照读取标题，并生成与视图一致的链接：
+
+```tsx
+const prepared = prepareWikitext(document, { headingIdStrategy: "mediawiki" });
+
+prepared.headings.map((heading) => (
+  <a key={heading.nodeId} href={`#${heading.id}`}>
+    {heading.text}
+  </a>
+));
 ```
 
-| 策略               | 行为                                                          |
-| ------------------ | ------------------------------------------------------------- |
-| `instance`（默认） | 准备阶段生成逻辑锚点；视图按实例前缀映射 DOM id，多实例不冲突 |
-| `mediawiki`        | 写入裸锚点，视图不追加前缀；适合与宿主约定一致的单实例页面    |
-| `none`             | 不写 id，也不生成目录链接                                     |
+`instance` 策略下可通过 `idPrefix` 指定实例前缀；未传时使用 React `useId`。若要在组件中生成片段链接，调用 `useWikitextIds().toHref()`，不要自行拼出未映射的 DOM id。锚点规范化、重复 id 和 legacy 锚点规则见[标题行为](./rendering.mdx#目录)。
 
-- 锚点由移除标记后的标题文本生成，按 MediaWiki 规则归一化空白并转换为 `_`，最多保留 1024 个 Unicode 字符。
-- 使用 HTML5 主锚点，并在需要时生成 legacy 备用锚点。例如 `A & B` 的主锚点为 `A_&_B`，备用锚点为 `A_.26_B`；中文主锚点保留原文，备用锚点按 UTF-8 字节转义。
-- 主锚点与备用锚点共同检查重复 ID，比较时忽略 ASCII 大小写。发生冲突时从 `_2` 起依次尝试，直到找到可用的 ID。空标题使用 `section-{n}`。
-- `headings[].id` 与目录链接使用主锚点；标题中的字面 `%HH` 在链接中写为 `%25HH`，避免浏览器将其误解为编码后的字符。
-- 语义标题与源码 `h1`–`h6` 都参与锚点生成。
-- `idPrefix` 只在 `instance` 下生效；未传时使用 React `useId` 生成的实例前缀。
-- 视图同时映射主锚点、备用锚点、文档内 `#fragment` 链接和表格 `headers` 属性。
-
-标题列表直接读取渲染快照：
-
-```ts
-for (const heading of prepared.headings) {
-  console.log(heading.level, heading.text, heading.id);
-}
-```
+锚点由去除标记后的标题文本生成，空白归一化为 `_`，最多保留 1024 个 Unicode 字符。主锚点遵循 HTML5 规则，需要时会附加 MediaWiki legacy 锚点；重复检查同时比较两者并忽略 ASCII 大小写，冲突时从 `_2` 开始递增。空标题使用 `section-{n}`。`headings[].id` 与目录链接使用主锚点，视图会映射备用锚点、页内链接和表格 `headers`；标题中的字面 `%HH` 在链接中编码为 `%25HH`。语义标题和源码中的 `h1`–`h6` 都参与锚点生成。
 
 ## 组件覆盖
 
-覆盖点按优先级从高到低排列：
+有两种覆盖层级：`semanticComponents[type]` 替换整个 wiki 语义结构；`components[tag]` 替换语义结构内部的 HTML 标签；没有覆盖时使用原生元素。
 
-1. `semanticComponents[type]`：替换整个 wiki 语义结构。
-2. `components[tag]`：替换默认 HAST 结构内部的 HTML 标签。
-3. 原生元素。
-
-### HTML 组件
+以下示例为引用块添加应用自己的类名，同时保留库传入的类名：
 
 ```tsx
 <WikitextView
@@ -266,74 +161,29 @@ for (const heading of prepared.headings) {
 />
 ```
 
-`components` 按 HAST 标签名映射，键可以是 `p`、`table`、`img`、`a` 等。组件会收到经过安全校验的属性、`node`（HAST 元素）、`snapshot`、可选的 `semantic` 节点与 `origin`。不要把非 DOM 属性直接展开到原生元素上。
-
 ### 语义组件
 
-```tsx
-import { WikitextFragment, type WikitextTemplateComponentProps } from "react-wikitext/view";
+按语义类型替换模板、文件、引用或链接时，使用 `semanticComponents`。例如模板卡片的完整实现见[模板卡片配方](./recipes.mdx#模板卡片)；属性类型及可覆盖类型表见 [`/view` 参考](../api/view.mdx#组件覆盖)。
 
-function TemplateCard({ displayName, node }: WikitextTemplateComponentProps) {
-  return (
-    <aside className="template-card">
-      <strong>{displayName}</strong>
-      <WikitextFragment nodes={node.children} mode="block" />
-    </aside>
-  );
-}
+`WikitextFragment` 可显示默认转换未输出的模板参数、文件说明和引用内容，但必须在 `WikitextView` 的 Context 内使用，并接收当前渲染快照中的同一批节点对象。`semanticComponents.reference` 只替换引用上标，文末引用区仍由库生成；`references` 本身不产生语义组件调用。
 
-<WikitextView
-  className="wikitext-theme"
-  snapshot={prepared}
-  semanticComponents={{ template: TemplateCard }}
-/>;
-```
+`semanticComponents.extension` 接收除 `ref` 以外的扩展节点；`ref` 使用 `semanticComponents.reference`。需要精确了解组件收到的属性时，查阅 [`/view` 类型参考](../api/view.mdx#组件覆盖)。
 
-可覆盖的语义类型及其额外属性见 [`/view` API](../api/view.mdx#组件覆盖)。
-
-- `semanticComponents.extension` 会收到除 `ref` 外的扩展节点；`ref` 使用 `reference`，`<references>` 不产生组件调用。
-- `semanticComponents.reference` 只替换 `<sup>`，文末引用区仍由库生成。
-- `WikitextFragment` 必须在 `WikitextView` 的 Context 内使用，`nodes` 必须是当前渲染文档中的同一批节点对象。它适合渲染默认转换函数不会输出的子内容，例如模板参数、文件说明和 `ref` 内容。
-
-:::warning 警告
-`components` 与 `semanticComponents` 属于可信代码；组件输出的 HTML 不再经过库清洗。解析回调返回的 URL 已在准备阶段校验，但组件仍应避免把未经验证的输入插入危险属性。
+:::warning
+`components` 与 `semanticComponents` 是宿主 React 代码，输出不再经过库清洗。不要将不可信内容拼入危险 DOM 属性。
 :::
 
-### 读取上下文
-
-```tsx
-import { useWikitextIds, useWikitextLabels } from "react-wikitext/view";
-
-function SectionLink() {
-  const labels = useWikitextLabels();
-  const ids = useWikitextIds();
-  return <a href={ids.toHref("#section-1")}>{labels.toc}</a>;
-}
-```
-
-- `useWikitextContext()` 提供 `snapshot`、索引、组件表、`idPrefix`、`mapId`、`mapHref` 与 `onRenderError`。
-- `useWikitextLabels()` 读取当前渲染快照的文案。
-- `useWikitextIds()` 提供 `toDomId` 与 `toHref`。
-
-这些 Hook 与 `WikitextFragment` 必须在 `<WikitextView>` 内使用。
-
-### 自定义语义节点
-
-自定义节点需要同时扩展 `WikitextNodeMap` 并在 `prepareOptions.handlers` 注册对应的 HAST 转换函数。未注册转换函数的节点会产生诊断并降级为源码卡片。转换函数的上下文、预算与转换细节见[准备 API](../api/prepare.mdx#handlers)。
+需要读取当前快照、文案或 id 映射时，可以在视图 Context 中使用 `useWikitextContext()`、`useWikitextLabels()` 和 `useWikitextIds()`。这些 Hook 只能在 `<WikitextView>` 内调用。
 
 ## 插件
+
+`wikitextPlugins` 处理克隆后的语义树，`rehypePlugins` 在 HAST 转换后、最终清洗前运行。以下插件为段落添加应用类名：
 
 ```tsx
 <Wikitext
   className="wikitext-theme"
   source={source}
   prepareOptions={{
-    wikitextPlugins: [
-      () => (tree, file) => {
-        // 在克隆的语义 AST 上运行
-        return tree;
-      },
-    ],
     rehypePlugins: [
       () => (tree) => {
         for (const child of tree.children) {
@@ -352,22 +202,19 @@ function SectionLink() {
 />
 ```
 
-- `wikitextPlugins` 在克隆的语义树上运行；`rehypePlugins` 在 HAST 转换后、最终清洗前运行。
-- 原始解析快照不会被修改；准备后会对工作树重新分配 id。
-- 同步入口不接受异步插件，异步插件需要 `prepareWikitextAsync`。
-- 最终安全清洗始终在 rehype 插件之后执行，插件不能绕过白名单与图片授权。
+原始解析快照不会被插件修改；准备阶段会在工作树上重新分配节点 id。同步入口不接受异步插件，需要异步处理时调用 `prepareWikitextAsync`。最终清洗始终在 rehype 插件之后执行。
 
-插件列表的结构、签名与异步规则见[准备 API](../api/prepare.mdx#选项)。
+### 自定义语义节点
+
+新增语义节点时，扩展 `WikitextNodeMap` 并在 `prepareOptions.handlers` 注册 HAST 转换器；未注册的节点会产生诊断并降级为源码卡片。插件签名、预算和 handler 上下文见[准备 API](../api/prepare.mdx#handlers)。
 
 ## 安全策略
 
-`prepareOptions.policy` 可以调整 URL 与标签白名单。完整默认值与字段说明见[准备 API](../api/prepare.mdx)。
-
-`policy` 与默认值单层浅合并；数组字段整体替换。`class` 只按 `[A-Za-z0-9_-]` 安全字符集过滤，不提供放宽或收窄选项。需要白名单之外的标签、属性或富展示时，优先通过 `/view` 的组件覆盖实现，不要放宽清洗规则。
+`prepareOptions.policy` 可调整 URL 和标签白名单；数组字段整体替换而非追加。放宽 `extraTags` 或减少 `stripTags` 会扩大输出范围，`class` 的安全字符过滤不可关闭。需要富展示或额外 DOM 结构时，优先使用组件覆盖，不要放宽清洗规则。完整默认值见[安全模型](./security.mdx)和[准备 API](../api/prepare.mdx#安全策略)。
 
 ## 相关
 
-- [基本用法](./usage.mdx)：源码组件、显式管线与组件覆盖示例。
-- [链接与图片](./links-and-images.mdx)：解析回调、图片授权与链接策略。
-- [视图组件 `/view`](../api/view.mdx)：组件属性与 Context Hook。
-- [安全模型](./security.mdx)：组件覆盖与插件的信任边界。
+- [基本用法](./usage.mdx)：根入口与显式管线。
+- [链接与图片](./links-and-images.mdx)：站内路由、媒体地址和文件说明。
+- [安全模型](./security.mdx)：插件、组件与快照的信任边界。
+- [视图组件 `/view`](../api/view.mdx)：视图属性、组件覆盖和 Context Hook。

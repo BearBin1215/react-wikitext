@@ -1,11 +1,11 @@
 ---
-title: React 组件
-description: 根入口的源码组件 Wikitext、属性与错误处理。
+title: 根入口 React 组件
+description: 在客户端将 wikitext 源码直接渲染为 React 内容，并查看错误处理属性。
 ---
 
 # React 组件
 
-根入口导出源码组件 `Wikitext` 与视图组件；只渲染已准备快照的宿主应使用 [`/view`](./view.mdx)，它不加载解析器。
+根入口的 `Wikitext` 适合在客户端直接渲染 wikitext 源码，并提供解析、准备和渲染失败回调。若宿主已准备好渲染快照，可使用不加载解析器的 [`/view`](./view.mdx)。
 
 :::warning 警告
 组件只能在客户端组件中运行；根入口的产物顶部带有 `"use client"` 指令。完整边界与 SSR 用法见[服务端与框架](../guide/server-rendering.mdx)。

@@ -1,11 +1,11 @@
 ---
-title: React components
-description: The root source component Wikitext, its props, and error handling.
+title: Root React components
+description: Render wikitext source as React content on the client and handle errors.
 ---
 
 # React components
 
-The root entry exports the source component `Wikitext` and the view components; hosts that render prepared snapshots should use [`/view`](./view.mdx), which does not load a parser.
+The root entry's `Wikitext` component is for rendering wikitext source directly on the client, with callbacks for parse, preparation, and render failures. If the host already has a prepared render snapshot, use [`/view`](./view.mdx), which does not load a parser.
 
 :::warning
 Components run only in Client Components; the root entry ships a `"use client"` directive. See [Server rendering and frameworks](../guide/server-rendering.mdx) for the full boundary and SSR usage.

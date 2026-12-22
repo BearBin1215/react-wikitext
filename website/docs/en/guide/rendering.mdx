@@ -1,15 +1,15 @@
 ---
 title: Rendering Behavior
-description: How paragraphs, tables, files, references, and the table of contents render by default and when fallbacks apply.
+description: Inspect DOM output, placeholders, and fallbacks for common wikitext structures.
 ---
 
 # Rendering Behavior
 
-This page describes what the default pipeline **actually outputs**. The library does not infer semantics for appearance: structures that cannot be rendered safely or correctly become source cards or explicit placeholders. To look up a single construct, see [Syntax support](./syntax-support.mdx).
+This page explains how the default pipeline turns wikitext into DOM, including files, references, the table of contents, and HTML, as well as how unsupported structures degrade. `react-wikitext` does not infer semantics to imitate appearance; content that cannot be represented safely or correctly remains a placeholder or source card. For the status of each construct, see [Syntax support](./syntax-support.mdx).
 
 ## Combined preview
 
-The example below covers the TOC, a blocked address, escaped script source, a normal table, a degraded extension tag, and the category footer:
+The following example shows a table of contents, a blocked address, script source rendered as text, a normal table, a degraded extension tag, and the category footer:
 
 ```tsx preview
 import { Wikitext } from "react-wikitext";

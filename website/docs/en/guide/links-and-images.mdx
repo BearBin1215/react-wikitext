@@ -1,139 +1,93 @@
 ---
 title: Links and Images
-description: Connect resolveLink and resolveImage to your router and media service.
+description: Connect wiki links to application routes and provide validated media URLs for file content.
 ---
 
 # Links and Images
 
-By default, the library does not map internal wiki links to your site's routes, and it does not load images. Links and media addresses are decided by the host; the library validates, sanitizes, and renders them.
+This page shows how to map internal wiki links to your application routes and supply image URLs for file nodes. The parser identifies content; your application decides routes, CDN addresses, and whether resources exist.
 
-## Links
+## Map wiki links to application routes
 
-### Default behavior
+Without configuration, links to other wiki pages are non-navigable text. External HTTP(S) and `mailto:` links follow the security policy, while dangerous URLs become blocked text. Local fragments can still navigate to headings in the current view.
 
-| Link type                               | Default output                                              |
-| --------------------------------------- | ----------------------------------------------------------- |
-| Internal `[[Page]]`                     | Non-navigable `<span class="wikitext-link">` with a `title` |
-| External with label `[https://… label]` | Sanitized `<a>` whose label is `label`                      |
-| Bare external `https://…`               | `<a>` whose label is the URL text                           |
-| Unlabeled external `[https://…]`        | `<a>` with `[N]` in document order                          |
-| Page-less fragment `[[#Section]]`       | In-page link to a heading in the current view               |
-
-External links allow only `http:`, `https:`, and `mailto:`; addresses that cannot be parsed safely degrade to blocked, readable text. Absolute HTTP(S) / mailto links default to `rel="nofollow"` with no `target`; set `policy.externalLinkTarget` to `"_blank"` to open a new window.
-
-Default internal link labels decode percent escapes once and drop the leading colon. For example, `[[A%20B]]` displays `A B` and `[[:Category:Foo]]` displays `Category:Foo`. Explicit labels and the target passed to `resolveLink` retain their percent encoding.
-
-When a link label contains another link, the outer link ends before the inner link; neither the inner link nor following text is nested or rewrapped in it. If the inner link starts the label, the outer link remains empty rather than receiving invented visible text. A footnote marker inside a link is emitted as an independent navigation unit so its citation number and backlink remain usable.
-
-Internal links whose target equals the `pageName` used at parse time render as MediaWiki self links: `a.mw-selflink.selflink` carries no address, and a fragment turns it into an in-page `a.mw-selflink-fragment` link. These links do not call `resolveLink`, except in the `Special:` namespace. A page-less fragment such as `[[#Section|jump]]` also targets a heading in the current view, even when no `pageName` was set while parsing. Its resolver request omits `page` and includes `fragment`; returning `undefined` uses the local fragment, a returned address can provide custom routing, and `null` disables navigation.
-
-### resolveLink
+Define `resolveLink` outside the component to avoid preparing the document again on every React render:
 
 ```tsx
-import type { WikitextLinkResolver } from "react-wikitext/hast";
-
-const resolveLink: WikitextLinkResolver = (request) => {
-  if (request.kind === "internal") {
-    if (request.page === undefined && request.fragment !== undefined) return undefined;
-    const page = request.page ?? request.target.replace(/^:/u, "");
-    return {
-      href: `/wiki/${encodeURIComponent(page)}${request.fragment ? `#${request.fragment}` : ""}`,
-      target: "_self",
-    };
-  }
-  return undefined;
-};
-```
-
-Other return values, the nullability contract, and additional link targets are documented in [`/hast`](../api/prepare.mdx#resolvers). Resolvers return plain data, not React elements; to take over link appearance and interaction, use [`semanticComponents.link`](../api/view.mdx#semantic-components).
-
-The example below gives internal links a site path while external links keep the default handling:
-
-```tsx preview
 import { Wikitext } from "react-wikitext";
+import type { WikitextLinkResolver } from "react-wikitext/hast";
 import "react-wikitext/styles.css";
 
-export default function Demo() {
+const resolveLink: WikitextLinkResolver = (request) => {
+  if (request.kind !== "internal") return undefined;
+  if (request.page === undefined && request.fragment !== undefined) return undefined;
+
+  const page = request.page ?? request.target.replace(/^:/u, "");
+  const fragment = request.fragment ? `#${request.fragment}` : "";
+  return { href: `/wiki/${encodeURIComponent(page)}${fragment}`, target: "_self" };
+};
+
+export function Article({ source }: { source: string }) {
   return (
     <Wikitext
       className="wikitext-theme"
-      source="See [[quick-start|Quick Start]] and the [https://example.com example site]."
+      source={source}
       lang="en"
-      prepareOptions={{
-        resolveLink: (request) => {
-          if (request.kind !== "internal") return undefined;
-          if (request.page === undefined && request.fragment !== undefined) return undefined;
-          const page = request.page ?? request.target.replace(/^:/u, "");
-          const fragment = request.fragment ? `#${request.fragment}` : "";
-          return { href: `/guide/${encodeURIComponent(page)}${fragment}`, target: "_self" };
-        },
-      }}
+      prepareOptions={{ resolveLink }}
     />
   );
 }
 ```
 
-### External link policy
+Branch on the request's `kind`: `internal` identifies wiki pages; `external` and `bareExternal` identify external links in the source. Returned URLs are validated again. Return `undefined` to keep the default behavior, or `null` to disable navigation. See [Resolvers in `/hast`](../api/prepare.mdx#resolvers) for return fields.
 
-- `policy.allowRelativeLinks` defaults to `true`, allowing resolver-returned relative addresses.
-- `policy.externalLinkTarget` defaults to `null`; setting it to `"_blank"` adds `target="_blank"` and `noreferrer noopener`.
-- Relative links opened with `_blank` gain `noopener noreferrer`; finalization removes invalid targets and unknown `rel` tokens.
+The following defaults also apply:
 
-## Images
+- A link to the parse option `pageName` is rendered as a self-link without calling `resolveLink`, except in the `Special:` namespace.
+- A fragment without a page name, such as `[[#Section|Jump]]`, has no `page` and includes a `fragment`. Returning `undefined` keeps the local fragment in the current view.
+- Default internal-link text decodes one layer of percent escapes and removes a leading colon. Explicit labels and resolver targets retain their original encoding.
+- A link label containing another link is split at the nested boundary to avoid invalid nested `<a>` elements. Reference markers remain separate navigation units.
 
-### Default behavior
+External links have no `target` by default and use `rel="nofollow"`. Set `policy.externalLinkTarget: "_blank"` to open them in a new window; the library adds `noopener noreferrer`. See the [prepare API](../api/prepare.mdx#security-policy) for relative-link defaults and policy merging.
 
-File nodes render as a placeholder by default. Thumbnails, framed images, and images with horizontal alignment use a block `figure` and always emit a `figcaption`; plain inline images use a `span`, and their caption is no longer displayed, only used for `alt` and `title`. Without `resolveImage`, the library never produces `<img>` and never requests an image URL. Without a usable `link=`, a `File:{name}` address from `resolveLink` wraps the image in `a.mw-file-description`.
+## Provide image URLs for wiki files
 
-### resolveImage
+File nodes use placeholders and make no image requests by default. The library outputs `<img>` only after `resolveImage` returns a validated URL:
 
-```tsx
+```tsx preview
+import { Wikitext } from "react-wikitext";
 import type { WikitextImageResolver } from "react-wikitext/hast";
+import "react-wikitext/styles.css";
+
+const source = "[[File:Example.png|thumb|Image caption]] [[File:Diagram.png|thumb|Another image]]";
 
 const resolveImage: WikitextImageResolver = (request) => ({
-  src: `https://example.com/wiki/${encodeURIComponent(request.name)}`,
+  src: `https://placehold.co/240x120/png?text=${encodeURIComponent(request.name)}`,
   alt: request.alt ?? request.name,
   ...(request.width === undefined ? {} : { width: request.width }),
   ...(request.height === undefined ? {} : { height: request.height }),
 });
-```
-
-- Returning `null` or `undefined` keeps the placeholder; returning an object authorizes the resource.
-- `src` allows only `http:` / `https:`; enable `policy.allowRelativeImages` for relative images.
-- `request` provides `name`, `parameters`, parsed `width` / `height`, `alt`, and `caption`.
-- `resolveImage` is called once per file node (and once per `<gallery>` line). When the source has multiple images, return the address for each image based on `request.name`.
-- Dimensions are clamped to 1–4096; resolver values take precedence.
-- The generated `<img>` always has `loading="lazy"` and `decoding="async"`.
-- `alt` falls back through the resolver's `alt`, the `alt=` parameter, the caption text, and finally the file name.
-
-The preview below shows the default placeholder next to authorized images:
-
-```tsx preview
-import { Wikitext } from "react-wikitext";
-import "react-wikitext/styles.css";
-
-const source = `[[File:Example.png|thumb|Image caption]] [[File:Diagram.png|thumb|Another image]]`;
-const pane = { flex: 1, minWidth: 0 };
 
 export default function Demo() {
   return (
-    <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
-      <section style={pane}>
-        <p>Default: placeholder only</p>
+    <div
+      style={{
+        display: "grid",
+        gap: 16,
+        gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+      }}
+    >
+      <section>
+        <h2>Default placeholder</h2>
         <Wikitext className="wikitext-theme" source={source} lang="en" />
       </section>
-      <section style={pane}>
-        <p>Authorized: an img element</p>
+      <section>
+        <h2>Authorized image</h2>
         <Wikitext
           className="wikitext-theme"
           source={source}
           lang="en"
-          prepareOptions={{
-            resolveImage: (request) => ({
-              src: `https://placehold.co/240x120/png?text=${encodeURIComponent(request.name)}`,
-              alt: request.alt ?? request.name,
-            }),
-          }}
+          prepareOptions={{ resolveImage }}
         />
       </section>
     </div>
@@ -141,47 +95,20 @@ export default function Demo() {
 }
 ```
 
-### Captions and links
+The resolver runs for each file node, including each gallery line. Returning `null` or `undefined` keeps the placeholder; returning an object authorizes the resource. Image URLs must be absolute HTTP(S) by default; explicitly enable `policy.allowRelativeImages` for relative URLs. Dimensions are clamped to 1–4096. The `alt` value comes from the resolver, then the `alt=` parameter, plain caption text, and finally the filename.
 
-- The caption prefers explicit `caption=`, otherwise the unnamed caption; links and template placeholders inside it render recursively.
-- `link=` on files follows MediaWiki: an empty value produces no link (for inline images without a visible caption, the caption becomes the `title` hint on the wrapping `span`); URLs and protocol-relative addresses become external links (they may be rewritten by `resolveLink` and never carry `mw-file-description`); any other value is parsed as an internal title and resolved through `resolveLink`, with `title` set to the caption when there is no visible caption and to the target title otherwise. `class=` becomes an extra class.
-- `title` attributes for links, redirects, the category footer, and file `link=` use MediaWiki-style title text: underscores and runs of whitespace collapse to a single space, leading colons are removed, and the first letter is uppercased.
-- Inline files use `<span>`; block files use `<figure>`. `mw-halign-*` follows the alignment parameter.
-- `mw-default-size` depends on the wikitext alone: it appears when no valid width is written and the format is not framed/manualthumb; widths supplied by the resolver do not affect it.
+Images always have `loading="lazy"` and `decoding="async"`. Source HTML images and plugin-inserted images are controlled separately by `allowSourceImages` and `allowPluginImages`, both off by default. The plugin policy does not replace resolver authorization. See [Image authorization](./security.mdx#image-authorization) for the full rules.
 
-## Authorization and security
+## Control captions and file links
 
-Preparation records the image addresses that a resolver actually returned and the library validated. During finalization:
+- An explicit `caption=` takes precedence over an unnamed caption. Block files (thumbnails, framed files, or files with horizontal alignment) use `figure` and `figcaption`. Inline files use `span` and hide the caption, while still using it for `alt` and `title`.
+- Empty `link=` disables the file link. URLs and protocol-relative addresses are external links; other values are internal titles passed through `resolveLink`. Without `link=`, the file links to its description page only when the resolver supplies a URL for `File:{name}`.
+- Links and template placeholders inside captions render recursively. `class=` adds classes; title text uses MediaWiki-style normalization.
 
-- An unauthorized `<img>` is removed. Its `alt` text is preserved when present, and an `UNAUTHORIZED_IMAGE` diagnostic is recorded. Resolver output uses `authorizedImages`, source HTML uses `policy.allowSourceImages`, and plugin output uses `policy.allowPluginImages`.
-- Plugins cannot bypass the default no-image policy by inserting arbitrary `<img>` elements.
-- URLs are entity-decoded, stripped of control characters, and validated against the protocol whitelist before becoming attributes.
+See [Files and images](./rendering.mdx#files-and-images) for file parameters and media DOM rules, and [Component overrides](./customization.mdx#component-overrides) to replace link or file components.
 
-You can pre-process URLs with `sanitizeHref`, `sanitizeImageUrl`, and `sanitizedAttributesToProps` from `/hast`. The final stage validates again.
+## Related APIs and trust boundaries
 
-## Policy and components
-
-To adjust defaults without a resolver:
-
-```tsx
-<Wikitext
-  className="wikitext-theme"
-  source={source}
-  prepareOptions={{
-    policy: {
-      externalLinkTarget: null,
-    },
-  }}
-/>
-```
-
-`policy` is shallow-merged with defaults. `extraTags` and `stripTags` are replaced wholesale, not appended. Spread `DEFAULT_PREPARE_POLICY` when you want to keep the defaults.
-
-Final link and file appearance can be taken over with [HTML or semantic components](./customization.mdx#component-overrides). Custom components are trusted code; their output is not sanitized again.
-
-## Related
-
-- [Rendering behavior](./rendering.mdx#syntax-output): default output for links and files.
-- [Styling and components](./customization.mdx): component overrides and labels.
-- [Preparation `/hast`](../api/prepare.mdx#resolvers): full `resolveLink` / `resolveImage` signatures.
-- [Security model](./security.mdx): URL validation and image authorization.
+- [Resolvers in `/hast`](../api/prepare.mdx#resolvers): request fields, return fields, and resolver context.
+- [Security model](./security.mdx): URL protocols, image authorization, and application routing responsibilities.
+- [View components `/view`](../api/view.mdx#component-overrides): customize link and file appearance through components.

@@ -1,25 +1,27 @@
 ---
 title: 服务端与框架
-description: 在服务端准备和传输渲染快照，保持客户端 hydration 与标题锚点一致。
+description: 在服务端准备 wikitext 快照，并在客户端恢复和渲染。
 ---
 
 # 服务端与框架
 
-解析与准备都不依赖 React，可以在服务端、构建期或 Worker 中完成。客户端只加载 `react-wikitext/view`，接收并恢复渲染快照。
+本页说明如何把解析与准备移出浏览器，再将渲染快照交给 React 视图。服务端只需加载 `/parse` 和 `/hast`；客户端可只加载 `/view` 与快照恢复函数，不必加载解析器。
 
-## 部署方式
+## 选择客户端或服务端准备
 
-| 方式                   | 服务端做什么           | 客户端加载               | 适合                         |
-| ---------------------- | ---------------------- | ------------------------ | ---------------------------- |
-| 客户端渲染源码         | 只发送源文本           | 根入口（解析器 + React） | 内容量小、按需交互           |
-| 服务端准备，客户端渲染 | 解析、准备、序列化快照 | `/view` + 恢复函数       | 内容稳定、希望减小客户端体积 |
+| 方案             | 服务端职责             | 浏览器加载             | 适用情况                       |
+| ---------------- | ---------------------- | ---------------------- | ------------------------------ |
+| 客户端渲染源码   | 发送源码               | 根入口、解析器和 React | 文档较小、源码需要客户端交互   |
+| 服务端准备后渲染 | 解析、准备并序列化快照 | `/view` 与恢复函数     | 文档稳定或需要减少浏览器工作量 |
 
-第二种方式把解析成本留在服务端；客户端不再加载 `wikiparser-node`。
+服务端准备会把解析工作留在服务端；客户端收到的是含语义树、HAST 和来源数据的快照，因此其体积明显大于纯 HTML。较长内容应按页或按块传输，并将快照大小纳入预算。
 
-## 服务端准备
+## 在服务端准备并传输快照
+
+服务端解析源码、准备渲染快照并序列化为普通数据；客户端恢复后交给 `WikitextView`：
 
 ```tsx
-// server.tsx
+// lib/wikitext.ts
 import { createWikiparser } from "react-wikitext/parse";
 import { prepareWikitext, serializeWikitextRenderSnapshot } from "react-wikitext/hast";
 
@@ -33,7 +35,7 @@ export function preparePayload(source: string, pageName: string) {
 ```
 
 ```tsx
-// client.tsx
+// app/wiki/[title]/article.tsx
 "use client";
 
 import { useMemo } from "react";
@@ -46,93 +48,55 @@ export function Article({ payload }: { payload: unknown }) {
 }
 ```
 
-`restoreWikitextRenderSnapshot` 会重新校验结构版本、根节点、HAST 结构与节点预算，并重新执行最终清洗。它不信任任意第三方 HAST；只恢复来自可信服务端或可信缓存的快照。
+恢复会校验结构版本、根节点、HAST 结构和节点预算，并重新执行最终清洗。它适用于可信服务端或可信缓存生成的快照；不要把第三方 HAST 或任意用户数据直接交给视图。
 
-:::note 说明
-快照同时包含语义树、HAST 与源码，体积明显大于纯 HTML。大文档应按页或按块准备，并评估传输预算。
-:::
+## 接入 Next.js App Router
 
-## Next.js App Router
+根入口与 `/view` 使用 React Context 和 Hook，只能从客户端组件使用。当前构建还会为根入口、`/view`、`/preview`、`/worker` 和 `/devtools` 产物添加 `"use client"` 指令；React Server Components 工程中，应将这些入口的导入放在客户端模块内。`/parse` 和 `/hast` 不加载 React，可以在服务端准备快照。
 
-根入口与 `/view` 在模块加载时创建 Context，并使用 React Hook，因此只能在客户端组件中运行。这两个入口的产物顶部带有 `"use client"` 指令，宿主不需要额外建立边界；服务端只使用 `/parse`、`/hast`。
+在 Server Component 中加载内容并准备 payload，再传递给上面的 `Article` 客户端组件：
 
 ```tsx
 // app/wiki/[title]/page.tsx
-import { createWikiparser } from "react-wikitext/parse";
-import { prepareWikitext, serializeWikitextRenderSnapshot } from "react-wikitext/hast";
-import { ArticleView } from "./article-view";
+import { preparePayload } from "@/lib/wikitext";
 import { loadPageSource } from "@/lib/wiki";
-
-const parser = createWikiparser();
+import { Article } from "./article";
 
 export default async function Page({ params }: { params: Promise<{ title: string }> }) {
   const { title } = await params;
   const source = await loadPageSource(title);
-  const document = parser.parse(source, { pageName: title });
-  const payload = serializeWikitextRenderSnapshot(prepareWikitext(document));
-
-  return <ArticleView payload={payload} lang="zh-CN" />;
+  return <Article payload={preparePayload(source, title)} />;
 }
 ```
 
-```tsx
-// app/wiki/[title]/article-view.tsx
-"use client";
+在根 layout 导入一次 `react-wikitext/styles.css`。Server Component 可以渲染客户端组件边界，框架也可能在服务端预渲染客户端组件。根入口的 `Wikitext` 负责解析源码，`WikitextView` 只渲染已有快照。若要将解析明确保留在服务端代码中，请采用以上快照传递方式。
 
-import { useMemo } from "react";
-import { restoreWikitextRenderSnapshot } from "react-wikitext/hast";
-import { WikitextView } from "react-wikitext/view";
+## 在 Vite 或其他 SSR 框架中使用
 
-export function ArticleView({ payload, lang }: { payload: unknown; lang: string }) {
-  const prepared = useMemo(() => restoreWikitextRenderSnapshot(payload), [payload]);
-  return <WikitextView className="wikitext-theme" snapshot={prepared} lang={lang} />;
-}
-```
-
-```tsx
-// app/layout.tsx
-import "react-wikitext/styles.css";
-```
-
-- 服务端准备阶段只调用 `/parse` 与 `/hast`；这两个入口不加载 React。
-- 客户端组件只负责恢复与渲染，不重新解析。
-- 根入口与 `/view` 带 `"use client"`，Next.js 会把它们视为客户端边界：可以在 Server Component 中直接渲染，但解析随之发生在客户端。需要服务端解析时，按上面的页面组件先准备快照。
-- 在其他 SSR 环境中，需要客户端接管时用 `renderToString`（React 18/19 的 `react-dom/server`）输出带 hydration 标记的 HTML，再让客户端用同一份快照 hydrate；`renderToStaticMarkup` 的输出不含 hydration 标记，只适合不需要交互的静态页面。
-- 本库不硬依赖 `react-dom`；服务端渲染或 hydration 时需要宿主自行安装，版本范围与 `react` 相同。
-
-## Vite 与其他 SSR
-
-普通 SSR 的思路相同：服务端准备快照，把它作为页面数据发送给客户端，客户端用 `/view` 恢复并挂载。
+普通 SSR 沿用同一数据流：服务端发送序列化快照，客户端恢复相同快照。将 JSON 内嵌到 `<script>` 前先转义 `<`，防止 `</script>` 结束脚本元素：
 
 ```ts
-// server entry
 const payload = serializeWikitextRenderSnapshot(prepareWikitext(document));
-const html = template.replace("__WIKITEXT__", JSON.stringify(payload).replace(/</gu, "\\u003c"));
+const serialized = JSON.stringify(payload).replace(/</gu, "\\u003c");
+const html = template.replace("__WIKITEXT__", serialized);
 ```
 
-- 内联 JSON 时转义 `<`，避免 `</script>` 提前结束脚本。
-- 如果页面要由搜索引擎直接读取正文，可以在服务端渲染 `WikitextView`；需要客户端接管时客户端必须用同一份快照、同一棵树 hydrate。
+若需要搜索引擎直接读取正文，可以在服务端渲染 `WikitextView`。需要客户端 hydration 时，服务端和客户端必须使用同一份快照和相同的树结构。React 18/19 中使用 `renderToString` 生成带 hydration 标记的 HTML；`renderToStaticMarkup` 不带标记，只适合不需要客户端接管的静态输出。本库不硬依赖 `react-dom`，服务端渲染或 hydration 需要宿主自行安装与 React 同范围的版本。
 
-## Hydration 与锚点
+## 保持 hydration 与锚点一致
 
-- `headingIdStrategy: "instance"` 使用 `useId` 生成实例前缀，服务端与客户端渲染同一棵树时保持一致。
-- 同页有多个实例时，可以为每个实例指定不同的 `idPrefix`。同一实例在两端应使用相同的前缀和渲染结构。
-- 需要与宿主约定裸锚点（例如已有 `#Section` 链接）时，使用 `headingIdStrategy: "mediawiki"`；它假设页面只有一个实例。
-- `headingIdStrategy: "none"` 不生成标题锚点，目录条目以纯文本显示。目录控件和引用导航仍可使用自己的 `id`。
+- 默认 `headingIdStrategy: "instance"` 使用 React `useId` 生成实例前缀；同一树的服务端和客户端渲染可保持一致。
+- 多视图实例可指定各自的 `idPrefix`，并在两端使用相同前缀和结构。
+- 与已有裸锚点（如 `#Section`）集成时，可使用 `headingIdStrategy: "mediawiki"`；该策略假设页面只有一个视图实例。
+- `headingIdStrategy: "none"` 不生成标题锚点，目录项会以纯文本显示；目录控件和引用仍可使用自身 id。
 
-## 缓存
+## 缓存准备结果
 
-渲染快照可以缓存，但键必须覆盖所有影响输出的输入：
-
-- `AST_SCHEMA_VERSION`、`RENDER_SCHEMA_VERSION` 与解析器版本。
-- 源码、`pageName` 与解析预算；快照的 `meta.limits` 记录了实际生效值。
-- 站点配置（`config`）。
-- `prepareOptions`：解析回调、插件、`policy`、`labels`、`headingIdStrategy`、`toc` 与 `handlers`。
-
-恢复函数会拒绝版本不匹配的快照；升级库或解析器时应让缓存整体失效。解析结果的缓存策略见[性能与预算](./performance.mdx)。
+渲染快照的缓存键要包含源码、`pageName`、站点配置、解析预算、parser 版本，以及影响准备输出的解析回调、插件、`policy`、`labels`、标题策略、目录和 handlers。不同包版本或 schema 版本的缓存不能假定兼容；恢复函数会拒绝不匹配的结构版本。解析快照与渲染快照的通用缓存规则见[性能与预算](./performance.mdx#缓存)。
 
 ## 相关
 
-- [基本用法](./usage.mdx)：源码组件与显式管线。
-- [准备 `/hast`](../api/prepare.mdx)：序列化、恢复与预算。
-- [安全模型](./security.mdx)：快照信任边界。
+- [基本用法](./usage.mdx)：客户端根入口与显式管线。
+- [性能与预算](./performance.mdx)：缓存键、快照预算和 Worker。
+- [准备 `/hast`](../api/prepare.mdx)：序列化、恢复和快照类型。
+- [安全模型](./security.mdx#序列化快照)：快照信任边界。

@@ -1,15 +1,17 @@
 ---
 title: View components /view
-description: WikitextView, WikitextFragment, component overrides, and context hooks.
+description: Render a prepared render snapshot as React content and override components by HTML tag or wiki semantic type.
 ---
 
 # View components `/view`
+
+`WikitextView` renders only a `WikitextRenderSnapshot` produced by `/hast`; it does not load a parser, parse source, or run preparation plugins. `WikitextFragment` can reuse nodes from the snapshot within the same view context.
 
 ```tsx
 import { WikitextView } from "react-wikitext/view";
 ```
 
-`/view` loads only React and a prepared snapshot; it does not load a parser, the preparation stage, or plugins. The source component lives in [React components](./react.mdx).
+See [React components](./react.mdx) and [`/hast`](./prepare.mdx) for parsing source and preparing a snapshot.
 
 :::warning
 View components run only in Client Components; the `/view` output ships a `"use client"` directive. See [Server rendering and frameworks](../guide/server-rendering.mdx) for the full boundary and SSR usage.
@@ -131,7 +133,7 @@ Precedence: an explicit semantic component replaces the whole semantic structure
 
 ### Custom template cards
 
-Full examples live in [Styling and components](../guide/customization.mdx#semantic-components) and [Recipes](../guide/recipes.mdx#template-cards).
+Full examples live in [Styling and components](../guide/customization.mdx#semantic-components) and [Recipes](../guide/recipes.mdx#template-card).
 
 ### Custom links
 

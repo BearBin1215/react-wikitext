@@ -5,6 +5,8 @@ description: createWikitextCompiler options, template providers, compilation res
 
 # Expansion `/expand`
 
+This entry provides the template-expansion compiler and provider types for processing application-supplied template source before parsing. The compilation result's `snapshot` is a parse snapshot that can be passed to `/hast`. The compiler does not load the default parser or React; the host must inject a parser. Only the supported pure-wikitext subset is evaluated. Unsupported functions, Lua, and modifiers are preserved with `failureMode: "preserve"` and reported with a `partial` status.
+
 ```ts
 import {
   createWikitextCompiler,
@@ -13,9 +15,7 @@ import {
 } from "react-wikitext/expand";
 ```
 
-`/expand` provides a reusable compiler: template expansion runs in a source-aware task graph, caches belong to the compiler instance, and output, diagnostics and DOM lookup all share one source graph. It loads neither a parser nor React; the host injects `parser`.
-
-The compiler executes a supported pure-wikitext subset: supported parser functions and templates. Unsupported functions, Lua and modifiers are preserved verbatim with `failureMode: "preserve"` and the compilation is `partial`.
+`/expand` provides a reusable compiler. Template expansion runs in a source-aware task graph; output, diagnostics, and DOM lookup share a source graph, and caches belong to the compiler instance.
 
 ## Basic usage
 

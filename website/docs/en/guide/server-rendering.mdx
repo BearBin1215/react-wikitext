@@ -1,25 +1,27 @@
 ---
-title: Server Rendering
-description: Prepare and transfer server-rendered snapshots while keeping hydration and heading anchors consistent.
+title: Server Rendering and Frameworks
+description: Prepare wikitext snapshots on the server, then restore and render them on the client.
 ---
 
-# Server Rendering
+# Server Rendering and Frameworks
 
-Parsing and preparation do not depend on React, so they can run on the server, at build time, or in a worker. The client only loads `react-wikitext/view` and restores a render snapshot.
+This page explains how to move parsing and preparation out of the browser and pass a render snapshot to a React view. Server preparation only needs `/parse` and `/hast`. The client can load `/view` and the snapshot restoration function without loading a parser.
 
-## Two deployment shapes
+## Choose client or server preparation
 
-| Shape                       | Server does               | Client loads                | Fits                           |
-| --------------------------- | ------------------------- | --------------------------- | ------------------------------ |
-| Render source on the client | Sends source text only    | Root entry (parser + React) | Small content, interactive     |
-| Prepare on the server       | Parse, prepare, serialize | `/view` + restore function  | Stable content, smaller client |
+| Approach                    | Server responsibilities                 | Browser dependencies             | Suitable for                          |
+| --------------------------- | --------------------------------------- | -------------------------------- | ------------------------------------- |
+| Render source on the client | Send source                             | Root entry, parser, and React    | Small documents or interactive source |
+| Prepare on the server       | Parse, prepare, and serialize snapshots | `/view` and restoration function | Stable documents or less browser work |
 
-The second shape keeps parsing cost on the server; the client no longer loads `wikiparser-node`.
+Server preparation keeps parsing on the server. The client receives a snapshot containing the semantic tree, HAST, and source data, so the payload is noticeably larger than plain HTML. Transfer long content by page or block and include snapshot size in your budget.
 
-## Prepare on the server
+## Prepare and transfer a snapshot
+
+Parse source on the server, prepare a render snapshot, and serialize it as plain data. The client restores it for `WikitextView`:
 
 ```tsx
-// server.tsx
+// lib/wikitext.ts
 import { createWikiparser } from "react-wikitext/parse";
 import { prepareWikitext, serializeWikitextRenderSnapshot } from "react-wikitext/hast";
 
@@ -33,7 +35,7 @@ export function preparePayload(source: string, pageName: string) {
 ```
 
 ```tsx
-// client.tsx
+// app/wiki/[title]/article.tsx
 "use client";
 
 import { useMemo } from "react";
@@ -46,93 +48,55 @@ export function Article({ payload }: { payload: unknown }) {
 }
 ```
 
-`restoreWikitextRenderSnapshot` revalidates schema versions, the root, HAST structure, and the node budget, then reruns sanitization and finalization. It does not trust arbitrary third-party HAST; only restore snapshots from a trusted server or cache.
-
-:::note
-A snapshot contains the semantic tree, HAST, and source, so it is noticeably larger than plain HTML. Prepare large documents per page or per block, and budget the transfer.
-:::
+Restoration validates structural versions, the root node, HAST structure, and node budgets, and reruns final sanitization. Use snapshots from a trusted server or cache; do not pass third-party HAST or arbitrary user data directly to the view.
 
 ## Next.js App Router
 
-The root entry and `/view` create Context at module load and use React hooks, so they only run in Client Components. Both entries ship a `"use client"` directive, so the host does not need to create the boundary; the server only uses `/parse` and `/hast`.
+The root entry and `/view` use React Context and hooks and require a Client Component boundary. The current build also marks the root, `/view`, `/preview`, `/worker`, and `/devtools` entries with `"use client"`. Keep their imports in client modules when using React Server Components. `/parse` and `/hast` do not load React and can prepare snapshots on the server.
+
+Load source and prepare the payload in a Server Component, then pass it to the `Article` client component above:
 
 ```tsx
 // app/wiki/[title]/page.tsx
-import { createWikiparser } from "react-wikitext/parse";
-import { prepareWikitext, serializeWikitextRenderSnapshot } from "react-wikitext/hast";
-import { ArticleView } from "./article-view";
+import { preparePayload } from "@/lib/wikitext";
 import { loadPageSource } from "@/lib/wiki";
-
-const parser = createWikiparser();
+import { Article } from "./article";
 
 export default async function Page({ params }: { params: Promise<{ title: string }> }) {
   const { title } = await params;
   const source = await loadPageSource(title);
-  const document = parser.parse(source, { pageName: title });
-  const payload = serializeWikitextRenderSnapshot(prepareWikitext(document));
-
-  return <ArticleView payload={payload} lang="en" />;
+  return <Article payload={preparePayload(source, title)} />;
 }
 ```
 
-```tsx
-// app/wiki/[title]/article-view.tsx
-"use client";
+Import `react-wikitext/styles.css` once in the root layout. Server Components can render a Client Component boundary, and the framework may prerender Client Components on the server. The root `Wikitext` component owns source parsing; `WikitextView` only renders an existing snapshot. To keep parsing in server code, use the snapshot transfer shown above.
 
-import { useMemo } from "react";
-import { restoreWikitextRenderSnapshot } from "react-wikitext/hast";
-import { WikitextView } from "react-wikitext/view";
+## Vite and other SSR frameworks
 
-export function ArticleView({ payload, lang }: { payload: unknown; lang: string }) {
-  const prepared = useMemo(() => restoreWikitextRenderSnapshot(payload), [payload]);
-  return <WikitextView className="wikitext-theme" snapshot={prepared} lang={lang} />;
-}
-```
-
-```tsx
-// app/layout.tsx
-import "react-wikitext/styles.css";
-```
-
-- The server preparation step only calls `/parse` and `/hast`; neither entry loads React.
-- Client Components restore and render; they never parse again.
-- The root entry and `/view` ship `"use client"`, so Next.js treats them as client boundaries: they can be rendered from a Server Component, but parsing then happens on the client. When parsing must stay on the server, prepare the snapshot in the page component shown above.
-- In other SSR setups, use `renderToString` (from `react-dom/server` in React 18/19) to produce markup with hydration markers, then hydrate from the same snapshot on the client. `renderToStaticMarkup` output has no hydration markers and only suits static pages without interactivity.
-- The library does not depend on `react-dom`; install it in the host when you render or hydrate on the server. Its supported range matches `react`.
-
-## Vite and other SSR setups
-
-The idea is the same: prepare the snapshot on the server, send it as page data, and restore it on the client with `/view`.
+Use the same data flow for ordinary SSR: serialize the snapshot on the server and restore the same snapshot on the client. Escape `<` before embedding JSON inside a `<script>` element so `</script>` cannot close it early:
 
 ```ts
-// server entry
 const payload = serializeWikitextRenderSnapshot(prepareWikitext(document));
-const html = template.replace("__WIKITEXT__", JSON.stringify(payload).replace(/</gu, "\\u003c"));
+const serialized = JSON.stringify(payload).replace(/</gu, "\\u003c");
+const html = template.replace("__WIKITEXT__", serialized);
 ```
 
-- Escape `<` when inlining JSON so `</script>` cannot terminate the script early.
-- If the page must expose content to crawlers, render `WikitextView` on the server too; if the client takes over, it must hydrate the same snapshot and tree.
+If search engines must read the article directly, render `WikitextView` on the server too. For hydration, both sides must use the same snapshot and tree structure. In React 18/19, use `renderToString` to produce HTML with hydration markers. `renderToStaticMarkup` omits those markers and is suitable only for static output without client takeover. The library does not require `react-dom`; install a version matching the supported React range when using server rendering or hydration.
 
-## Hydration and anchors
+## Keep hydration and anchors consistent
 
-- `headingIdStrategy: "instance"` uses a `useId` prefix; it matches when the server and client render the same tree.
-- For multiple instances on one page, you can give each a distinct `idPrefix`. Use the same prefix and render tree for that instance on the server and client.
-- Use `headingIdStrategy: "mediawiki"` when the host already links to bare anchors such as `#Section`; it assumes a single instance per page.
-- `headingIdStrategy: "none"` omits heading IDs and renders TOC entries as plain text. TOC controls and reference navigation can still have their own IDs.
+- The default `headingIdStrategy: "instance"` uses React `useId` for an instance prefix. It remains consistent when the server and client render the same tree.
+- For multiple views, assign distinct `idPrefix` values and use the same prefix and structure on both sides.
+- Use `headingIdStrategy: "mediawiki"` to integrate existing bare anchors such as `#Section`. This strategy assumes a single view instance on the page.
+- `headingIdStrategy: "none"` omits heading anchors and renders TOC entries as plain text. TOC controls and references may still use their own IDs.
 
-## Caching
+## Cache prepared output
 
-Render snapshots are cacheable, but the key must cover every input that affects output:
-
-- `AST_SCHEMA_VERSION`, `RENDER_SCHEMA_VERSION`, and the parser version.
-- Source, `pageName`, and parse budgets; `meta.limits` records the effective values.
-- Site config (`config`).
-- `prepareOptions`: resolvers, plugins, `policy`, `labels`, `headingIdStrategy`, `toc`, and `handlers`.
-
-Restore rejects snapshots with a mismatched version; invalidate the cache when upgrading the library or parser. Parse caching is covered in [Performance and budgets](./performance.mdx).
+Render snapshot keys must include source, `pageName`, site configuration, parse budgets, parser version, and preparation inputs: resolvers, plugins, `policy`, `labels`, heading strategy, TOC settings, and handlers. Do not assume compatibility across package or schema versions; restoration rejects incompatible structural versions. See [Performance and budgets](./performance.mdx#caching) for general parse and render snapshot cache rules.
 
 ## Related
 
-- [Basic usage](./usage.mdx): source component and explicit pipeline.
-- [Preparation `/hast`](../api/prepare.mdx): serialization, restore, and budgets.
-- [Security model](./security.mdx): the snapshot trust boundary.
+- [Basic usage](./usage.mdx): the client root component and explicit pipeline.
+- [Performance and budgets](./performance.mdx): cache keys, snapshot budgets, and Workers.
+- [Preparation `/hast`](../api/prepare.mdx): serialization, restoration, and snapshot types.
+- [Security model](./security.mdx#serialized-snapshots): snapshot trust boundaries.

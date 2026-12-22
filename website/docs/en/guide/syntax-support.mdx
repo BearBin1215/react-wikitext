@@ -1,13 +1,13 @@
 ---
 title: Syntax Support
-description: Status and default output for common wikitext constructs.
+description: Find wikitext syntax and fallback conditions by default output status.
 ---
 
 # Syntax Support
 
-This page lists what the default pipeline does with common constructs. **Render** means structured DOM output; **placeholder** means the position is kept but nothing is evaluated; **degrade** means a source card (a placeholder showing the original source text) plus a diagnostic; **blocked** means dangerous content is dropped with a readable hint; **ignore** means it never reaches the body.
+This page lists common wikitext constructs so you can quickly check whether the default pipeline renders each one, shows a placeholder, degrades it, blocks it, or ignores it. **Render** means structured DOM output; **placeholder** keeps the position without evaluating the content; **degrade** puts the source in a source card and records a diagnostic; **blocked** drops dangerous content with a readable hint; **ignore** keeps content out of the body.
 
-With `/expand`, resolvers, `handlers`, or component overrides, output changes. Refer to the dedicated pages for details. For the main differences from MediaWiki 1.43, see [Rendering behavior](./rendering.mdx#differences-from-mediawiki).
+Enabling `/expand`, resolvers, `handlers`, or component overrides may change the output; see their dedicated guides and API reference. For the main differences from MediaWiki 1.43, see [Rendering behavior](./rendering.mdx#differences-from-mediawiki).
 
 ## Text and blocks
 

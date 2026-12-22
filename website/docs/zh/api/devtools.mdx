@@ -5,13 +5,13 @@ description: 用 AstTree 与 NodeInspector 检查解析快照和渲染快照的 
 
 # 调试组件 `/devtools`
 
-`/devtools` 提供开发期的 AST 调试面板：`AstTree` 展示可展开、搜索与键盘导航的语义树或源码语法树，`NodeInspector` 显示节点的字段、属性和源码。两个组件只读取快照，不修改节点，也不参与正式渲染。
+仅在开发期需要检查解析或准备结果时使用 `/devtools`。`AstTree` 展示可展开、搜索与键盘导航的语义树或源码语法树，`NodeInspector` 显示节点字段、属性与源码；两个组件只读快照，不参与正式渲染。
 
 适合排查解析结果、插件输出和源码区间，不适合面向最终用户的页面。入口只加载 React 与 `/ast` 的查询函数，不加载解析器、准备阶段或 `WikitextView`。
 
 ## 快速开始
 
-下面的预览使用固定源码展示左右联动。点击左侧节点，右侧显示对应节点的详情。预览为了生成快照还导入了 `/parse`；`/devtools` 自身不加载解析器。
+以下预览以固定源码展示左右联动：选择左侧节点后，右侧显示对应节点的详情。为生成快照，示例还导入 `/parse`；`/devtools` 本身不加载解析器。
 
 ```tsx preview
 import { useMemo, useState } from "react";

@@ -1,9 +1,11 @@
 ---
-title: unified
-description: 用 createWikitextProcessor 把 wikitext 处理接入 unified 生态；最终清洗由库内部固定。
+title: unified 集成 /unified
+description: 通过固定阶段的 unified 适配器组合 wikitext 解析、树插件和最终清洗。
 ---
 
-# unified
+# unified 集成 `/unified`
+
+本页列出 `createWikitextProcessor` 的选项、插件阶段、执行方法和快照读取方式。该入口适合复用插件组合；只需一次准备时，`prepareWikitext` 的接口更直接。
 
 ```ts
 import { createWikitextProcessor, getWikitextSnapshot } from "react-wikitext/unified";
@@ -49,18 +51,24 @@ const asyncPrepared = await processor.run(source);
 ## 选项
 
 ```ts
+import type { Root } from "hast";
+import type { WikitextRoot } from "react-wikitext/ast";
+import type { WikitextParseOptions, WikitextParser } from "react-wikitext/parse";
+import type { WikitextPrepareOptions } from "react-wikitext/hast";
+import type { WikitextTreePlugins } from "react-wikitext/unified";
+
 interface WikitextProcessorOptions extends Omit<
   WikitextPrepareOptions,
   "wikitextPlugins" | "rehypePlugins"
 > {
   parser: WikitextParser;
   parseOptions?: WikitextParseOptions;
-  wikitextPlugins?: readonly unknown[];
-  rehypePlugins?: readonly unknown[];
+  wikitextPlugins?: WikitextTreePlugins<WikitextRoot>;
+  rehypePlugins?: WikitextTreePlugins<Root>;
 }
 ```
 
-除 `parser` 与 `parseOptions` 外，其余字段与 [`prepareWikitext`](./prepare.mdx) 的准备选项完全一致：解析回调、`policy`、`labels`、`headingIdStrategy`、`toc` 与 `handlers`。`toc` 只在准备设置中出现一次，不存在 finalize 覆盖入口。
+插件树参数可分别标注为语义树 `WikitextRoot` 与 HAST `Root`；`WikitextTreePlugin`、`WikitextTreeTransformer` 和 `WikitextTreePlugins` 都从 `/unified` 导出。除 `parser` 与 `parseOptions` 外，其余字段与 [`prepareWikitext`](./prepare.mdx) 的准备选项完全一致：解析回调、`policy`、`labels`、`headingIdStrategy`、`toc` 与 `handlers`。`toc` 只在准备设置中出现一次，不存在 finalize 覆盖入口。
 
 - 必须显式提供解析器；`/unified` 不会隐式加载 `wikiparser-node`。
 - 选项在创建时校验；非法值立即抛 `WikitextPrepareError("PREPARE_FAILED")`。

@@ -1,15 +1,17 @@
 ---
 title: 视图组件 /view
-description: WikitextView、WikitextFragment、组件覆盖与 Context Hook。
+description: 使用已准备的渲染快照输出 React 内容，并按 HTML 或 wiki 语义类型覆盖组件。
 ---
 
 # 视图组件 `/view`
+
+`WikitextView` 只渲染由 `/hast` 生成的 `WikitextRenderSnapshot`，不加载解析器、不解析源码，也不运行准备插件；`WikitextFragment` 可在同一视图上下文中重用快照内的节点。
 
 ```tsx
 import { WikitextView } from "react-wikitext/view";
 ```
 
-`/view` 只加载 React 与已准备好的快照，不加载解析器、准备阶段或插件。源码组件 `<Wikitext>` 见 [React 组件](./react.mdx)。
+源码到快照的解析与准备方式见 [React 组件](./react.mdx) 和 [`/hast`](./prepare.mdx)。
 
 :::warning 警告
 视图组件只能在客户端组件中运行；`/view` 的产物顶部带有 `"use client"` 指令。完整边界与 SSR 用法见[服务端与框架](../guide/server-rendering.mdx)。

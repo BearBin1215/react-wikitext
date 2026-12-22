@@ -5,6 +5,8 @@ description: Default parser, parse options, budgets, custom adapters, and parse 
 
 # Parsing `/parse`
 
+This page documents the default `/parse` entry, parser factory, resource budgets, and returned snapshots. Applications that already have another parser can use the pure `createWikitextParser` factory from [`/ast`](./ast.mdx) without loading the default parser.
+
 ```ts
 import {
   createWikiparser,
@@ -25,7 +27,7 @@ const document = parseWikitext(source, {
 });
 ```
 
-Uses the shared parser with default configuration; suitable for one-off parsing and simple scenarios.
+Uses the shared parser with default configuration for a single parse. Use `createWikiparser` to fix site configuration or reuse a parser instance.
 
 ## createWikiparser
 

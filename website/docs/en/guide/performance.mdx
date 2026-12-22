@@ -1,59 +1,66 @@
 ---
 title: Performance and Budgets
-description: Parsing and preparation costs, budgets, workers, caching, and entry-level bundling.
+description: Set resource budgets, caches, and thread boundaries for parsing, preparation, and view rendering.
 ---
 
 # Performance and Budgets
 
-The default pipeline is synchronous: parsing and preparation run during the call. The library ships no scheduler, worker, or virtual list; scheduling belongs to the host. This page lists the knobs that exist.
+This page helps you choose caches, Workers, and entry points, and describes resource limits at each stage. The default pipeline parses and prepares synchronously. The library does not create Workers or provide task scheduling or a virtual list.
 
-## Where the cost goes
+## Identify the main cost
 
-| Stage       | Main cost                                                  | Can it be cached or skipped?                             |
-| ----------- | ---------------------------------------------------------- | -------------------------------------------------------- |
-| Parsing     | Upstream tokenization, syntax tree, semantic normalization | No; cache it or move it to a worker                      |
-| Preparation | Tree clone, plugins, HAST conversion, sanitize, finalize   | Reuse the render snapshot when only presentation changes |
-| Rendering   | Semantic/HAST indexes, per-block rendering and boundaries  | No; large documents need host pagination                 |
+| Stage       | Main cost                                                                           | Available optimizations                                      |
+| ----------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Parsing     | Upstream tokenization, syntax tree construction, and semantic normalization         | Cache parse snapshots or move parsing to a Worker            |
+| Preparation | Cloning the semantic tree, plugins, HAST conversion, sanitization, and finalization | Reuse an existing render snapshot when only the view changes |
+| Rendering   | Building semantic and HAST indexes and creating components for top-level blocks     | Paginate, collapse, or split long documents in the host      |
 
-`retainSyntax: true` publishes the upstream token syntax tree on the snapshot, which significantly increases memory and build cost; use it only to inspect upstream tokens. Source positions, `getSourceText`, `findNodeAtOffset`, and semantic `origin` do not depend on it, so never enable it just for offset lookups.
+`retainSyntax: true` keeps the upstream token tree in public snapshots, increasing memory use and preparation cost. Enable it only to inspect upstream tokens. Source coordinates, `getSourceText`, `findNodeAtOffset`, and semantic node `origin` do not require it.
 
-## Budgets
+## Set budgets for input size
 
-### Parsing
+Per-call parse options override the parser's `defaults`, which override the shared defaults:
 
-| Option             | Default | Meaning                              |
-| ------------------ | ------- | ------------------------------------ |
+| Parse option       | Default | Measured input                       |
+| ------------------ | ------: | ------------------------------------ |
 | `maxSourceLength`  | 100,000 | Source length after LF normalization |
-| `maxSyntaxNodes`   | 50,000  | Syntax tree node count               |
-| `maxSemanticNodes` | 50,000  | Semantic AST node count              |
-| `maxDepth`         | 1,000   | Syntax and semantic depth            |
+| `maxSyntaxNodes`   |  50,000 | Syntax tree node count               |
+| `maxSemanticNodes` |  50,000 | Semantic AST node count              |
+| `maxDepth`         |   1,000 | Syntax and semantic tree depth       |
 
-Per-call options override factory `defaults`, and `defaults` override the shared defaults. Budgets must be positive integers; `0`, negative numbers, fractions, and non-finite values all throw `INVALID_CONFIG`, while overflow throws `SOURCE_TOO_LONG` or `SOURCE_TOO_COMPLEX`. Read the effective values from `parser.resolveOptions()` or the snapshot's `meta.limits` and use them directly in cache keys.
+Budgets must be positive integers. Zero, negative, fractional, and non-finite values throw `INVALID_CONFIG`; exceeding a limit throws `SOURCE_TOO_LONG` or `SOURCE_TOO_COMPLEX`. Read effective values from `parser.resolveOptions()` or the snapshot's `meta.limits`.
 
-### Preparation
+Preparation has fixed working-tree and HAST budgets that cannot be changed through parse options:
 
-The working tree and final HAST use fixed budgets. They **cannot** be changed through parse options:
+| Preparation budget                  |          Limit |
+| ----------------------------------- | -------------: |
+| Semantic working-tree nodes / depth | 50,000 / 1,000 |
+| HAST nodes / depth                  | 50,000 / 1,000 |
 
-| Budget              | Limit  |
-| ------------------- | ------ |
-| Semantic work nodes | 50,000 |
-| Semantic work depth | 1,000  |
-| HAST nodes          | 50,000 |
-| HAST depth          | 1,000  |
+These limits are guardrails, not performance targets; preparation fails when they are exceeded. Valid library-generated snapshots can be restored with `restoreWikitextRenderSnapshot`. Template expansion has separate limits: `maxDepth` defaults to 40, `maxInvocations` to 1,000, and `maxExpandedLength` to the page source limit (100,000).
 
-These are guardrails, not performance targets. Preparation fails when they are exceeded; any valid snapshot the library produces can be restored by `restoreWikitextRenderSnapshot`.
+## Avoid repeated parsing and preparation
 
-### Template expansion
+- Keep `parseOptions` and `prepareOptions` outside the root component, or stabilize their references with `useMemo`. Inline `parseOptions` makes `Wikitext` parse on every render; inline `prepareOptions` at least repeats preparation.
+- Reuse a parser after creating it. Create a new parser when the site configuration changes. The shared default parser is created lazily on the first parse.
+- Reuse the render snapshot when only components or styles change.
+- Leave `retainSyntax` off unless you need to inspect upstream tokens.
+- Use `/view` for clients that only display snapshots, keeping the parser out of the client bundle.
 
-| Option              | Default                            |
-| ------------------- | ---------------------------------- |
-| `maxDepth`          | 40                                 |
-| `maxInvocations`    | 1,000                              |
-| `maxExpandedLength` | Same as the source limit (100,000) |
+## Caching
 
-## Parse in a worker
+Cache keys must cover the inputs that affect output:
 
-The library does not create workers; `/worker` provides a handler and message protocol to run inside a worker you own. Snapshots are plain data and can also cross threads directly:
+| Cached result   | Key must include                                                                                  |
+| --------------- | ------------------------------------------------------------------------------------------------- |
+| Parse snapshot  | Source, `pageName`, site configuration, parse options, effective budgets, and parser version      |
+| Render snapshot | Parse snapshot key, resolvers, plugins, `policy`, `labels`, heading strategy, `toc`, and handlers |
+
+Changes to `AST_SCHEMA_VERSION`, `SYNTAX_SCHEMA_VERSION`, or `RENDER_SCHEMA_VERSION` indicate structural incompatibility and must invalidate the corresponding caches. Functions cannot be included directly in cache keys; the host should assign stable identifiers to callbacks, plugins, and template data versions. Before restoring snapshots across a trust boundary, validate their origin as described in [Security model](./security.mdx#serialized-snapshots).
+
+## Move CPU-intensive work to a Worker
+
+The library does not create Workers. `/worker` provides a handler and message protocol; the host owns the thread, bundling, and script URL. Parse snapshots are plain data and can be structured-cloned back to the main thread:
 
 ```ts
 // worker.ts
@@ -75,32 +82,11 @@ const document = restoreWikitextSnapshot(payload);
 const prepared = prepareWikitext(document);
 ```
 
-- Preparation can also run in the worker; rendering stays on the main thread.
-- Check snapshot versions before transferring; rely on restore validation after a version change.
-- When the same source is requested repeatedly, caching the snapshot is cheaper than parsing again.
+Preparation can also run in the Worker and return a render snapshot; React rendering stays on the main thread. Restoration validates structural versions, so a cache entry's presence alone does not establish cross-version compatibility. Cache parse snapshots to avoid repeated work for the same source.
 
-## Caching
+## Reduce browser dependencies
 
-A cache key must cover every input that affects output:
-
-| Cache           | Key                                                                                                   |
-| --------------- | ----------------------------------------------------------------------------------------------------- |
-| Parse snapshot  | Source, `pageName`, site config, parse options (`meta.limits` covers the budget part), parser version |
-| Render snapshot | Parse key + resolvers, plugins, `policy`, `labels`, `headingIdStrategy`, `toc`, `handlers`            |
-
-`AST_SCHEMA_VERSION`, `SYNTAX_SCHEMA_VERSION`, and `RENDER_SCHEMA_VERSION` changes are structural breaks; invalidate the whole cache. See [Security model](./security.mdx) for the restore trust boundary.
-
-## Avoid repeated work
-
-- Keep `parseOptions` and `prepareOptions` outside the component, or stabilize them with `useMemo`; inline `parseOptions` reparse on every render, and inline `prepareOptions` at least re-prepare.
-- Create and reuse the parser once; the shared default parser is created lazily on first parse. Create a new parser when the config changes.
-- Reuse the render snapshot when only components or styles change.
-- Keep `retainSyntax` off unless you need to inspect upstream tokens.
-- Prepare on the server and render on the client to cut browser download and execution; see [Server rendering](./server-rendering.mdx).
-
-## Bundle by entry
-
-See [Entry points](../api/index.mdx#subpaths) for loading boundaries. For display-only clients, load `/view` dynamically so the parser stays out of the initial bundle:
+If the client only displays snapshots generated on the server or at build time, load `/view` and `/hast` dynamically without loading the parser:
 
 ```tsx
 async function loadViewer() {
@@ -112,13 +98,21 @@ async function loadViewer() {
 }
 ```
 
-## Large documents
+See [Entry points](../api/index.mdx#public-subpaths) for React and parser dependency boundaries. [Server rendering and frameworks](./server-rendering.mdx) covers server preparation and hydration.
 
-- Dense text around 100 KB may block the main thread; prefer a worker or page-split requests.
-- There is no virtual list; paginate, collapse, or chunk in the host.
-- Error boundaries isolate failed blocks but do not reduce total rendering cost.
-- The TOC, references, and categories are document-level structures and require the whole document to be prepared.
+## Handle long documents
 
-## Measuring
+- Dense source around 100 KB may block the main thread. Consider parsing in a Worker or splitting requests by page.
+- The library provides no virtual list; the host handles pagination, collapsing, or segmented rendering.
+- Error boundaries isolate failed blocks but do not reduce the total rendering cost.
+- The table of contents, references, and categories are document-level structures and require preparation of the whole document.
 
-Numbers vary with source, config, browser, and hardware, so this documentation does not pin them. To assess a change, sample your own application scenario; maintainers can run `pnpm bench` as described in [Contributing and feedback](../project/contributing.mdx#performance-measurements).
+## Measure in the target environment
+
+Performance depends on source, configuration, browser, and hardware. Measure real pages on target devices rather than relying on a fixed number. Maintainers' `pnpm bench` workflow is described in [Contributing and feedback](../project/contributing.mdx#performance-measurements).
+
+## Related
+
+- [Server rendering and frameworks](./server-rendering.mdx): server preparation and client restoration.
+- [Template expansion](./templates.mdx): provider fetching, batching, and compilation fallback.
+- [Worker API](../api/worker.mdx): handler and message protocol.

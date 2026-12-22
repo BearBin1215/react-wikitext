@@ -5,11 +5,13 @@ description: useWikitextPreview、executor 协议与 Worker transport。
 
 # 实时预览 `/preview`
 
+编辑器需要随源码变化更新预览时，可用 `useWikitextPreview` 调度宿主提供的编译与准备 executor。此入口只负责防抖、取消、状态和过期结果处理；parser、compiler 与 Worker 均由应用提供。
+
 ```ts
 import { useWikitextPreview, createWikitextWorkerExecutor } from "react-wikitext/preview";
 ```
 
-`/preview` 提供统一的实时预览调度接口，同时支持主线程与宿主创建的 Worker。它不加载默认 parser，工作通过显式 executor 发起。
+`/preview` 不加载默认 parser。主线程场景可将 compiler 包装为 executor；Worker 场景使用 `createWikitextWorkerExecutor` 连接宿主创建的 Worker。
 
 ## 用法
 

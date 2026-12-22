@@ -10,15 +10,24 @@ type DemoWikitext = ComponentType<{
   onError: () => void;
 }>;
 
-const examples = {
+type HomeExampleCopy = {
+  label: string;
+  lang: string;
+  sourceLabel: string;
+  previewLabel: string;
+  linkText: string;
+  linkHref: string;
+  errorText: string;
+  source: string;
+};
+
+const examples: Record<"zh" | "en", HomeExampleCopy> = {
   zh: {
-    label: "在线试用",
+    label: "快速体验",
     lang: "zh-CN",
     sourceLabel: "wikitext 源码",
     previewLabel: "渲染预览",
-    hint: "安装：",
-    install: "pnpm add react-wikitext",
-    linkText: "查看快速开始",
+    linkText: "快速开始",
     linkHref: "/zh/guide/quick-start",
     errorText: "示例加载失败，请查看快速开始。",
     source: [
@@ -32,13 +41,11 @@ const examples = {
     ].join("\n"),
   },
   en: {
-    label: "Try it live",
+    label: "Try it out",
     lang: "en",
     sourceLabel: "wikitext source",
     previewLabel: "Rendered preview",
-    hint: "Install with",
-    install: "pnpm add react-wikitext",
-    linkText: "Read the quick start",
+    linkText: "Quick Start",
     linkHref: "/guide/quick-start",
     errorText: "The example failed to load. See the quick start.",
     source: [
@@ -90,10 +97,6 @@ export function HomeExample() {
         <h2 className="home-example__title" id="home-example-title">
           {example.label}
         </h2>
-        <p className="home-example__hint">
-          {example.hint} <code>{example.install}</code> ·{" "}
-          <Link href={example.linkHref}>{example.linkText}</Link>
-        </p>
       </div>
       <div className="home-example__card">
         <div className="home-example__pane home-example__pane--input">
@@ -133,6 +136,24 @@ export function HomeExample() {
             )}
           </div>
         </div>
+      </div>
+      <div className="home-example__quick-start">
+        <Link href={example.linkHref}>
+          {example.linkText}
+          <svg
+            aria-hidden="true"
+            focusable="false"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M5 12h14" />
+            <path d="m12 5 7 7-7 7" />
+          </svg>
+        </Link>
       </div>
     </section>
   );

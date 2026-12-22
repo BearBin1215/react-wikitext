@@ -1,21 +1,17 @@
 ---
 title: 安全模型
-description: 默认清洗顺序、链接与图片的授权条件，以及宿主的信任边界。
+description: 了解 wikitext 清洗、图片授权、组件信任边界与宿主 CSP 责任。
 ---
 
 # 安全模型
 
-wikitext 通常来自不可信用户。源码生成的内容会先经过 HAST 清洗，再转换为 React 元素，因此恶意 HTML、URL 或模板不会执行脚本，也不会加载未授权媒体。宿主提供的 React 组件属于可信代码，不在这条 HAST 清洗边界内。
+本页说明不可信 wikitext 如何经过清洗后成为 React 内容，以及应用在组件、插件、路由、媒体和快照传输中承担的责任。库会校验并清洗源码生成的 HAST；宿主提供的 React 组件仍属于可信代码。
 
-## 库保证什么
+## 库会保护哪些输出
 
-### 不注入 HTML
+`react-wikitext` 不使用 `dangerouslySetInnerHTML`。源码先转换成 HAST，再经清洗和最终整理，最后创建 React 元素。危险标签和地址不会以可执行 DOM 的形式输出。
 
-- 库不使用 `dangerouslySetInnerHTML`，不把 wikitext 或解析器输出的 HTML 字符串直接交给 React。
-- 源码生成的内容由已清洗的 HAST 转换为 React 元素。
-- 源码中的危险标签（`script`、`style`、`iframe`、表单控件、`svg`、HTML 版 `math` 等）默认作为纯文本转义；如果被配置纳入 HTML 解析，或被插件插入 HAST，则整对丢弃并显示可读提示，不执行其中的内容。
-
-下面的示例包含危险地址、脚本标签与事件属性，输出里没有脚本执行：
+以下示例包含危险 URL、脚本标签和事件属性；渲染时危险地址会被拦截，脚本作为文本显示，事件属性被移除：
 
 ```tsx preview
 import { Wikitext } from "react-wikitext";
@@ -32,105 +28,77 @@ export default function Demo() {
 }
 ```
 
-`javascript:` 地址被拦截后显示为可读文本，`<script>` 按纯文本转义，`onclick` 不会进入 DOM。
-
 ### 清洗顺序固定
 
 ```text
-wikitextPlugins
-  → 语义 AST → HAST
-  → rehypePlugins
-  → sanitize（hast-util-sanitize + wiki schema）
-  → finalize（链接/图片属性、引用 id、标题锚点、目录）
-  → React
+wikitextPlugins → 语义 AST → HAST → rehypePlugins
+    → sanitize（hast-util-sanitize + wiki schema）
+    → finalize（链接、图片、引用 id、标题锚点和目录）→ React
 ```
 
-- 插件运行在最终清洗之前；插件不能绕过安全阶段。
-- 通过 `/unified` 接入时使用 `createWikitextProcessor`：最终阶段由库内部追加，宿主插件无法排在清洗之后；单独拼装 raw 插件不再是受支持的路径。
-- 原始解析快照只读；准备阶段在克隆的工作树上操作。
-- 最终整理会再次校验 `target`、`rel`、图片授权与 URL 协议。
+插件在最终清洗之前运行，不能通过插入节点绕过清洗；`/unified` 处理器也由库在插件后追加最终整理阶段。准备阶段会克隆语义树，不修改原始解析快照。
 
-### 属性与 URL 白名单
-
-- 源码 HTML 按标签过滤属性。通用属性包括 `class`、`title`、`dir`、`lang` 和受限的 `style`。表格、列表、图片等还可保留相应的专用属性。
-- `id`、事件属性与 `srcdoc` 不会进入 DOM；`style` 只保留排版与外观相关的白名单声明。
-- 带协议的链接只允许 `http:`、`https:` 和 `mailto:`，图片只允许 `http:` 和 `https:`。默认允许相对链接，禁用相对图片地址。
-- 校验前会先解码实体，避免 `&#106;avascript:` 之类的绕过。
-- `class` 只经过 `[A-Za-z0-9_-]` 安全字符集过滤；`colspan` / `rowspan` 等有范围限制。
+源码 HTML 的属性按标签白名单过滤。事件属性、`srcdoc` 和源码 `id` 不会进入 DOM；`style` 仅保留有限的排版与外观声明。带协议的链接只允许 HTTP(S) 与 `mailto:`，图片只允许 HTTP(S)，相对图片地址默认关闭。校验前会解码实体并清除控制字符，以免编码字符绕过协议检查。
 
 ### 图片授权
 
-- 默认策略下，wiki 文件需要 `resolveImage` 提供通过校验的地址才能显示为图片。
-- 源码 HTML 和插件中的图片分别受 `allowSourceImages` 与 `allowPluginImages` 控制，默认均关闭。所有图片地址都要通过 URL 校验，未获授权的图片会被移除。
-- 授权图片带 `loading="lazy"` 与 `decoding="async"`。
-- 库不发起网络请求；图片由浏览器按普通 `<img>` 加载。
+wiki 文件只有在 `resolveImage` 返回通过 URL 校验的资源后才会输出为 `<img>`。源码 HTML 和插件插入的图片分别由 `allowSourceImages` 与 `allowPluginImages` 控制，默认均关闭；授权图片固定带懒加载和异步解码属性。库不发起图片请求，由浏览器按普通图片元素加载。
+
+未授权图片会被移除；若节点带有 `alt` 文本，会保留文本并记录 `UNAUTHORIZED_IMAGE` 诊断。插件无法借任意 HAST 图片节点绕开默认策略。链接和媒体回调的使用方式见[链接与图片](./links-and-images.mdx)。
 
 ### 模板展开仍按不可信内容处理
 
-- `/expand` 编译器只处理宿主 provider 提供的模板源码，不执行其中的 HTML 或脚本。
-- 不内置 Lua，不执行 `#invoke`。
-- 展开结果和模板源码都会经过正常的语义归一化、HAST 转换与最终清洗。
+`/expand` 只处理宿主 provider 返回的模板源码和受支持的纯 wikitext 子集，不执行 Lua、`#invoke` 或嵌入 HTML 脚本。展开源码仍经过语义归一化、HAST 转换和最终清洗。模板服务的权限与数据来源由宿主管理。
 
 ### 错误隔离
 
-- 每个顶层块由错误边界包裹；一个块渲染失败不影响其他内容。
-- 失败时，占位内容显示节点类型与源码，并通过 `onRenderError` 上报。
-- 解析、准备错误属于调用阶段，不会由视图错误边界处理。
+视图以顶层块为单位设置错误边界；单个块失败时，其余内容仍可显示。失败占位会包含节点类型和源码片段，并调用 `onRenderError`。解析或准备阶段的错误发生在视图渲染前，应由调用方捕获。
 
-## 宿主需要做什么
+## 宿主需要维护的信任边界
 
-### 可信代码
+### 可信组件和插件
 
-`components` 与 `semanticComponents` 是宿主 React 代码，其输出不会经过 HAST 清洗。请像审查其他可信 React 组件一样审查它们，不要把不可信值插入危险属性。
+`components` 与 `semanticComponents` 是宿主 React 代码，返回内容不会经过 HAST 清洗。不要把不可信值写入危险属性。`handlers`、`wikitextPlugins` 和 `rehypePlugins` 也是可执行宿主代码；其产生的 HAST 会经过最终清洗，但代码本身仍须审查。
 
-`handlers` 生成 HAST，`wikitextPlugins` 与 `rehypePlugins` 修改语义树或 HAST；这些输出仍会进入库的最终清洗与整理阶段。这能限制不可信内容带来的风险，但这些扩展仍是可执行的宿主代码，应当经过审查。
+解析回调返回普通数据，库会校验 URL 和图片授权；宿主仍须判断目标页是否正确、是否会暴露私有资源。
 
-resolver 返回的是数据，而不是 React 输出。库会校验链接和图片 URL，并在最终整理阶段检查图片授权。宿主仍需确认目标地址正确，并避免泄露私有资源。
+### 路由和媒体地址
 
-### 路由与媒体地址
-
-解析回调返回的 URL 会经过协议校验，但是否指向正确页面、是否泄露私有资源由宿主决定。接入站内路由或媒体服务时应：
-
-- 使用受信任的映射表或经过验证的页面标题。
-- 不要把未经检查的用户输入插入可能执行 `javascript:` 的位置。
-- 图片 CDN 域名应写入 CSP 的 `img-src`。
+为页面标题生成地址时，应使用受信任的映射或经过验证的标题，不要把未经检查的用户输入插入可能触发 `javascript:` 的位置。使用远程图片 CDN 时，在 CSP 的 `img-src` 中显式允许对应域名。
 
 ### 序列化快照
 
-`serializeWikitextRenderSnapshot` 生成普通数据；`restoreWikitextRenderSnapshot` 会校验结构版本、数据结构和节点预算，并重新清洗。仍应只恢复来自可信服务端或可信缓存的快照。不要把任意第三方 HAST 直接交给 `WikitextView`。
+`serializeWikitextRenderSnapshot` 会生成普通数据；`restoreWikitextRenderSnapshot` 会校验结构版本、快照形状和节点预算，并重新清洗。只恢复来自可信服务端或可信缓存的快照，不要把任意第三方 HAST 直接传给 `WikitextView`。
 
-### 策略调整
+### 调整清洗策略
 
-`policy` 是安全边界的唯一可调项：
+安全策略面向不可信源码。放宽 `extraTags` 或减少 `stripTags` 会扩大可输出范围；允许相对图片会改变媒体 URL 校验；`allowPluginImages` 不会同时授权源码 HTML 图片。启用 `allowSourceImages` 时，parser 配置还必须识别 `img` 标签。修改策略前应先确认应用的威胁模型。
 
-- 放宽 `extraTags` 或减少 `stripTags` 会扩大可输出范围。
-- `allowRelativeLinks` / `allowRelativeImages` 会改变 URL 校验。
-- 允许插件插入图片不会同时授权源码 HTML 中的图片。启用 `allowSourceImages` 时，站点解析配置也需能识别 `img` 标签。
+## 配置内容安全策略
 
-修改前请确认威胁模型；默认值面向不可信 wikitext。
-
-### CSP
-
-- 库不依赖 `eval`，不需要为脚本放宽 `script-src`。
-- 内联样式只保留白名单声明（颜色、字体、对齐、宽高、边框、间距等）；`url()`、`expression()`、`var()`、`@import`、`!important` 等声明整条丢弃，并产生 `STYLE_DECLARATION_DROPPED` 诊断。
-- 样式不会加载远程资源；严格 CSP 禁止内联样式时，这些声明不生效，但也不会执行脚本。
-- 通过图片解析回调授权远程图片时，需要在 `img-src` 中放行对应域名。
-- 外部字体或样式由宿主自己的 CSP 负责。
+- 库不依赖 `eval`，无需为脚本放宽 `script-src`。
+- 内联样式只保留白名单声明，如颜色、字体、对齐、尺寸、边框和间距；`url()`、`expression()`、`var()`、`@import` 与 `!important` 等危险声明会整条丢弃并产生 `STYLE_DECLARATION_DROPPED` 诊断。
+- 严格 CSP 禁止内联样式时，这些样式不会生效，但不会执行脚本。宿主负责外部字体与样式的 CSP 规则。
+- 通过 `resolveImage` 加载远程图片时，`img-src` 需允许返回地址的域名。
 
 ## 已知边界
 
-- 安全模型针对 DOM 与 URL，不阻止用户通过合法外链离开站点。
-- 引用、目录、分类等生成结构不携带源码 `id`，不会与宿主 DOM 冲突。
-- 自定义组件可以产生任意 React 输出，这属于宿主信任范围。
-- 解析器固定为 `wikiparser-node@2.2.2`；升级解析器需要重新审查渲染与安全基线。
-- 没有内置对清洗结果的审计或 CSP 报告；需要时由宿主接入。
+- 该安全模型保护 DOM 输出和 URL 处理，不阻止用户访问合法外链。
+- 目录、引用、分类等结构使用库生成的 id，不保留源码 `id`；同页挂载多个视图时应使用不同的实例前缀。
+- 自定义组件可以生成任意 React 输出，属于宿主的信任范围。
+- 默认解析器固定为 `wikiparser-node@2.2.2`；升级解析器后应重新审查渲染和安全基线。
+- 库不审计最终页面，也不收集 CSP 报告；需要这些能力时由宿主接入。
 
 ## 检查清单
 
-- [ ] 引入 `react-wikitext/styles.css`，并给容器设置正确的 `lang` / `dir`。
-- [ ] 只为确实需要的页面接入 `resolveLink` / `resolveImage`。
-- [ ] 将 React 组件覆盖、handler 和插件视为可信宿主代码并进行审查。
-- [ ] 检查 resolver 返回的目标是否正确，是否可能暴露私有资源。
+- [ ] 为容器设置正确的 `lang` 和 `dir`，仅在需要时加载图片。
+- [ ] 将组件覆盖、handler 与插件视为可信代码并审查。
+- [ ] 验证 resolver 返回地址的目标、权限和 CSP 域名。
 - [ ] 只恢复可信来源的序列化快照。
-- [ ] 按站点需求设置 CSP 与图片域名白名单。
-- [ ] 对不可信输入保持默认策略，不要为了样式放宽清洗。
+- [ ] 对不可信输入保留默认策略，不为样式需求放宽清洗。
+
+## 相关
+
+- [链接与图片](./links-and-images.mdx)：配置路由和图片 resolver。
+- [模板展开](./templates.mdx)：provider 的输入、回退和支持范围。
+- [准备 `/hast`](../api/prepare.mdx)：策略字段和诊断类型。

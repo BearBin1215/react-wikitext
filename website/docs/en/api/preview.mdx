@@ -5,11 +5,13 @@ description: useWikitextPreview, the executor contract and the Worker transport.
 
 # Realtime preview `/preview`
 
+When an editor must update a preview as source changes, use `useWikitextPreview` to schedule a host-provided compile and preparation executor. This entry handles debouncing, cancellation, state, and stale-result filtering; the application provides the parser, compiler, and Worker.
+
 ```ts
 import { useWikitextPreview, createWikitextWorkerExecutor } from "react-wikitext/preview";
 ```
 
-`/preview` provides a unified realtime scheduling interface for the main thread and host-created Workers. It never loads the default parser; all work is started explicitly through an executor.
+`/preview` does not load the default parser. On the main thread, wrap a compiler in an executor; for a Worker, use `createWikitextWorkerExecutor` to connect the Worker created by the host.
 
 ## Usage
 

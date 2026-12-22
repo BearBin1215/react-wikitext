@@ -5,11 +5,13 @@ description: worker handler、消息协议、取消与错误载荷。
 
 # Worker `/worker`
 
+当编译与准备需要在 Web Worker 中运行时，宿主可用此入口接入消息处理器。`/worker` 不创建 Worker、不传输编译器或 provider，也不接管它们的生命周期；本页说明接线方式、协议载荷和取消边界。
+
 ```ts
 import { attachWikitextWorker, createWikitextWorkerHandler } from "react-wikitext/worker";
 ```
 
-`/worker` 提供 worker handler：在 Worker 内复用宿主提供的 compiler，执行 compile 与 prepare，返回普通数据渲染快照。宿主负责创建 Worker、编译器与 URL、打包方式与 CSP。它只加载准备与序列化工具，不加载解析器与 React。
+该入口只加载准备与序列化工具，不加载解析器或 React。宿主需在 Worker 内创建 compiler，并负责脚本 URL、打包方式和 CSP。
 
 ## 接入
 
@@ -60,7 +62,7 @@ type WikitextWorkerResponse =
 ```
 
 - 只传可序列化数据；函数、compiler、provider 与 `AbortSignal` 不进入 `postMessage`。
-- 协议不转发 provider 请求：远程 provider 在 Worker 内实例化，鉴权、批量与取消由你在 `provider.getMany` 里处理。
+- 协议不转发 provider 请求：远程 provider 在 Worker 内实例化，鉴权、批量处理与取消由宿主在 `provider.getMany` 中实现。
 - 错误负载包含 `code`、`name`、`message` 与可选 `location`，与主线程的错误一致。
 - 直接发送协议消息时，每次编译使用新的 `id`，避免旧回复与当前请求混淆；`/preview` transport 自动分配编号。
 
@@ -70,7 +72,7 @@ type WikitextWorkerResponse =
 
 取消后，即使编译器仍返回结果，handler 也不会继续执行准备阶段。`attachWikitextWorker` 返回的函数会移除监听、取消等待中的请求并停止发送结果；编译器生命周期仍由宿主管理，需要时另行调用 `compiler.dispose()`。
 
-需要硬中断同步计算时，宿主应 `worker.terminate()` 并重建执行实例，该实例内的缓存随之失效；库不会替你中断同步 parser。
+需要硬中断同步计算时，宿主应调用 `worker.terminate()` 并重建执行实例；该实例内的缓存随之失效。库不会中断同步 parser。
 
 ## 相关
 

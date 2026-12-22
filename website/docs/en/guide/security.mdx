@@ -1,21 +1,17 @@
 ---
 title: Security Model
-description: How sanitization, link and image policies, and host trust boundaries work together.
+description: Understand wikitext sanitization, image authorization, component trust boundaries, and host CSP responsibilities.
 ---
 
 # Security Model
 
-Wikitext usually comes from untrusted users. Source-derived content passes through the library's HAST sanitization before it becomes React elements, so hostile HTML, URLs, or templates do not execute scripts or load unauthorized media. Host-provided React components remain trusted code and are outside that HAST boundary.
+This page explains how untrusted wikitext is sanitized into React content, and what your application must handle in components, plugins, routing, media, and snapshot transport. The library validates and sanitizes source-derived HAST; host-provided React components remain trusted code.
 
-## What the library guarantees
+## Which output the library protects
 
-### No HTML injection
+`react-wikitext` does not use `dangerouslySetInnerHTML`. Source is converted to HAST, sanitized, and finalized before React elements are created. Unsafe tags and URLs are not emitted as executable DOM.
 
-- The library never uses `dangerouslySetInnerHTML` and never hands a wikitext or parser HTML string to React.
-- Source-derived output is produced from sanitized HAST as React elements.
-- Dangerous source tags (`script`, `style`, `iframe`, form controls, `svg`, HTML `math`, and similar) are escaped as plain text by default; if configured as HTML or inserted into HAST by a plugin, they are dropped as whole pairs with a readable hint and never executed.
-
-The example below contains a dangerous address, a script tag, and an event attribute. No script runs in the output:
+The example below contains an unsafe URL, a script tag, and an event attribute. The URL is blocked, the script is shown as text, and the event attribute is removed:
 
 ```tsx preview
 import { Wikitext } from "react-wikitext";
@@ -32,105 +28,77 @@ export default function Demo() {
 }
 ```
 
-The `javascript:` address becomes readable text, the `<script>` source is escaped, and `onclick` never reaches the DOM.
-
 ### Fixed sanitization order
 
 ```text
-wikitextPlugins
-  → semantic AST → HAST
-  → rehypePlugins
-  → sanitize (hast-util-sanitize + wiki schema)
-  → finalize (link/image attributes, reference ids, heading anchors, TOC)
-  → React
+wikitextPlugins → semantic AST → HAST → rehypePlugins
+    → sanitize (hast-util-sanitize + wiki schema)
+    → finalize (links, images, reference IDs, heading anchors, TOC) → React
 ```
 
-- Plugins run before final sanitization and cannot bypass it.
-- When integrating through `/unified`, use `createWikitextProcessor`: the final stage is appended by the library, so host plugins cannot run after sanitization; hand-wiring the raw plugins is no longer a supported path.
-- The original parse snapshot is read-only; preparation works on a cloned tree.
-- Finalization revalidates `target`, `rel`, image authorization, and URL protocols.
+Plugins run before final sanitization; inserting nodes cannot bypass it. The `/unified` processor also appends the library's finalization stage after plugins. Preparation clones the semantic tree without changing the original parse snapshot.
 
-### Attribute and URL whitelists
-
-- Source HTML attributes are filtered by tag. Common attributes include `class`, `title`, `dir`, `lang`, and restricted `style`. Tables, lists, and images can also retain specific attributes.
-- `id`, event attributes, and `srcdoc` never reach the DOM; `style` keeps only whitelisted layout and appearance declarations.
-- Links with a scheme allow only `http:`, `https:`, and `mailto:`. Images allow only `http:` and `https:`. Relative links are enabled by default and relative image URLs are disabled.
-- Entities are decoded before validation, preventing bypasses such as `&#106;avascript:`.
-- `class` is checked against the `[A-Za-z0-9_-]` safe character set; `colspan` / `rowspan` and similar values have bounds.
+Source HTML attributes are filtered through tag-specific allowlists. Event attributes, `srcdoc`, and source `id` attributes do not reach the DOM; `style` retains only limited layout and appearance declarations. Links with a scheme allow only HTTP(S) and `mailto:`; images allow only HTTP(S), and relative image URLs are disabled by default. Entities are decoded and control characters removed before validation to prevent encoded protocol bypasses.
 
 ### Image authorization
 
-- Under the default policy, a wiki file renders as an image only when `resolveImage` returns a valid URL.
-- Source HTML images and plugin images have separate settings, `allowSourceImages` and `allowPluginImages`. Both default to off. All image URLs are validated and unauthorized images are removed.
-- Authorized images carry `loading="lazy"` and `decoding="async"`.
-- The library makes no network requests; the browser loads images as ordinary `<img>` elements.
+Wiki files become `<img>` elements only when `resolveImage` returns a resource with a validated URL. Source HTML images and plugin-inserted images are controlled separately by `allowSourceImages` and `allowPluginImages`, both off by default. Authorized images always use lazy loading and asynchronous decoding. The library does not fetch images; the browser loads them as ordinary image elements.
 
-### Expansion is still untrusted
+Unauthorized images are removed. Their `alt` text, if present, is preserved and an `UNAUTHORIZED_IMAGE` diagnostic is recorded. Plugins cannot bypass the default policy by inserting arbitrary HAST images. See [Links and images](./links-and-images.mdx) for resolver examples.
 
-- The `/expand` compiler only processes template source supplied by the host provider and never executes HTML or scripts inside it.
-- Lua is not built in, and `#invoke` is not executed.
-- Expanded output and template source go through the normal semantic normalization, HAST conversion, and final sanitization.
+### Template expansion remains untrusted
+
+`/expand` processes template source returned by the host provider and the supported pure wikitext subset. It does not execute Lua, `#invoke`, or embedded HTML scripts. Expanded source still passes through semantic normalization, HAST conversion, and final sanitization. The host manages template service permissions and data provenance.
 
 ### Error isolation
 
-- Each top-level block is wrapped in an error boundary; one failing block does not affect the rest.
-- A failure placeholder shows the node type and source and reports through `onRenderError`.
-- Parse and prepare errors belong to the calling stage and are not handled by the view boundary.
+Views use an error boundary for each top-level block, allowing other blocks to remain visible when one fails. Failure placeholders include the node type and source snippet and report through `onRenderError`. Parse and preparation errors occur before the view renders and must be caught by the caller.
 
-## What the host must handle
+## Trust boundaries the host must maintain
 
-### Trusted code
+### Trusted components and plugins
 
-`components` and `semanticComponents` are host React code. Their rendered output does not pass through HAST sanitization, so review them like any other trusted React component and do not interpolate untrusted values into dangerous attributes.
+`components` and `semanticComponents` are host React code whose output does not pass through HAST sanitization. Do not put untrusted values into dangerous attributes. `handlers`, `wikitextPlugins`, and `rehypePlugins` are executable host code too. Their HAST output is sanitized, but the code itself still requires review.
 
-`handlers` produce HAST, while `wikitextPlugins` and `rehypePlugins` modify the semantic tree or HAST. Their output continues through the library's final sanitization and finalization stages. This reduces the risk from untrusted content, but these extensions are still executable host code and should be reviewed.
-
-Resolver results are data, not React output. Link and image URLs are validated by the library, and image authorization is checked during finalization. The host remains responsible for choosing the correct destination and avoiding disclosure of private resources.
+Resolvers return ordinary data. The library validates URLs and image authorization; the host must still decide whether destinations are correct and whether they expose private resources.
 
 ### Routing and media addresses
 
-Resolver URLs are protocol-checked, but whether they point to the right page or leak private resources is the host's decision. When integrating a router or media service:
-
-- Use trusted mappings or validated page titles.
-- Never interpolate unchecked user input into a position where `javascript:` could reach.
-- Add image CDN hosts to the CSP `img-src` directive.
+Generate page URLs from trusted mappings or validated titles. Do not insert unchecked user input into positions that could produce a `javascript:` URL. When using a remote image CDN, explicitly allow its hosts in CSP's `img-src` directive.
 
 ### Serialized snapshots
 
-`serializeWikitextRenderSnapshot` produces plain data. `restoreWikitextRenderSnapshot` validates the schema, structure, and budget and re-sanitizes, but you should still restore only snapshots from a trusted server or trusted cache. Never pass arbitrary third-party HAST to `WikitextView`.
+`serializeWikitextRenderSnapshot` produces plain data. `restoreWikitextRenderSnapshot` validates structural versions, snapshot shape, and node budgets, then re-sanitizes. Restore only snapshots from a trusted server or cache. Do not pass arbitrary third-party HAST directly to `WikitextView`.
 
-### Policy changes
+### Changing sanitization policy
 
-`policy` is the only adjustable security surface:
+The defaults target untrusted source. Expanding `extraTags` or reducing `stripTags` broadens the permitted output; enabling relative images changes media URL validation. `allowPluginImages` does not also authorize source HTML images. When enabling `allowSourceImages`, the parser configuration must also recognize `img` tags. Confirm your application's threat model before changing policy.
 
-- Widening `extraTags` or reducing `stripTags` expands what can be emitted.
-- `allowRelativeLinks` / `allowRelativeImages` change URL validation.
-- Allowing plugin images does not authorize images from source HTML. If you enable `allowSourceImages`, the site parser configuration must also recognize `img` tags.
+## Configure Content Security Policy
 
-Confirm your threat model before changing these; the defaults target untrusted wikitext.
-
-### CSP
-
-- The library does not depend on `eval`; `script-src` does not need to be loosened for it.
-- Inline styles keep only whitelisted declarations (color, font, alignment, size, border, spacing, and similar). Any declaration using `url()`, `expression()`, `var()`, `@import`, or `!important` is dropped whole and reported as `STYLE_DECLARATION_DROPPED`.
-- Styles never fetch remote resources. If CSP forbids inline styles via `style-src`, those declarations simply do not apply; no script runs.
-- If a resolver authorizes remote images, allow the relevant `img-src`.
-- External fonts or styles are governed by the host's own CSP.
+- The library does not depend on `eval`; no relaxation of `script-src` is needed.
+- Inline styles retain only allowlisted declarations, such as color, font, alignment, size, border, and spacing. Declarations containing `url()`, `expression()`, `var()`, `@import`, or `!important` are dropped in full and produce `STYLE_DECLARATION_DROPPED` diagnostics.
+- If a strict CSP forbids inline styles, those declarations will not apply, but they will not execute scripts. The host owns CSP rules for external fonts and styles.
+- For remote images authorized by `resolveImage`, `img-src` must allow the returned URL's host.
 
 ## Known boundaries
 
-- The security model covers DOM and URLs, not users leaving the site through legitimate external links.
-- Generated structures such as references, tables of contents, and categories carry no source `id` and cannot collide with host DOM.
-- Custom components can produce arbitrary React output; that is inside the host's trust boundary.
-- The parser is pinned to `wikiparser-node@2.2.2`; upgrading it requires re-reviewing the rendering and security baseline.
-- There is no built-in post-sanitize audit or CSP report integration; add those at the host level if needed.
+- This model protects DOM output and URL handling; it does not prevent users from following legitimate external links.
+- Generated structures use library-generated IDs rather than source IDs. Use distinct instance prefixes when mounting multiple views.
+- Custom components can return arbitrary React output and belong to the host's trust boundary.
+- The default parser is pinned to `wikiparser-node@2.2.2`; review rendering and security behavior again after upgrading it.
+- The library does not audit the final page or collect CSP reports. Add those integrations in the host if needed.
 
 ## Checklist
 
-- [ ] Import `react-wikitext/styles.css` and set the correct `lang` / `dir` on the container.
-- [ ] Wire `resolveLink` / `resolveImage` only where needed.
-- [ ] Review React component overrides, handlers, and plugins as trusted host code.
-- [ ] Check resolver destinations for correct routing and private-resource exposure.
+- [ ] Set the correct `lang` and `dir` on the container, and load images only when needed.
+- [ ] Review component overrides, handlers, and plugins as trusted code.
+- [ ] Check resolver destinations, permissions, and CSP hosts.
 - [ ] Restore serialized snapshots only from trusted sources.
-- [ ] Configure CSP and image hosts for your site.
-- [ ] Keep the default `policy` for untrusted input; do not loosen sanitization for styling.
+- [ ] Keep the default policy for untrusted input; do not loosen sanitization for styling.
+
+## Related
+
+- [Links and images](./links-and-images.mdx): routing and image resolvers.
+- [Template expansion](./templates.mdx): provider inputs, fallback, and supported syntax.
+- [Preparation `/hast`](../api/prepare.mdx): policy fields and diagnostics.

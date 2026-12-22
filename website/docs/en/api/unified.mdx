@@ -1,9 +1,11 @@
 ---
-title: unified
-description: Integrate wikitext processing into unified via createWikitextProcessor; the final sanitize stage is owned by the library.
+title: unified integration /unified
+description: Combine wikitext parsing, tree plugins, and final sanitization through a fixed-stage unified adapter.
 ---
 
-# unified
+# unified integration `/unified`
+
+This page documents `createWikitextProcessor` options, plugin stages, execution methods, and snapshot access. Use it to reuse plugin compositions; for one-off preparation, `prepareWikitext` is more direct.
 
 ```ts
 import { createWikitextProcessor, getWikitextSnapshot } from "react-wikitext/unified";
@@ -49,18 +51,24 @@ The return value is the same `WikitextRenderSnapshot` produced by `prepareWikite
 ## Options
 
 ```ts
+import type { Root } from "hast";
+import type { WikitextRoot } from "react-wikitext/ast";
+import type { WikitextParseOptions, WikitextParser } from "react-wikitext/parse";
+import type { WikitextPrepareOptions } from "react-wikitext/hast";
+import type { WikitextTreePlugins } from "react-wikitext/unified";
+
 interface WikitextProcessorOptions extends Omit<
   WikitextPrepareOptions,
   "wikitextPlugins" | "rehypePlugins"
 > {
   parser: WikitextParser;
   parseOptions?: WikitextParseOptions;
-  wikitextPlugins?: readonly unknown[];
-  rehypePlugins?: readonly unknown[];
+  wikitextPlugins?: WikitextTreePlugins<WikitextRoot>;
+  rehypePlugins?: WikitextTreePlugins<Root>;
 }
 ```
 
-Apart from `parser` and `parseOptions`, every field matches the [`prepareWikitext`](./prepare.mdx) prepare options: resolvers, `policy`, `labels`, `headingIdStrategy`, `toc`, and `handlers`. `toc` exists only in prepare settings; there is no separate finalize override.
+Plugin tree parameters can be typed as semantic `WikitextRoot` and HAST `Root`. `/unified` also exports `WikitextTreePlugin` and `WikitextTreeTransformer`. Apart from `parser` and `parseOptions`, all fields match the [`prepareWikitext`](./prepare.mdx) options: resolvers, `policy`, `labels`, `headingIdStrategy`, `toc`, and `handlers`. `toc` appears only in preparation options; there is no separate finalization override.
 
 - The parser must be supplied explicitly; `/unified` never loads `wikiparser-node` implicitly.
 - Options are validated at creation time; invalid values throw `WikitextPrepareError("PREPARE_FAILED")` immediately.

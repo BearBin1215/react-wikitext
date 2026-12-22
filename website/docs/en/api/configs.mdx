@@ -1,16 +1,18 @@
 ---
-title: configs
-description: MEDIAWIKI_CONFIG, createMediaWikiConfig, and ParserConfig.
+title: Parser configuration /configs
+description: Create site configuration for a parser using the default MediaWiki configuration or targeted overrides.
 ---
 
-# configs
+# Parser configuration `/configs`
+
+Use this entry to create a `ParserConfig` when adjusting namespaces, tags, or other site parsing rules. Resource budgets remain `/parse` options. Configuration is copied and fixed when the parser is created.
 
 ```ts
 import { MEDIAWIKI_CONFIG, createMediaWikiConfig } from "react-wikitext/configs";
 import type { ParserConfig, ParserConfigOverrides } from "react-wikitext/configs";
 ```
 
-`/configs` contains site config constants, a builder, and types only; it loads neither the parser nor React. Config is fixed when the parser is created; mutating the original object afterwards has no effect.
+`/configs` exports only site configuration constants, a builder, and types; it does not load the parser or React.
 
 ## Constants and builder
 

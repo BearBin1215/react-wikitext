@@ -1,29 +1,27 @@
 ---
-title: 常用配方
-description: 主题、链接与图片、模板卡片、文章目录与错误上报的可复制片段。
+title: 常见集成配方
+description: 通过可复用示例实现主题切换、模板卡片、独立目录与渲染错误上报。
 ---
 
-# 常用配方
+# 常见集成配方
 
-以下片段都只使用公开 API，省略了应用自身的错误处理与数据加载。组件覆盖、解析回调与插件属于可信代码，接入前请按[安全模型](./security.mdx)审查。
+本页收录适合嵌入现有应用的组合示例：主题跟随宿主状态、把未展开模板显示为卡片、从渲染快照生成侧栏目录，以及分别上报渲染和准备错误。站内路由与媒体接入见[链接与图片](./links-and-images.mdx)，模板求值见[模板展开](./templates.mdx)。
 
-## 站点主题与深色模式
+## 让主题跟随宿主状态
 
-库的样式由 CSS 变量驱动，容器上的 `class` 与属性都可以参与选择器：
+完整主题通过 CSS 变量定色。将状态放在宿主容器上，再用 CSS 将它映射到变量；这也适用于页面级深色模式。变量清单和样式入口见[样式与组件定制](./customization.mdx#样式)。
 
 ```css
 .wiki-article {
   --wikitext-text: #1f2328;
   --wikitext-accent: #0969da;
   --wikitext-border: #d0d7de;
-  --wikitext-placeholder-bg: #f6f8fa;
 }
 
 .wiki-article[data-theme="dark"] {
   --wikitext-text: #e6edf3;
   --wikitext-accent: #4493f8;
   --wikitext-border: #30363d;
-  --wikitext-placeholder-bg: #161b22;
 }
 ```
 
@@ -31,101 +29,38 @@ description: 主题、链接与图片、模板卡片、文章目录与错误上�
 import { Wikitext } from "react-wikitext";
 import "react-wikitext/styles.css";
 
-<Wikitext
-  source={source}
-  className="wikitext-theme wiki-article"
-  containerProps={{ "data-theme": theme }}
-/>;
-```
-
-同一份源码在浅色与深色下的效果：
-
-```tsx preview
-import { Wikitext } from "react-wikitext";
-import "react-wikitext/styles.css";
-
-const source = `'''主题示例'''
-'''正文'''、''强调'' 与 [[链接]]。
-
-{{Infobox|title=模板占位}}`;
-
-export default function Demo() {
+export function Article({ source, theme }: { source: string; theme: "light" | "dark" }) {
   return (
-    <div>
-      <div className="recipe-theme">
-        <Wikitext className="wikitext-theme" source={source} lang="zh-CN" />
-      </div>
-      <div className="recipe-theme recipe-theme--dark">
-        <Wikitext className="wikitext-theme" source={source} lang="zh-CN" />
-      </div>
-    </div>
+    <article className="wiki-article" data-theme={theme}>
+      <Wikitext className="wikitext-theme" source={source} lang="zh-CN" />
+    </article>
   );
 }
 ```
-
-变量清单见[样式与组件](./customization.mdx)。
-
-## 站内路由与图片 CDN
-
-把路由与媒体地址交给宿主，库只负责校验与渲染。把解析回调放在模块作用域，避免每次渲染重新准备：
-
-```tsx preview
-import { Wikitext } from "react-wikitext";
-import type { WikitextImageResolver, WikitextLinkResolver } from "react-wikitext/hast";
-import "react-wikitext/styles.css";
-
-const resolveLink: WikitextLinkResolver = (request) => {
-  if (request.kind !== "internal") return undefined;
-  if (request.page === undefined && request.fragment !== undefined) return undefined;
-  const page = request.page ?? request.target;
-  const fragment = request.fragment ? `#${request.fragment}` : "";
-  return { href: `/wiki/${encodeURIComponent(page)}${fragment}`, target: "_self" };
-};
-
-const resolveImage: WikitextImageResolver = (request) => ({
-  src: `https://placehold.co/240x120/png?text=${encodeURIComponent(request.name)}`,
-  alt: request.alt ?? request.name,
-});
-
-const source = `参见 [[示例页面]] 与 [[File:Example.png|thumb|图片说明]]。`;
-
-export default function Demo() {
-  return (
-    <Wikitext
-      className="wikitext-theme"
-      source={source}
-      lang="zh-CN"
-      prepareOptions={{ resolveLink, resolveImage }}
-    />
-  );
-}
-```
-
-返回值语义与策略见[链接与图片](./links-and-images.mdx)。
 
 ## 模板卡片
 
-不展开模板，但可以把调用显示成站点自己的卡片：
+未展开的模板可以通过语义组件替换外观。`WikitextFragment` 从同一份视图快照渲染参数节点；它必须接收当前文档中的原始节点对象，并在 `WikitextView` 的 Context 内运行。
 
-```tsx preview
+```tsx
 import { Wikitext } from "react-wikitext";
 import { WikitextFragment, type WikitextTemplateComponentProps } from "react-wikitext/view";
 import "react-wikitext/styles.css";
 
 function TemplateCard({ displayName, node }: WikitextTemplateComponentProps) {
   return (
-    <aside style={{ border: "1px solid #d0d7de", borderRadius: 8, padding: 12, margin: "8px 0" }}>
+    <aside className="template-card">
       <strong>{displayName}</strong>
       <WikitextFragment nodes={node.children} mode="block" />
     </aside>
   );
 }
 
-export default function Demo() {
+export function Article({ source }: { source: string }) {
   return (
     <Wikitext
       className="wikitext-theme"
-      source={"{{Infobox|title=示例|body=模板参数会显示在卡片里}}"}
+      source={source}
       lang="zh-CN"
       semanticComponents={{ template: TemplateCard }}
     />
@@ -133,13 +68,13 @@ export default function Demo() {
 }
 ```
 
-`WikitextFragment` 必须在 `WikitextView` 的 Context 内使用，并且只能渲染当前文档中的节点。
+如果模板需要计算结果而不是自定义占位外观，请使用 [`/expand`](./templates.mdx)。组件覆盖属于可信 React 代码，输出不会经过 HAST 清洗。
 
-## 文章目录
+## 从渲染快照生成侧栏目录
 
-目录不一定由库生成。需要站点侧栏时，直接读取渲染快照的 `headings`，并固定锚点策略：
+准备阶段会把标题信息写入渲染快照。用 `headings` 建立应用自己的目录，并与视图使用一致的标题锚点策略：
 
-```tsx preview
+```tsx
 import { useMemo } from "react";
 import { createWikiparser } from "react-wikitext/parse";
 import { prepareWikitext } from "react-wikitext/hast";
@@ -148,7 +83,7 @@ import "react-wikitext/styles.css";
 
 const parser = createWikiparser();
 
-function Article({ source }: { source: string }) {
+export function Article({ source }: { source: string }) {
   const prepared = useMemo(
     () => prepareWikitext(parser.parse(source), { headingIdStrategy: "mediawiki" }),
     [source],
@@ -165,29 +100,19 @@ function Article({ source }: { source: string }) {
           ))}
         </ol>
       </nav>
-      <WikitextView className="wikitext-theme" snapshot={prepared} />
+      <WikitextView className="wikitext-theme" snapshot={prepared} lang="zh-CN" />
     </div>
   );
 }
-
-const demoSource = `== 第一节 ==
-第一段内容。
-
-== 第二节 ==
-第二段内容。`;
-
-export default function Demo() {
-  return <Article source={demoSource} />;
-}
 ```
 
-- `mediawiki` 策略写入裸锚点，适合单实例页面。
-- 多实例页面用默认 `instance` 策略；在视图内部可以用 `useWikitextIds().toHref` 取得实际链接。
-- 页内自动目录仍然会生成；只想保留侧栏时，可以用宿主 CSS 隐藏 `.wikitext-toc`，或在源码层面使用 `__NOTOC__`。
+- `mediawiki` 策略生成裸锚点，适合单实例页面；多实例页面使用默认的 `instance` 策略，避免 id 冲突。
+- 若应用仍使用 `instance` 策略，应通过 `useWikitextIds().toHref()` 生成与视图前缀一致的片段链接。
+- 侧栏目录不会关闭正文自动目录。可以用 CSS 隐藏 `.wikitext-toc`，或在源码中写入 `__NOTOC__`。
 
-## 渲染失败上报
+## 分别上报渲染和准备错误
 
-视图按顶层块隔离失败；解析与准备的错误需要调用方捕获：
+视图通过 `onRenderError` 上报单个顶层块的渲染失败；解析和准备错误发生在视图渲染之前，需要在调用处捕获：
 
 ```tsx
 import type { WikitextParsedSnapshot } from "react-wikitext/ast";
@@ -222,11 +147,11 @@ function renderPrepared(document: WikitextParsedSnapshot, prepareOptions: Wikite
 />
 ```
 
-`labels.renderFailed` 控制块级占位的标题；错误码与处理方式见[错误与诊断](../api/errors.mdx)。
+`labels.renderFailed` 控制块级失败占位的标题；错误类、阶段和诊断字段见[错误与诊断](../api/errors.mdx)。
 
-## 相关
+## 继续阅读
 
-- [基本用法](./usage.mdx)：源码组件与显式管线。
-- [样式与组件定制](./customization.mdx)：CSS 变量、组件覆盖与文案。
-- [安全模型](./security.mdx)：组件覆盖与解析回调的可信边界。
-- [错误与诊断](../api/errors.mdx)：错误码与诊断字段。
+- [链接与图片](./links-and-images.mdx)：站内路由、图片授权与文件链接行为。
+- [样式与组件定制](./customization.mdx)：样式入口、CSS 变量、文案和扩展点。
+- [服务端与框架](./server-rendering.mdx)：在服务端准备快照并交给客户端渲染。
+- [安全模型](./security.mdx)：宿主组件、插件和快照的信任边界。

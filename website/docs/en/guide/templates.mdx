@@ -1,267 +1,120 @@
 ---
-title: Template expansion
-description: Expand supported templates and pure wikitext parser functions before parsing, using a host-provided template provider.
+title: Template Expansion
+description: Expand supported wikitext templates and pure functions using template source supplied by your application.
 ---
 
-# Template expansion
+# Template Expansion
 
-The default pipeline does not execute templates. Use the `/expand` compiler to expand supported templates and parser functions before parsing. The library never performs network requests; template sources come from the host. Offline content, bundled sources or preloaded template sets can use the template table provider; on-demand sources implement a custom provider.
+Default rendering preserves template calls as placeholders without inferring their results. This page explains how to call the optional `/expand` compiler before parsing, using application-supplied template source. The compiler does not connect to the MediaWiki API or execute Lua.
 
-## Basic usage
+## Choose how to supply templates
+
+Use a template-table provider for offline or preloaded content. Implement a custom provider when content must be fetched dynamically. To change placeholder appearance without expanding templates, use a [template card](./recipes.mdx#template-card).
+
+With either provider, compilation returns a parse snapshot that still needs preparation and rendering:
 
 ```tsx
 import { createTemplateTableProvider, createWikitextCompiler } from "react-wikitext/expand";
 import { prepareWikitext } from "react-wikitext/hast";
+import { createWikiparser } from "react-wikitext/parse";
 import { WikitextView } from "react-wikitext/view";
 import "react-wikitext/styles.css";
 
+const parser = createWikiparser();
 const provider = createTemplateTableProvider({
   key: "offline:example",
   revision: "templates-v1",
   templates: {
-    "Template:Note": "'''{{{1|default note}}}'''",
+    "Template:Note": "{{{1|Default note}}}",
     "Template:Empty": "",
   },
 });
-
 const compiler = createWikitextCompiler({ parser, provider });
 
-const compilation = await compiler.compile(
-  { key: "page:example", revision: "edit-1", text: "{{Note|offline}}{{Empty}}" },
-  { pageName: "Example" },
-);
-
-const prepared = prepareWikitext(compilation.snapshot);
-const view = <WikitextView className="wikitext-theme" snapshot={prepared} lang="en" />;
-```
-
-The preview below compares the default pipeline with the expanded result: the left side shows template placeholders, the right side the same source expanded by the compiler and prepared again.
-
-```tsx preview
-import { useEffect, useMemo, useState } from "react";
-import { createTemplateTableProvider, createWikitextCompiler } from "react-wikitext/expand";
-import { prepareWikitext, type WikitextRenderSnapshot } from "react-wikitext/hast";
-import { createWikiparser, parseWikitext } from "react-wikitext/parse";
-import { WikitextView } from "react-wikitext/view";
-import "react-wikitext/styles.css";
-
-const source = `'''Expansion''' replaces template calls with their source and parses the result again.
-
-{{Note|argument}}
-
-{{List}}
-
-{{#if:1|true branch|false branch}}`;
-
-const provider = createTemplateTableProvider({
-  key: "demo",
-  revision: "v1",
-  templates: {
-    "Template:Note": "'''Note:''' {{{1|missing}}}",
-    "Template:List": "* first\n* second",
-  },
-});
-
-const before = prepareWikitext(parseWikitext(source, { pageName: "Demo" }));
-const pane = { flex: 1, minWidth: 0 };
-const label = { margin: "0 0 8px", fontSize: 13, color: "#57606a" };
-
-export default function Demo() {
-  const compiler = useMemo(
-    () => createWikitextCompiler({ parser: createWikiparser(), provider }),
-    [],
+export async function renderArticle(source: string) {
+  const compilation = await compiler.compile(
+    { key: "page:example", revision: "edit-1", text: source },
+    { pageName: "Example" },
   );
-  const [after, setAfter] = useState<WikitextRenderSnapshot | null>(null);
-  const [status, setStatus] = useState("");
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    const controller = new AbortController();
-    compiler
-      .compile(
-        { key: "demo", revision: "1", text: source },
-        { pageName: "Demo", signal: controller.signal },
-      )
-      .then((compilation) => {
-        if (!controller.signal.aborted) {
-          setAfter(prepareWikitext(compilation.snapshot));
-          setStatus(
-            `status ${compilation.status}, ${compilation.snapshot.graph.invocations.length} invocations`,
-          );
-        }
-      })
-      .catch((reason) => {
-        if (!controller.signal.aborted) {
-          setError(reason instanceof Error ? reason.message : String(reason));
-        }
-      });
-    return () => controller.abort();
-  }, [compiler]);
-
-  return (
-    <div style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
-      <section style={pane}>
-        <p style={label}>Default pipeline: placeholders</p>
-        <WikitextView className="wikitext-theme" snapshot={before} lang="en" />
-      </section>
-      <section style={pane}>
-        <p style={label}>{error ? error : after ? `Expanded: ${status}` : "Expanding…"}</p>
-        {after ? <WikitextView className="wikitext-theme" snapshot={after} lang="en" /> : null}
-      </section>
-    </div>
-  );
+  const prepared = prepareWikitext(compilation.snapshot);
+  return <WikitextView className="wikitext-theme" snapshot={prepared} lang="en" />;
 }
 ```
 
-`compiler.compile`:
+The compiler has already reparsed the expanded source into an ordinary parse snapshot; do not call the parser again. The result also contains `status`, `dependencies`, and `stats` for cache invalidation and observation.
 
-1. Normalizes newlines and registers `input` / `normalized` text sources.
-2. Compiles only the page call structure and evaluates templates and functions in deterministic rounds.
-3. Fetches uncompiled templates in batches, compiles effective bodies and assembles expanded source with provenance pieces.
-4. Parses again and builds the semantic AST, returning a `WikitextCompilation` with `status`, `snapshot`, `dependencies` and `stats`.
+## Supply offline content with a template table
 
-The returned `snapshot` is already a normal parsed snapshot; **do not parse again**. Hand it to `prepareWikitext`.
+Template-table keys must match the parser-normalized requested title exactly. With the default config, `{{Box}}` requests `Template:Box`; keys with different casing do not match automatically. For other namespaces or custom parser configs, use the actual requested title.
 
-## Supported syntax and functions
+The provider validates and copies the table when created. To update template data, create a provider with a new revision rather than mutating the existing table. An empty string is a valid template and expands to nothing.
 
-The compiler executes only a supported subset of pure wikitext:
+A provider may have no template source and still handle pure wikitext functions such as `#if`. Calls without template source retain their original text and record `TEMPLATE_NOT_FOUND` by default. Setting `failureMode: "throw"` makes them throw instead.
 
-- Transclusion with anonymous, named, default and dynamic parameters.
-- Transclusion tags: omit `noinclude` content and keep `includeonly` content. When paired `onlyinclude` tags are present, transclude only those sections.
-- `#if`, `#ifeq`, `#switch`, `#iferror`, `#expr`, `#ifexpr`.
-- `#len`, `#sub`, `#replace`, `#titleparts`, `#padleft`, `#padright`, `#urlencode`, `#urldecode`.
-- `#lc`, `#uc`, `#lcfirst`, `#ucfirst`, `#trim`, `#tag`.
-- `{{!}}` and `{{=}}`.
+## Fetch templates from an application service
 
-When rendering a page directly, these tags follow the [page-view rules](./syntax-support.mdx#html-and-extension-tags).
-
-`#if` ignores comments. Even empty tags such as `<nowiki/>` and `<pre></pre>` make the condition true. `#ifeq` and `#switch` distinguish separate occurrences of protected markup, so `{{#ifeq:<nowiki/>|<nowiki/>|same|different}}` returns `different`.
-
-Conditions and selected branches lose surrounding ordinary spaces, tabs, and line breaks. They retain ideographic spaces (U+3000) and non-breaking spaces (U+00A0). A single ideographic space makes an `#if` condition true.
-
-`#expr` and `#ifexpr` follow MediaWiki operator precedence. `div` is an alias for `/`, and `%` is unsupported. The `round` operator rounds ties away from zero. For example, `{{#expr:-2.675 round 2}}` returns `-2.68`. The final `#expr` output uses at most 14 significant digits and rounds exact ties to an even last digit; values with a decimal exponent below `-4` or at least `14` use uppercase `E` scientific notation. Calculation errors and non-finite results produce `EXPRESSION_ERROR`.
-
-Template and function output keeps implicit newlines. Evaluation is lazy: template names, parameter names and conditions are evaluated only when their scope needs them. String lengths and slices count Unicode code points; source offsets remain UTF-16.
-
-These calls are preserved with diagnostics by default:
-
-- `#invoke` and Lua.
-- Transclusion modifiers such as `subst`.
-- Functions depending on site state or external runtime, such as `#ifexist` and `#time`.
-
-## Template table provider
+Fetch dynamic content through a custom provider. `open()` fixes the revision for a compilation. Forward the request's `AbortSignal` to network requests so compilation cancellation can stop fetching:
 
 ```ts
-const provider = createTemplateTableProvider({
-  key: "site:example",
-  revision: "templates-v1",
-  templates: {
-    "Template:Note": "Note",
-  },
-});
-```
+import type { WikitextTemplateProvider } from "react-wikitext/expand";
 
-- Keys are parser-normalized titles. With the default config, `{{Box}}` requests `Template:Box`; `Box` and `box` do not match.
-- Values must be strings; an empty string is a valid empty template.
-- The table is validated and copied once at construction and reused by later compilations. Update it by creating a new `revision`; do not mutate the old object.
-- Imports from other namespaces, or under a custom parser config, must use the exact full title that is requested.
-
-## Pure functions
-
-When only pure functions are involved, the table may be empty:
-
-```ts
-const compilation = await compiler.compile({
-  key: "page",
-  revision: "1",
-  text: "{{#if:1|yes|no}}",
-});
-```
-
-Without any template source, template calls are treated as missing: preserved with `TEMPLATE_NOT_FOUND`, or thrown with `failureMode: "throw"`.
-
-## Remote provider
-
-`open` returns a snapshot fixed for one compilation:
-
-```ts
 const provider: WikitextTemplateProvider = {
   key: "site:example",
   open() {
+    const revision = contentRevision;
     return {
       key: "site:example",
-      revision: contentRevision,
+      revision,
       async get(title, request) {
         const response = await fetch(`/api/templates/${encodeURIComponent(title)}`, {
           signal: request.signal,
         });
-        if (response.status === 404) {
-          return null; // definitely missing
-        }
-        if (!response.ok) {
-          throw new Error(`template fetch failed: ${response.status}`); // TEMPLATE_RESOLVE_FAILED
-        }
+        if (response.status === 404) return null;
+        if (!response.ok) throw new Error(`Template fetch failed: ${response.status}`);
         return { title, source: await response.text() };
       },
-      async getMany(titles) {
-        const response = await fetch("/api/templates/batch", {
-          method: "POST",
-          body: JSON.stringify(titles),
-        });
-        const payload = (await response.json()) as Record<string, string | null>;
-        return new Map(
-          titles.map((title) => [title, payload[title] ? { title, source: payload[title] } : null]),
-        );
-      },
       release() {
-        // release per-session auth or connections; called once after success, failure or cancellation
+        // Release connections or authentication resources used by this compilation.
       },
     };
   },
 };
 ```
 
-- `get` / `getMany` may be synchronous or return a Promise; pass `request.signal` to `fetch` so cancellation aborts requests.
-- `getMany` results may arrive in any order but must be indexed by title; missing titles are fetch failures.
-- Snapshot stability, one snapshot per compilation, and `null` / `undefined` semantics are in [Expansion `/expand`](../api/expand.mdx#template-provider).
+- A provider can implement `getMany` for batch reads. Results are matched by title and need not follow request order; omitting a requested title is a fetch failure.
+- `null` means a template does not exist. A thrown fetch error produces `TEMPLATE_RESOLVE_FAILED`. See the [`/expand` provider protocol](../api/expand.mdx#template-provider) for `undefined`, snapshot stability, and when `release()` runs.
+- The template service must enforce your application's access controls. Provider source is still untrusted wikitext and goes through normal rendering sanitization.
 
-## Scheduling and caching
+## Check supported syntax and fallback behavior
 
-Evaluation advances in deterministic rounds, untaken branches never trigger fetches, and caches cover fetch results, template syntax programs, and page syntax compilations. Cache keys, batch sizes, concurrency, and cancellation semantics live in [Expansion `/expand`](../api/expand.mdx#caching-and-scheduling).
+Expansion supports anonymous and named parameters, defaults, dynamic parameter names, and include tags: `noinclude` content is hidden, `includeonly` content is kept, and paired `onlyinclude` tags restrict inclusion to their contents. Supported pure wikitext functions include:
 
-## Sources and lookup
+- Conditions and expressions: `#if`, `#ifeq`, `#switch`, `#iferror`, `#expr`, `#ifexpr`.
+- Strings and titles: `#len`, `#sub`, `#replace`, `#titleparts`, `#padleft`, `#padright`, `#lc`, `#uc`, `#lcfirst`, `#ucfirst`, `#trim`.
+- URLs and tags: `#urlencode`, `#urldecode`, `#tag`, `{{!}}`, and `{{=}}`.
 
-```ts
-import { mapSourceSpan, locateRenderedNode, findRenderedNodes } from "react-wikitext/ast";
+`#invoke`, Lua, `subst`, and functions that depend on site state or external runtime data, such as `#ifexist` and `#time`, are not evaluated.
+With the default `failureMode: "preserve"`, unsupported calls stay unchanged in expanded source and compilation has `partial` status. Recoverable fetch failures and expression errors also retain diagnostics. With `failureMode: "throw"`, recoverable failures throw.
 
-const located = locateRenderedNode(compilation.snapshot, nodeId);
-const nodes = findRenderedNodes(compilation.snapshot, {
-  sourceId: compilation.snapshot.activeSourceId,
-  start: 0,
-  end: 10,
-});
-```
+### Syntax boundaries
 
-- The source graph records piece relations and invocation records across page input, LF text, template source, effective body, and expanded text; nested calls keep their own scope, parent, and every output occurrence.
-- Mapping precision, unmapped subranges, and coverage rules live in [Expansion `/expand`](../api/expand.mdx#source-graph-and-lookup).
+- `#if` ignores comments and trims ordinary ASCII whitespace, but treats full-width spaces as content, so a condition containing only a full-width space is true. Even when empty, `<nowiki/>` and `<pre></pre>` make the condition true.
+- `#ifeq` and `#switch` distinguish independently written opaque source fragments, so `{{#ifeq:<nowiki/>|<nowiki/>|equal|different}}` returns “different”.
+- Conditions and selected branches trim leading and trailing ordinary spaces, tabs, and newlines, while preserving full-width spaces (U+3000) and non-breaking spaces (U+00A0).
+- `#expr` / `#ifexpr` follow MediaWiki operator precedence. `div` aliases `/`; `%` is unsupported. The `round` operator rounds midpoint values away from zero: `2.5 round 0` returns `3`. Result formatting keeps at most 14 significant digits and uses ties-to-even at formatting midpoints: `12345678901234.5` formats as `12345678901234`. An effective decimal exponent below `-4` or at least `14` uses uppercase `E` notation. Calculation errors produce `EXPRESSION_ERROR`.
+- `#ifexpr` evaluates the condition and then expands only the selected branch. Templates in the other branch are not fetched.
+- Template and function output retains implicit newlines. String lengths and slicing use Unicode code points; source offsets still use UTF-16.
 
-## Failures and fallback
+See [Expansion `/expand`](../api/expand.mdx) for function parameters, resource budgets, and error structures.
 
-- By default a failed final parse falls back to the original snapshot with `status: "fallback"`; `attemptedSourceId` points at the abandoned expanded source.
-- With `failureMode: "throw"`, recoverable failures such as a missing template throw instead; budget limits, cancellation, and an incompatible parser always fail.
-- Preserved templates, functions and parameters keep rendering as placeholders, never as evaluated content; see [Rendering behavior](./rendering.mdx#syntax-output).
+Missing templates retain the call and a diagnostic by default. If the final expanded source cannot be parsed, the compiler returns the original parse snapshot with `fallback` status. `failureMode: "throw"` also throws for recoverable failures; budget overflows, cancellation, and incompatible parsers always fail. Preserved calls continue to render as default placeholders after fallback.
 
-Default budgets, cancellation semantics, and error codes live in [Expansion `/expand`](../api/expand.mdx) and [Errors and diagnostics](../api/errors.mdx).
+Compilation handles calls in a deterministic order and does not fetch templates in unselected branches. Caches cover fetched results, template syntax programs, and page syntax compilation. See the [`/expand` API](../api/expand.mdx) for cache keys, batch sizes, concurrency, and source mapping.
 
-## Limitations
-
-- Include filtering covers mixed and nested combinations with regression tests, but is not a full site-level tag state machine.
-- No Lua and no built-in site API client.
-- There is no option to configure title normalization; the parser decides the key, and hosts curate the table.
-- Categories, references and TOC in expanded output still follow normal rendering rules.
+Include tags are filtered in transclusion mode without implementing a complete site-level nested-tag state machine. The compiler has no title-normalization option; the application must normalize table keys if needed. Categories, references, and the TOC in expanded source are still generated during normal preparation.
 
 ## Related
 
-- [Expansion `/expand`](../api/expand.mdx): compiler options, provider protocol, caching, and error codes.
-- [Rendering behavior](./rendering.mdx): placeholder output for preserved calls.
-- [Security model](./security.mdx): the trust boundary for template sources and expanded results.
+- [Rendering behavior](./rendering.mdx#syntax-output): placeholders for unexpanded templates and functions.
+- [Security model](./security.mdx#template-expansion-remains-untrusted): trust boundaries for template source and compilation results.
+- [Expansion `/expand`](../api/expand.mdx): full options, provider protocol, caches, source graph, and errors.

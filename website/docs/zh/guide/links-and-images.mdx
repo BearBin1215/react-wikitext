@@ -1,139 +1,93 @@
 ---
 title: 链接与图片
-description: 用 resolveLink 与 resolveImage 接入站内路由、外部链接和媒体服务。
+description: 将 wiki 链接接入应用路由，并为文件内容配置经过校验的媒体地址。
 ---
 
 # 链接与图片
 
-库默认不映射站点路由，也不加载图片。链接与媒体地址由宿主决定；库只做校验、清洗与渲染。
+本页演示如何把 wiki 内链映射到应用路由，以及如何为文件节点提供图片地址。解析器只识别内容；站点路由、CDN 地址和资源是否存在都由宿主决定。
 
-## 链接
+## 将 wiki 内链映射到应用路由
 
-### 默认行为
+未配置时，跨页内链显示为不可导航的文本；外部 HTTP(S) 和 `mailto:` 链接按安全策略渲染，危险地址显示为拦截文本。当前页片段仍可跳转到当前视图的标题。
 
-| 链接类型                       | 默认输出                                                    |
-| ------------------------------ | ----------------------------------------------------------- |
-| 内部链接 `[[Page]]`            | 无法导航的 `<span class="wikitext-link">`，`title` 为页面名 |
-| 带标签外链 `[https://… label]` | 经过安全校验的 `<a>`，标签为 `label`                        |
-| 裸外链 `https://…`             | `<a>`，标签为 URL 文本                                      |
-| 无标签外链 `[https://…]`       | `<a>`，标签按文档顺序生成 `[N]`                             |
-| 省略页名的片段 `[[#Section]]`  | 指向当前视图标题的页内链接                                  |
-
-外链只允许 `http:`、`https:`、`mailto:`；无法安全解析的地址降级为被拦截的可读文本。绝对 HTTP(S) / mailto 外链默认带 `rel="nofollow"`，不写 `target`；需要新窗口时把 `policy.externalLinkTarget` 设为 `"_blank"`。
-
-内部链接的默认文字会解码一层百分号转义，并去掉前导冒号。例如 `[[A%20B]]` 显示 `A B`，`[[:Category:Foo]]` 显示 `Category:Foo`。显式标签和 `resolveLink` 收到的目标保留原有百分号编码。
-
-当链接标签中包含另一个链接时，外层链接在内层链接前结束，内层链接和其后的文字不会嵌入或重新包进外层链接。若内层链接位于标签开头，外层链接会保留空标签，不会臆造可见文字。链接中的脚注上标作为独立的导航单元输出，编号和回链保持可用。
-
-目标页与解析时的 `pageName` 等价的内部链接按 MediaWiki 自链接渲染：`a.mw-selflink.selflink` 不带地址，带片段时改为 `a.mw-selflink-fragment` 页内链接；这类链接不调用 `resolveLink`，`Special:` 命名空间除外。`[[#Section|跳转]]` 省略页名时同样指向当前视图内的标题，即使解析时没有 `pageName`。此时回调请求省略 `page` 并提供 `fragment`；回调返回 `undefined` 使用本地片段，返回地址可自定义路由，返回 `null` 则关闭导航。
-
-### resolveLink
+把 `resolveLink` 放在组件外，避免每次 React 渲染都重新准备文档：
 
 ```tsx
-import type { WikitextLinkResolver } from "react-wikitext/hast";
-
-const resolveLink: WikitextLinkResolver = (request) => {
-  if (request.kind === "internal") {
-    if (request.page === undefined && request.fragment !== undefined) return undefined;
-    const page = request.page ?? request.target.replace(/^:/u, "");
-    return {
-      href: `/wiki/${encodeURIComponent(page)}${request.fragment ? `#${request.fragment}` : ""}`,
-      target: "_self",
-    };
-  }
-  return undefined;
-};
-```
-
-其他返回值语义与额外链接目标见 [`/hast`](../api/prepare.mdx#解析回调)。解析回调只返回普通数据，不返回 React 元素；需要完全自定义链接外观与交互时，使用 [`semanticComponents.link`](../api/view.mdx#语义组件)。
-
-下面的示例为内部链接提供站内地址，外链沿用默认处理：
-
-```tsx preview
 import { Wikitext } from "react-wikitext";
+import type { WikitextLinkResolver } from "react-wikitext/hast";
 import "react-wikitext/styles.css";
 
-export default function Demo() {
+const resolveLink: WikitextLinkResolver = (request) => {
+  if (request.kind !== "internal") return undefined;
+  if (request.page === undefined && request.fragment !== undefined) return undefined;
+
+  const page = request.page ?? request.target.replace(/^:/u, "");
+  const fragment = request.fragment ? `#${request.fragment}` : "";
+  return { href: `/wiki/${encodeURIComponent(page)}${fragment}`, target: "_self" };
+};
+
+export function Article({ source }: { source: string }) {
   return (
     <Wikitext
       className="wikitext-theme"
-      source="参见 [[quick-start|快速开始]] 与 [https://example.com 示例站点]。"
+      source={source}
       lang="zh-CN"
-      prepareOptions={{
-        resolveLink: (request) => {
-          if (request.kind !== "internal") return undefined;
-          if (request.page === undefined && request.fragment !== undefined) return undefined;
-          const page = request.page ?? request.target.replace(/^:/u, "");
-          const fragment = request.fragment ? `#${request.fragment}` : "";
-          return { href: `/zh/guide/${encodeURIComponent(page)}${fragment}`, target: "_self" };
-        },
-      }}
+      prepareOptions={{ resolveLink }}
     />
   );
 }
 ```
 
-### 外部链接策略
+对回调请求按 `kind` 分支：`internal` 表示 wiki 页面，`external` 和 `bareExternal` 表示源码中的外链。回调返回地址会再次校验；返回 `undefined` 保留默认行为，返回 `null` 关闭导航。返回值结构见 [`/hast` 解析回调](../api/prepare.mdx#解析回调)。
 
-- `policy.allowRelativeLinks` 默认为 `true`，允许解析回调返回相对地址。
-- `policy.externalLinkTarget` 默认 `null`；设为 `"_blank"` 时外链写 `target="_blank"` 并追加 `noreferrer noopener`。
-- 相对链接在 `_blank` 下会加上 `noopener noreferrer`；最终整理会删除非法的 target 与未知的 `rel` 值。
+需要留意以下默认行为：
 
-## 图片
+- 与解析时 `pageName` 相同的页面按自链接输出，不调用 `resolveLink`；`Special:` 命名空间除外。
+- 省略页名的片段（例如 `[[#Section|跳转]]`）传入的请求没有 `page`，并带有 `fragment`。回调返回 `undefined` 时使用当前视图的本地片段。
+- 解析后的内部链接文字会解码一层百分号转义并去掉前导冒号；显式标签和回调收到的目标保留原有编码。
+- 链接标签中嵌套另一个链接时，输出会在嵌套边界截断，避免生成非法的嵌套 `<a>`；脚注标记仍作为独立导航单元保留。
 
-### 默认行为
+外链默认不设置 `target`，并使用 `rel="nofollow"`。如需新窗口，设置 `policy.externalLinkTarget: "_blank"`；库会添加 `noopener noreferrer`。允许相对链接的默认值和策略合并规则见[准备 API](../api/prepare.mdx#安全策略)。
 
-文件节点默认渲染为占位。缩略图、framed 与带水平对齐的图片使用块级 `figure`，并始终输出 `figcaption`；普通行内图片使用 `span`，说明文字不再显示，只用于 `alt` 与 `title`。没有 `resolveImage` 时不会生成 `<img>`，库也不会请求任何图片地址。没有可用 `link=` 时，若 `resolveLink` 返回 `File:{name}` 地址，图片会包在 `a.mw-file-description` 中。
+## 为 wiki 文件配置图片地址
 
-### resolveImage
+文件节点默认显示占位，不请求图片。只有 `resolveImage` 返回经过校验的地址后，库才会输出 `<img>`：
 
-```tsx
+```tsx preview
+import { Wikitext } from "react-wikitext";
 import type { WikitextImageResolver } from "react-wikitext/hast";
+import "react-wikitext/styles.css";
+
+const source = "[[File:Example.png|thumb|图片说明]] [[File:Diagram.png|thumb|另一张图片]]";
 
 const resolveImage: WikitextImageResolver = (request) => ({
-  src: `https://example.com/wiki/${encodeURIComponent(request.name)}`,
+  src: `https://placehold.co/240x120/png?text=${encodeURIComponent(request.name)}`,
   alt: request.alt ?? request.name,
   ...(request.width === undefined ? {} : { width: request.width }),
   ...(request.height === undefined ? {} : { height: request.height }),
 });
-```
-
-- 返回 `null` 或 `undefined` 保持占位；返回对象才授权图片资源。
-- `src` 只允许 `http:` / `https:`；需要相对图片时显式设置 `policy.allowRelativeImages: true`。
-- `request` 提供 `name`、`parameters`、解析出的 `width` / `height`、`alt` 与 `caption`。
-- `resolveImage` 对每个文件节点（以及 `<gallery>` 中的每一行）各调用一次；源码中有多个图片时，根据 `request.name` 返回各自的地址。
-- 宽高最终限制在 1–4096；解析回调返回的值优先。
-- 生成的 `<img>` 固定带 `loading="lazy"` 与 `decoding="async"`。
-- `alt` 依次取 `resolveImage` 返回的 `alt`、`alt=` 参数、说明文字纯文本，最后回退到文件名。
-
-下面的示例并排展示默认占位与授权后的图片：
-
-```tsx preview
-import { Wikitext } from "react-wikitext";
-import "react-wikitext/styles.css";
-
-const source = `[[File:Example.png|thumb|图片说明]] [[File:Diagram.png|thumb|另一张图片]]`;
-const pane = { flex: 1, minWidth: 0 };
 
 export default function Demo() {
   return (
-    <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
-      <section style={pane}>
-        <p>默认：只显示占位</p>
+    <div
+      style={{
+        display: "grid",
+        gap: 16,
+        gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+      }}
+    >
+      <section>
+        <h2>默认占位</h2>
         <Wikitext className="wikitext-theme" source={source} lang="zh-CN" />
       </section>
-      <section style={pane}>
-        <p>授权后：生成 img</p>
+      <section>
+        <h2>授权后加载</h2>
         <Wikitext
           className="wikitext-theme"
           source={source}
           lang="zh-CN"
-          prepareOptions={{
-            resolveImage: (request) => ({
-              src: `https://placehold.co/240x120/png?text=${encodeURIComponent(request.name)}`,
-              alt: request.alt ?? request.name,
-            }),
-          }}
+          prepareOptions={{ resolveImage }}
         />
       </section>
     </div>
@@ -141,47 +95,20 @@ export default function Demo() {
 }
 ```
 
-### 文件说明与链接
+回调按文件节点调用，画廊中每一行也单独调用。返回 `null` 或 `undefined` 会保留占位；返回对象才授权资源。图片地址默认只允许绝对 HTTP(S)，需要相对地址时显式启用 `policy.allowRelativeImages`。宽高会限制在 1–4096；`alt` 依次取回调值、`alt=` 参数、说明文字纯文本，最后回退到文件名。
 
-- 说明优先取显式 `caption=`，否则取未命名说明；说明中的链接、模板占位会递归渲染。
-- 文件参数 `link=` 与 MediaWiki 一致：空值不生成链接（行内图片没有可见说明时，说明文字成为包装 `span` 的 `title` 提示）；URL 与协议相对地址作为外链地址（可被 `resolveLink` 改写，锚点不带 `mw-file-description`）；其余值按内部标题解析并经过 `resolveLink`，`title` 在没有可见说明时取说明文字，否则取目标页标题。`class=` 作为附加类名。
-- 链接、重定向、分类底栏与文件 `link=` 的 `title` 使用 MediaWiki 风格标题文本：下划线与连续空白折叠为单个空格、去掉前导冒号、首字母大写。
-- 行内文件使用 `<span>`，块级文件使用 `<figure>`；`mw-halign-*` 按对齐参数输出。
-- `mw-default-size` 按 wikitext 是否写了有效宽度决定：未写且格式不是 framed/manualthumb 时输出，解析回调提供的宽度不影响该判断。
+图片输出固定带 `loading="lazy"` 和 `decoding="async"`。源码 HTML 图片与插件插入的图片分别受 `allowSourceImages` 和 `allowPluginImages` 控制，默认都关闭；解析回调授权的图片不能被插件策略替代。完整授权规则见[安全模型](./security.mdx#图片授权)。
 
-## 授权与安全
+## 控制文件说明和链接
 
-准备阶段会记录解析回调实际返回并通过校验的图片地址。最终整理时：
+- 显式 `caption=` 优先于未命名说明。块级文件（缩略图、framed 或指定水平对齐）使用 `figure` 与 `figcaption`；行内文件使用 `span`，不显示说明文字，但会用它补充 `alt` 和 `title`。
+- 文件参数 `link=` 为空时不生成链接；URL 和协议相对地址作为外链，其余值作为内部标题并经过 `resolveLink`。没有 `link=` 时，只有解析回调提供 `File:{name}` 地址才会生成文件说明页链接。
+- 说明中出现链接或模板占位时会递归渲染。`class=` 可增加类名；标题文本采用 MediaWiki 风格规范化。
 
-- 未授权的 `<img>` 会被删除；有 `alt` 时保留文本，并产生 `UNAUTHORIZED_IMAGE` 诊断。解析回调返回的图片使用 `authorizedImages`，源码 HTML 使用 `policy.allowSourceImages`，插件产物使用 `policy.allowPluginImages`。
-- 插件不能通过插入任意 `<img>` 绕过默认不出图策略。
-- URL 在写入属性前会先进行实体解码、去除控制字符，再按协议白名单校验。
+文件参数与媒体 DOM 的完整规则见[渲染行为](./rendering.mdx#文件与图片)；需要替换链接或文件组件时见[样式与组件定制](./customization.mdx#组件覆盖)。
 
-需要预先处理 URL 时，可以使用 `/hast` 导出的 `sanitizeHref`、`sanitizeImageUrl` 与 `sanitizedAttributesToProps`。库在最终阶段仍会再次校验。
+## 相关 API 与安全边界
 
-## 策略与组件
-
-如果只需要调整默认策略，不需要接入解析回调：
-
-```tsx
-<Wikitext
-  className="wikitext-theme"
-  source={source}
-  prepareOptions={{
-    policy: {
-      externalLinkTarget: null,
-    },
-  }}
-/>
-```
-
-`policy` 与默认值做单层浅合并；`extraTags`、`stripTags` 是整体替换，不会追加。需要保留默认数组时以 `DEFAULT_PREPARE_POLICY` 为基准展开。
-
-链接与文件的最终外观可以通过 [HTML 组件或语义组件](./customization.mdx#组件覆盖) 自定义。自定义组件属于可信代码，输出不再经过库清洗。
-
-## 相关
-
-- [渲染行为](./rendering.mdx#语法输出)：链接与文件的默认输出。
-- [样式与组件定制](./customization.mdx)：组件覆盖与文案。
-- [准备 `/hast`](../api/prepare.mdx#解析回调)：`resolveLink` / `resolveImage` 的完整签名。
-- [安全模型](./security.mdx)：URL 校验与图片授权。
+- [`/hast` 解析回调](../api/prepare.mdx#解析回调)：请求与返回字段、resolver 上下文。
+- [安全模型](./security.mdx)：URL 协议、图片授权与宿主路由的责任边界。
+- [视图组件 `/view`](../api/view.mdx#组件覆盖)：使用组件覆盖自定义链接和文件外观。

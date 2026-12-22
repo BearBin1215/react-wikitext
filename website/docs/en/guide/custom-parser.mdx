@@ -1,11 +1,11 @@
 ---
-title: Custom parsers
-description: Wire another parser through an adapter, create it from /ast, and reuse preparation and rendering.
+title: Use a Custom Parser
+description: Connect an existing wikitext parser to semantic processing, preparation, and React rendering.
 ---
 
 # Custom parsers
 
-The default parser is `wikiparser-node@2.2.2`. If a host already has another wikitext parser, an adapter can convert its output into the source syntax tree this library defines, reusing the semantic AST, preparation, HAST, and React rendering.
+If your application already uses another wikitext parser or needs custom syntax recognition, an adapter can convert its output into the source syntax tree `react-wikitext` expects. This page describes the tree format, validation, and rendering integration; `/parse` still provides the default parser.
 
 ## Create the factory
 
@@ -13,9 +13,9 @@ The default parser is `wikiparser-node@2.2.2`. If a host already has another wik
 import { createWikitextParser, type WikitextParserAdapter } from "react-wikitext/ast";
 ```
 
-`/ast` loads neither the default parser nor React. `/parse` re-exports the same factory, but importing it initializes the default IIFE; do not import it when you only need a custom adapter.
+`/ast` provides a custom parser factory without loading React or the default parser. `/parse` re-exports the same factory, but importing it initializes the default IIFE; import from `/ast` when using only a custom adapter.
 
-The adapter only maps source to the syntax tree. Source normalization, budget merging, semantic AST construction, diagnostics, and `meta` are handled by the factory. `context.limits` provides the effective `maxSyntaxNodes` and `maxDepth` so adapters can stop early.
+The adapter converts source into a syntax tree. The factory handles source normalization, budget merging, semantic AST construction, diagnostics, and `meta`. `context.limits` contains merged `maxSyntaxNodes` and `maxDepth` values that the adapter can use to stop parsing early.
 
 ## Syntax tree shape
 
@@ -31,7 +31,7 @@ The returned root is a `WikitextSyntaxRoot`; every node has:
 | `attributes` | `{ name, value, range }[]`; use an empty array when there are none                                            |
 | `children`   | Child array; use an empty array when there are none                                                           |
 
-The factory validates the root, finite ranges, position consistency, and the node/depth budgets. An invalid tree throws `WikitextParseError`; adapter exceptions are wrapped as `PARSE_FAILED` with the original `cause`.
+The factory validates the root, finite ranges, position consistency, and node and depth budgets. An invalid tree returned by the adapter throws `WikitextParseError`; exceptions thrown by the adapter are wrapped as `PARSE_FAILED`, with the original exception in `cause`.
 
 The semantic stage reuses the default adapter's token vocabulary, for example:
 
@@ -43,7 +43,7 @@ Syntax that is not represented with these tokens gets no semantic structure; tha
 
 ## Complete example
 
-The adapter below only recognizes `== Heading ==`, `[[Target|Label]]`, and plain paragraphs. It is a complete adapter and fairly long; the wiring steps follow the example, so you can skip there first and come back for the parsing details.
+The following adapter recognizes only `== Heading ==`, `[[Target|Label]]`, and plain paragraphs. The complete example shows how to connect the adapter through React rendering; if you only need the call sequence, skip to “Parse, prepare, and render” below.
 
 ```tsx preview
 import {
@@ -187,11 +187,11 @@ export default function Demo() {
 
 ## Parse, prepare, and render
 
-The preview above registers the adapter with `createWikitextParser` and passes its result through `prepareWikitext` to `WikitextView`. Preparation and rendering are shared with the default parser; `document.meta.parser` / `parserVersion` come from the adapter.
+The example registers the adapter with `createWikitextParser`, then passes its output to `prepareWikitext` and `WikitextView`. Snapshots from custom parsers use the same preparation and rendering pipeline as snapshots from the default parser. `document.meta.parser` and `parserVersion` record adapter-provided information.
 
 ## Boundaries
 
-- The library does not promise that any syntax tree becomes full wikitext semantics; only the default adapter's token vocabulary is guaranteed.
+- `react-wikitext` does not promise that arbitrary syntax trees can become complete wikitext semantics; the semantic stage recognizes the token types actually used by the default adapter.
 - Ranges must use the LF-normalized source. Do not convert CRLF early or return offsets from the original text.
 - Adapters are trusted code. Their nodes still go through sanitization, but they must not fabricate source positions.
 - To expand templates, pass the same parser to [`/expand`](../api/expand.mdx); the expanded result is still wikitext and is parsed again.

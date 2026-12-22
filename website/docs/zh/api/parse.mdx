@@ -5,6 +5,8 @@ description: 默认解析器、解析选项、预算、自定义适配器与解�
 
 # 解析 `/parse`
 
+本页参考 `/parse` 的默认解析入口、解析器工厂、资源预算和返回快照。已有其他解析器的应用应从 [`/ast`](./ast.mdx) 使用纯 `createWikitextParser` 工厂，避免加载默认解析器。
+
 ```ts
 import {
   createWikiparser,
@@ -25,7 +27,7 @@ const document = parseWikitext(source, {
 });
 ```
 
-使用默认配置的共享解析器，适合一次性解析或简单场景。
+使用默认配置的共享解析器完成一次解析。需要固定站点配置或复用解析器实例时，使用 `createWikiparser`。
 
 ## createWikiparser
 

@@ -5,6 +5,8 @@ description: createWikitextCompiler 的选项、模板 provider、编译结果�
 
 # 展开 `/expand`
 
+此入口提供模板展开编译器与 provider 类型，适用于在解析前处理应用提供的模板源码。编译结果中的 `snapshot` 是解析快照，可继续交给 `/hast`；编译器不加载默认解析器或 React，必须由宿主注入 parser。它只求值受支持的纯 wikitext 子集，未支持函数、Lua 与 modifier 在 `failureMode: "preserve"` 下保留原文并产生 `partial` 状态。
+
 ```ts
 import {
   createWikitextCompiler,
@@ -13,9 +15,7 @@ import {
 } from "react-wikitext/expand";
 ```
 
-`/expand` 提供可复用的编译器：模板展开在带来源信息的任务图中执行，缓存归编译器实例管理，输出、诊断与 DOM 定位共用同一份来源图。它不加载解析器与 React，`parser` 由宿主注入。
-
-编译器只执行已支持的纯 wikitext 子集：受支持的解析器函数与模板；未支持函数、Lua 与 modifier 在 `failureMode: "preserve"` 下原样保留，状态为 `partial`。
+`/expand` 提供可复用编译器。模板展开在带来源信息的调用图中执行；输出、诊断与 DOM 定位共用来源图，缓存由编译器实例管理。
 
 ## 基本用法
 

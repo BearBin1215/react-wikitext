@@ -1,11 +1,11 @@
 ---
 title: How It Works
-description: The pipeline, the two snapshot types, entry loading boundaries, and semantic normalization.
+description: How parsing, preparation, and React rendering work together, and when to separate these stages.
 ---
 
 # How It Works
 
-The library splits rendering into stages that can be deployed separately. Understanding the pipeline and the two snapshots makes it obvious when to use the root entry and when to parse on the server.
+`react-wikitext` separates source parsing, content preparation, and React rendering into independently deployable stages. This page describes each stage's inputs, outputs, and snapshot boundaries so you can choose the root entry or move parsing and preparation to a server, Worker, or cache.
 
 ## Pipeline
 
@@ -21,12 +21,12 @@ source
 /view ─▶ React
 ```
 
-| Stage       | Entry                                                      | Input                                   | Output                                            | Required         |
-| ----------- | ---------------------------------------------------------- | --------------------------------------- | ------------------------------------------------- | ---------------- |
-| Expansion   | `/expand`                                                  | Source, page name and template provider | Compilation whose `snapshot` is a parsed snapshot | Optional         |
-| Parsing     | `/parse` (`/ast` provides the factory for custom adapters) | Source                                  | `WikitextParsedSnapshot`                          | Yes              |
-| Preparation | `/hast`                                                    | Parse snapshot                          | `WikitextRenderSnapshot`                          | Before rendering |
-| Rendering   | `/view`, root entry                                        | Render snapshot                         | React elements                                    | To render        |
+| Stage       | Entry                                                                                        | Input                                   | Output                                            | Required         |
+| ----------- | -------------------------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------------------- | ---------------- |
+| Expansion   | `/expand`                                                                                    | Source, page name and template provider | Compilation whose `snapshot` is a parsed snapshot | Optional         |
+| Parsing     | `/parse` (`/ast` only provides a custom parser factory; it does not load the default parser) | Source                                  | `WikitextParsedSnapshot`                          | Yes              |
+| Preparation | `/hast`                                                                                      | Parse snapshot                          | `WikitextRenderSnapshot`                          | Before rendering |
+| Rendering   | `/view`, root entry                                                                          | Render snapshot                         | React elements                                    | To render        |
 
 `compilation.snapshot` is already a parsed snapshot. Do not parse it again; pass it to `prepareWikitext`. `/parse` is not called separately when `/expand` is used: the compiler's final parse is the snapshot.
 
@@ -36,7 +36,7 @@ source
 - **Optional content compilation:** `/expand` uses a host provider and processes only a supported subset of pure wikitext templates and functions. It does not execute Lua or read site state.
 - **Optional runtime tools:** `/worker`, `/preview`, and `/devtools` provide execution, scheduling, and inspection helpers when an application needs them.
 
-The stages share snapshot types, but an application can use the core render path without enabling template compilation or the runtime tools. The library does not fetch template source on its own.
+Results pass between stages through snapshots. An application can use the core render path without enabling template compilation or runtime tools. The application supplies template source; the library does not fetch it.
 
 ## Two snapshots
 
@@ -63,7 +63,7 @@ Queries must use the right snapshot: do not look up ids from a render snapshot i
 
 Parsing is expensive, while preparation options change often. Cache the parse snapshot and prepare it again with different resolvers, images, labels, or plugins instead of reparsing. Server preparation and client rendering use the same snapshot: the client loads no parser and reruns no plugins.
 
-Preparation works on a cloned tree, so the parse snapshot stays read-only. Snapshots are plain data: they can be cached, sent through a worker, or transferred over the network, and restore functions revalidate structure and budgets. The source graph travels with the snapshot, so locations survive template expansion, CRLF normalization, and plugin rewrites.
+Preparation works on a cloned tree, so the original parse snapshot stays read-only. Snapshots are plain data: they can be cached, sent through a worker, or transferred over the network, and restore functions revalidate structure and budgets. Both snapshots include a source graph linking original input, normalized text, and its pieces. Semantic nodes, diagnostics, and HAST properties share text sources and spans, preserving locations through template expansion, CRLF normalization, and plugin rewrites.
 
 :::note
 Preparation is not an optional "touch-up" step. It determines the final HAST content and the security boundary; handing unprocessed HAST to the view is unsupported.
@@ -81,13 +81,13 @@ Each output can be traced back to its source, which makes issues easier to debug
 
 ## Entry boundaries
 
-[Entry points](../api/index.mdx#subpaths) lists each subpath's contents, whether it loads a parser or React, and its typical use. For a symbol-by-symbol list, see the export notes on each entry page.
+[Entry points](../api/index.mdx#public-subpaths) lists each subpath's contents, whether it loads a parser or React, and its typical use. For a symbol-by-symbol list, see the export notes on each entry page.
 
 :::warning
 
 - React entries use hooks such as `useId` and `useMemo`, so they only run in Client Components.
-- The root entry, `/view`, `/preview`, and `/devtools` ship a `"use client"` directive, so they work directly in Next.js App Router and similar environments.
-- On the server and at build time, use React-free entries such as `/parse`, `/expand`, and `/hast`; use `/worker` inside a Worker.
+- The root entry, `/view`, `/preview`, `/worker`, and `/devtools` ship a `"use client"` directive. In environments with React Server Components boundaries, such as Next.js App Router, import these entries from client modules; `/worker` is for Worker execution contexts.
+- For server and build-time parsing, expansion, and preparation, use React-free entries such as `/parse`, `/expand`, and `/hast`.
   :::
 
 ## Glossary

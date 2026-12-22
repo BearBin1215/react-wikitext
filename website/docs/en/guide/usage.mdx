@@ -1,11 +1,20 @@
 ---
 title: Basic Usage
-description: Source component, explicit pipeline, async plugins, and component overrides.
+description: Choose the source component or explicit pipeline, then add async plugins and custom components.
 ---
 
 # Basic Usage
 
-The library supports a source component and an explicit pipeline: the source component is for direct rendering, while the explicit pipeline separates parsing, preparation, and rendering for servers, caches, workers, and async work. See [How it works](./concepts.mdx) for how the outputs and entries relate.
+This page introduces two integration paths: use the source component for routine client rendering, or call parsing, preparation, and the view explicitly to integrate a server, cache, Worker, or async plugin. See [How it works](./concepts.mdx) for stage and snapshot boundaries.
+
+## Choose an integration path
+
+| Requirement                          | Integration                                                                    |
+| ------------------------------------ | ------------------------------------------------------------------------------ |
+| Render source directly on the client | Root `Wikitext` component, which parses and prepares synchronously             |
+| Parse or prepare outside React       | Combine `/parse`, `/hast`, and `/view` explicitly                              |
+| Use async plugins                    | Call `prepareWikitextAsync` before rendering, then pass the result to the view |
+| Change presentation only             | Pass an existing `WikitextRenderSnapshot` to `WikitextView`                    |
 
 ## Source component
 
@@ -75,7 +84,7 @@ export const parser = createWikiparser({
 
 ## Reusing prepared output
 
-Preparation reruns plugins, HAST conversion, and sanitization. When only presentation components change, reuse the existing render snapshot:
+Preparation reruns plugins, HAST conversion, and sanitization. When parse inputs and prepare options stay the same and only presentation components change, reuse the existing render snapshot:
 
 ```tsx
 import type { WikitextRenderSnapshot } from "react-wikitext/hast";

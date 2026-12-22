@@ -5,7 +5,7 @@ description: Error classes, error codes, diagnostic fields, and handling advice.
 
 # Errors and diagnostics
 
-The library separates two kinds of signals:
+Errors stop the current call; diagnostics describe content degradation or an isolated issue and usually do not block page rendering. The library separates two kinds of signals:
 
 - **Errors** (`Error`): the current call cannot continue, so it throws; the caller must catch it.
 - **Diagnostics** (`WikitextDiagnostic`): a local problem or degradation recorded on the snapshot; it does not abort rendering.

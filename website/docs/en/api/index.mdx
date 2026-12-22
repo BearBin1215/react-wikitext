@@ -1,60 +1,64 @@
 ---
-title: Entry Points
-description: Subpath capabilities, loading boundaries, and the difference between parse and render snapshots.
+title: Entry points
+description: Choose a public react-wikitext entry for a rendering task and understand snapshot and style-import boundaries.
 ---
 
-# Entry Points
+# Entry points
 
-Capabilities are split by subpath so hosts can load only what they need. The root entry is the main entry; `react-wikitext/view` is a lightweight entry that does not load the parser. See [How it works](../guide/concepts.mdx) for the pipeline stages, the optional expansion step, and the two snapshot types.
+This page maps public subpaths to common tasks and their loading boundaries. Use the root entry to render source directly on the client. Combine subpaths when preparing snapshots outside React, parsing independently, or adding optional processing.
 
-## Subpaths
+## Choose an entry by task
 
-| Subpath                                     | Contents                                                                                                                               | Loads parser                 | Loads React |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | ----------- |
-| [`react-wikitext`](./react.mdx)             | `Wikitext`, `WikitextView`, `WikitextFragment`, context hooks, component types, selected semantic types                                | Yes                          | Yes         |
-| [`react-wikitext/ast`](./ast.mdx)           | Semantic model, queries, helpers, pure parser factory, source normalization, serialization                                             | No                           | No          |
-| [`react-wikitext/parse`](./parse.mdx)       | Default parser, `parseWikitext`, parse options, parse errors                                                                           | Yes                          | No          |
-| [`react-wikitext/expand`](./expand.mdx)     | `createWikitextCompiler`, template providers, compilation types and errors                                                             | No (parser injected)         | No          |
-| [`react-wikitext/preview`](./preview.mdx)   | `useWikitextPreview`, executor protocol, worker transport                                                                              | No                           | Yes         |
-| [`react-wikitext/worker`](./worker.mdx)     | `createWikitextWorkerHandler`, `attachWikitextWorker`, message protocol                                                                | No (parser injected)         | No          |
-| [`react-wikitext/hast`](./prepare.mdx)      | `prepareWikitext`, `prepareWikitextAsync`, resolvers, policy, labels, heading strategies, URL utilities, render snapshot serialization | No                           | No          |
-| [`react-wikitext/unified`](./unified.mdx)   | `createWikitextProcessor`, a fixed-order unified integration (not the full Processor lifecycle)                                        | No (parser must be injected) | No          |
-| [`react-wikitext/view`](./view.mdx)         | `WikitextView`, `WikitextFragment`, context hooks, component types                                                                     | No                           | Yes         |
-| [`react-wikitext/configs`](./configs.mdx)   | `MEDIAWIKI_CONFIG`, `createMediaWikiConfig`, `ParserConfig`                                                                            | No                           | No          |
-| [`react-wikitext/devtools`](./devtools.mdx) | `AstTree`, `NodeInspector`, node range/source queries, selection restore helpers, and debug label types                                | No                           | Yes         |
-| `react-wikitext/styles.css`                 | Full theme and library interfaces, including variables; enabled by `wikitext-theme`                                                    | —                            | —           |
-| `react-wikitext/components.css`             | Library interfaces only, including variables; enabled by `wikitext-ui`, preserving host body styles                                    | —                            | —           |
-| `react-wikitext/tokens.css`                 | Theme variables only; import when overriding variables without duplicating view styles                                                 | —                            | —           |
-| `react-wikitext/devtools.css`               | Debug component styles; includes theme variables                                                                                       | —                            | —           |
+| Task                                                            | Recommended entry                               | Notes                                                                                                                                   |
+| --------------------------------------------------------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Render source directly on the client                            | `react-wikitext`                                | `Wikitext` parses, prepares, and renders the source.                                                                                    |
+| Display an existing render snapshot                             | `react-wikitext/view`                           | Does not load a parser; use for server-prepared snapshots, cached results, or lightweight client rendering.                             |
+| Parse source or customize parser configuration                  | `react-wikitext/parse`                          | Provides the default parser and `parseWikitext`.                                                                                        |
+| Inspect the AST or source locations                             | `react-wikitext/ast`                            | Provides node types, queries, source mapping, and serialization helpers; its custom parser factory does not include the default parser. |
+| Prepare a parse snapshot for safe rendering                     | `react-wikitext/hast`                           | Runs semantic plugins, HAST plugins, and final sanitization.                                                                            |
+| Expand templates when needed                                    | `react-wikitext/expand`                         | Uses template source supplied by the host; does not fetch over the network or execute Lua.                                              |
+| Use unified-style plugin stages                                 | `react-wikitext/unified`                        | Fixed-order adapter; it does not implement the full unified Processor lifecycle.                                                        |
+| Configure parser rules, links, and media URLs                   | `react-wikitext/configs`, `react-wikitext/hast` | Site configuration is for parsing; link and image resolvers belong to preparation.                                                      |
+| Run work in a Worker, schedule editor previews, or inspect ASTs | `/worker`, `/preview`, `/devtools`              | Optional tools; none is required for basic rendering.                                                                                   |
 
-The root entry does not export the parse, expand, hast, unified, or devtools entry APIs; import them from the corresponding entries.
+## Public subpaths
 
-## Parse and render snapshots
+| Subpath                                     | Main exports                                                                                                  | Loads parser                  | Loads React |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ----------------------------- | ----------- |
+| [`react-wikitext`](./react.mdx)             | `Wikitext`, view components, context hooks, component types, and selected semantic types                      | Yes                           | Yes         |
+| [`react-wikitext/view`](./view.mdx)         | `WikitextView`, `WikitextFragment`, context hooks, and component types                                        | No                            | Yes         |
+| [`react-wikitext/parse`](./parse.mdx)       | `createWikiparser`, `parseWikitext`, parser types, and parse errors                                           | Yes                           | No          |
+| [`react-wikitext/ast`](./ast.mdx)           | AST model, queries, source graph, pure parser factory, and serialization helpers                              | No                            | No          |
+| [`react-wikitext/hast`](./prepare.mdx)      | `prepareWikitext`, `prepareWikitextAsync`, preparation options, sanitizers, and render snapshot serialization | No                            | No          |
+| [`react-wikitext/expand`](./expand.mdx)     | `createWikitextCompiler`, template providers, compilation types, and errors                                   | No; host injects parser       | No          |
+| [`react-wikitext/unified`](./unified.mdx)   | `createWikitextProcessor` and a fixed-order unified adapter                                                   | No; host injects parser       | No          |
+| [`react-wikitext/configs`](./configs.mdx)   | MediaWiki configuration constants, builder, and types                                                         | No                            | No          |
+| [`react-wikitext/worker`](./worker.mdx)     | Worker message handlers and protocol types                                                                    | No; host injects dependencies | No          |
+| [`react-wikitext/preview`](./preview.mdx)   | `useWikitextPreview` and Worker transport                                                                     | No                            | Yes         |
+| [`react-wikitext/devtools`](./devtools.mdx) | AST tree, node inspector, and selection restoration helpers                                                   | No                            | Yes         |
 
-- Parse snapshot `WikitextParsedSnapshot`: produced by `/parse`; field definitions are in [Parsing `/parse`](./parse.mdx).
-- Render snapshot `WikitextRenderSnapshot`: produced by `/hast` preparation; field definitions are in [Preparation `/hast`](./prepare.mdx).
+Import styles from separate subpaths: `react-wikitext/styles.css` provides the full theme and library interfaces; `react-wikitext/components.css` styles library interfaces only; `react-wikitext/tokens.css` provides theme variables only; and `react-wikitext/devtools.css` styles debug components. See [Styling and component customization](../guide/customization.mdx).
 
-The `ast` in a parse snapshot is the original normalized result and is never mutated by preparation. The `ast` in a render snapshot is the working tree after plugins, with node ids reassigned. Its `hast` is sanitized and finalized, including the TOC, reference section, and category footer; `WikitextView` accepts only a render snapshot.
+The root entry does not export the entry-specific APIs from `/parse`, `/expand`, `/hast`, `/unified`, or `/devtools`. Import these APIs from their corresponding subpaths.
 
-Query transformed nodes with the render snapshot. Do not use ids from the render snapshot to look up the original parse snapshot.
+## The two snapshot types
 
-## How to choose
+- `WikitextParsedSnapshot` is the parse result from `/parse`. Its `ast` is the original normalized semantic tree; see [Parsing reference](./parse.mdx) for fields and diagnostics.
+- `WikitextRenderSnapshot` is the result prepared by `/hast` and accepted by `WikitextView`. Its `ast` is the working tree after plugins, with node IDs reassigned. Its `hast` has been sanitized and finalized and may include a table of contents, reference section, and category footer.
 
-| Need                                             | Use                                                            |
-| ------------------------------------------------ | -------------------------------------------------------------- |
-| Render source directly on the client             | Root `Wikitext`                                                |
-| Prepare on the server, render on the client      | `/parse` + `/hast` + `/view`                                   |
-| Parse only or inspect the AST                    | `/parse` + `/ast`                                              |
-| Debug parse results                              | `/parse` + `/devtools`                                         |
-| Expand templates, then render                    | `/expand` + `/hast` + `/view`                                  |
-| Integrate wikitext into a unified-style pipeline | `/unified` (fixed-order integration; inject parser explicitly) |
-| Swap site configuration only                     | `/configs` + `/parse`                                          |
+Preparation does not mutate the original parse snapshot. Query transformed nodes with the render snapshot; do not use its node IDs to query the parse snapshot. See [Preparation reference](./prepare.mdx) for snapshot serialization and restoration.
 
-## Types and errors
+## Combinations and loading boundaries
 
-- The error classes are exported from the root entry and the relevant feature entries; see [Errors and diagnostics](./errors.mdx) for the full matrix.
-- The `WikitextLabels` type is available from `/ast` and `/view`; `DEFAULT_WIKITEXT_LABELS` and `DEFAULT_PREPARE_POLICY` come from `/hast`.
-- Import the full set of node subtypes, `WikitextNodeBase`, `KnownWikitextDiagnosticCode`, and `WikitextStage` from `/ast`; the root entry exports only selected semantic types used by view props.
-- `stage` and diagnostic fields are defined in [Errors and diagnostics](./errors.mdx).
+| Combination                              | Purpose                                                              |
+| ---------------------------------------- | -------------------------------------------------------------------- |
+| Root `Wikitext`                          | Render source directly on the client.                                |
+| `/parse` + `/hast` + `/view`             | Parse and prepare outside React, then render the snapshot.           |
+| `/parse` + `/ast`                        | Parse independently or inspect the AST.                              |
+| `/expand` + `/parse` + `/hast` + `/view` | Expand supported templates, then prepare and render.                 |
+| `/unified`                               | Process source, semantic plugins, and HAST plugins in a fixed order. |
+| `/worker` + `/preview`                   | Run work in a Worker and schedule editor previews.                   |
 
-Versions, schema versions, and runtime requirements are in [Status and compatibility](../project/status.mdx).
+The root and `/view` entries are client component entries. Whether other entries are suitable for server use depends on their exports. See [Server rendering and frameworks](../guide/server-rendering.mdx) for React Server Components and hydration boundaries.
+
+Error classes are exported by the root and their respective feature entries. Errors and diagnostics have different handling paths; see [Errors and diagnostics](./errors.mdx). Runtime, release, and license details are in [Status and compatibility](../project/status.mdx).

@@ -5,13 +5,13 @@ description: Inspect parse and render snapshots with AstTree and NodeInspector.
 
 # Devtools `/devtools`
 
-`/devtools` provides development-time AST panels: `AstTree` renders an expandable, searchable, keyboard-navigable semantic tree or source syntax tree, and `NodeInspector` shows a node's fields, attributes, and source. Both components only read snapshots; they never mutate nodes and are not part of the rendering pipeline.
+Use `/devtools` only when inspecting parse or preparation results during development. `AstTree` renders an expandable, searchable, keyboard-navigable semantic tree or source syntax tree, and `NodeInspector` shows node fields, attributes, and source. Both components read snapshots without mutating nodes and do not participate in production rendering.
 
 Use them to inspect parse results, plugin output, and source ranges, not to build end-user pages. The entry loads React and `/ast` query helpers, but not the parser, the preparation stage, or `WikitextView`.
 
 ## Quick start
 
-The preview below uses fixed source and connects the two panels. Select a node on the left to inspect it on the right. The preview imports `/parse` to create a snapshot; `/devtools` itself does not load the parser.
+The preview below uses fixed source to connect the two panels: select a node on the left to inspect it on the right. The example imports `/parse` to create a snapshot; `/devtools` itself does not load a parser.
 
 ```tsx preview
 import { useMemo, useState } from "react";

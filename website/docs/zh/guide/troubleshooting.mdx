@@ -1,9 +1,11 @@
 ---
 title: 故障排查
-description: 如何通过诊断、渲染选项和最小示例排查显示与构建问题。
+description: 根据输出症状、诊断信息和错误码定位渲染、配置与构建问题。
 ---
 
 # 故障排查
+
+本页按内容输出、运行或构建故障分类，提供可核对的诊断信号和处理步骤。排查时先区分占位、降级与调用失败，再根据诊断阶段和错误码缩小范围。
 
 ## 排查流程
 
@@ -11,7 +13,7 @@ description: 如何通过诊断、渲染选项和最小示例排查显示与构�
 2. 查看 `snapshot.diagnostics` 中的 `stage` 和 `code`。若诊断包含 `location`，可据此定位源码。
 3. 暂时移除自定义插件和组件，逐步精简源码与选项，保留能复现问题的最小示例。
 
-不确定某个占位是否正常时，先对照[概览的默认输出](./introduction.mdx#默认输出)与[支持矩阵](./syntax-support.mdx)。
+无法判断某个占位是否符合预期时，请对照[概览中的默认输出](./introduction.mdx#默认输出)和[支持矩阵](./syntax-support.mdx)。
 
 ## 内容显示
 
@@ -31,7 +33,7 @@ description: 如何通过诊断、渲染选项和最小示例排查显示与构�
 | 分类不在正文中                         | 分类汇总到文末底栏                                               | 预期行为；文案由 `labels.categories` 控制                                                                        |
 | 同一页标题锚点冲突                     | 多个实例使用裸锚点或同一前缀                                     | 使用默认 `instance` 策略。若显式指定 `idPrefix`，每个实例应使用不同的值                                          |
 
-更多默认输出见[支持矩阵](./syntax-support.mdx)。
+默认输出状态见[支持矩阵](./syntax-support.mdx)。
 
 ## 运行与构建
 
@@ -62,9 +64,9 @@ for (const diagnostic of prepared.diagnostics) {
 - `<Wikitext>` 用 `onPrepared` 读取诊断；显式管线直接读取 `prepared.diagnostics`。
 - 渲染快照的 `meta` 记录生效的 `policy`、`labels`、`headingIdStrategy`、授权图片和解析预算 `limits`。可用这些值核对配置。
 
-## 还是无法定位
+## 未能定位问题时
 
-报告问题时附上：
+向项目报告问题时，请提供以下信息：
 
 - 最小 wikitext 源码与 `pageName`。
 - 使用的入口、解析与准备选项（可脱敏）。

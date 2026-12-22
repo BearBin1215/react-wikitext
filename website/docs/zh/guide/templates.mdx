@@ -1,267 +1,120 @@
 ---
 title: 模板展开
-description: 用宿主提供的模板 provider 在解析前展开受支持的模板与纯 wikitext 解析器函数。
+description: 使用应用提供的模板源码展开受支持的 wikitext 模板与纯函数。
 ---
 
 # 模板展开
 
-默认管线不执行模板。需要模板结果时，用 `/expand` 的编译器在解析前展开受支持的模板与解析器函数。库不发起网络请求，模板源码由宿主提供：离线内容、随应用一起提供的源码或预加载的模板集合可以直接用模板表 provider；需要按需获取时提供自定义 provider。
+默认渲染保留模板调用并显示占位，不会推断其结果。本页介绍如何在解析前调用 `/expand` 编译器，用应用提供的模板源码展开受支持的语法；编译器不连接 MediaWiki API，也不执行 Lua。
 
-## 基本用法
+## 选择展开方式
+
+模板内容来自离线数据或预加载集合时，可使用模板表 provider；需要按页面动态获取内容时，可实现自定义 provider。若只需替换占位外观而不展开模板，请使用[模板卡片](./recipes.mdx#模板卡片)。
+
+无论采用哪种 provider，编译都返回解析快照，后续仍需运行准备与视图阶段：
 
 ```tsx
 import { createTemplateTableProvider, createWikitextCompiler } from "react-wikitext/expand";
 import { prepareWikitext } from "react-wikitext/hast";
+import { createWikiparser } from "react-wikitext/parse";
 import { WikitextView } from "react-wikitext/view";
 import "react-wikitext/styles.css";
 
+const parser = createWikiparser();
 const provider = createTemplateTableProvider({
   key: "offline:example",
   revision: "templates-v1",
   templates: {
-    "Template:Note": "'''{{{1|默认说明}}}'''",
+    "Template:Note": "{{{1|默认说明}}}",
     "Template:Empty": "",
   },
 });
-
 const compiler = createWikitextCompiler({ parser, provider });
 
-const compilation = await compiler.compile(
-  { key: "page:example", revision: "edit-1", text: "{{Note|离线内容}}{{Empty}}" },
-  { pageName: "Example" },
-);
-
-const prepared = prepareWikitext(compilation.snapshot);
-const view = <WikitextView className="wikitext-theme" snapshot={prepared} lang="zh-CN" />;
-```
-
-下面的预览对照默认管线与展开后的结果：左侧是尚未展开的模板占位，右侧是同一份源码经编译器展开并重新准备后的渲染结果。
-
-```tsx preview
-import { useEffect, useMemo, useState } from "react";
-import { createTemplateTableProvider, createWikitextCompiler } from "react-wikitext/expand";
-import { prepareWikitext, type WikitextRenderSnapshot } from "react-wikitext/hast";
-import { createWikiparser, parseWikitext } from "react-wikitext/parse";
-import { WikitextView } from "react-wikitext/view";
-import "react-wikitext/styles.css";
-
-const source = `'''模板展开'''会把模板调用替换为模板源码，再重新解析。
-
-{{Note|模板参数}}
-
-{{List}}
-
-{{#if:1|条件为真|条件为假}}`;
-
-const provider = createTemplateTableProvider({
-  key: "demo",
-  revision: "v1",
-  templates: {
-    "Template:Note": "'''说明：'''{{{1|缺少参数}}}",
-    "Template:List": "* 第一项\n* 第二项",
-  },
-});
-
-const before = prepareWikitext(parseWikitext(source, { pageName: "Demo" }));
-const pane = { flex: 1, minWidth: 0 };
-const label = { margin: "0 0 8px", fontSize: 13, color: "#57606a" };
-
-export default function Demo() {
-  const compiler = useMemo(
-    () => createWikitextCompiler({ parser: createWikiparser(), provider }),
-    [],
+export async function renderArticle(source: string) {
+  const compilation = await compiler.compile(
+    { key: "page:example", revision: "edit-1", text: source },
+    { pageName: "Example" },
   );
-  const [after, setAfter] = useState<WikitextRenderSnapshot | null>(null);
-  const [status, setStatus] = useState("");
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    const controller = new AbortController();
-    compiler
-      .compile(
-        { key: "demo", revision: "1", text: source },
-        { pageName: "Demo", signal: controller.signal },
-      )
-      .then((compilation) => {
-        if (!controller.signal.aborted) {
-          setAfter(prepareWikitext(compilation.snapshot));
-          setStatus(
-            `状态 ${compilation.status}，${compilation.snapshot.graph.invocations.length} 条调用记录`,
-          );
-        }
-      })
-      .catch((reason) => {
-        if (!controller.signal.aborted) {
-          setError(reason instanceof Error ? reason.message : String(reason));
-        }
-      });
-    return () => controller.abort();
-  }, [compiler]);
-
-  return (
-    <div style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
-      <section style={pane}>
-        <p style={label}>默认管线：模板占位</p>
-        <WikitextView className="wikitext-theme" snapshot={before} lang="zh-CN" />
-      </section>
-      <section style={pane}>
-        <p style={label}>{error ? error : after ? `展开后：${status}` : "展开中…"}</p>
-        {after ? <WikitextView className="wikitext-theme" snapshot={after} lang="zh-CN" /> : null}
-      </section>
-    </div>
-  );
+  const prepared = prepareWikitext(compilation.snapshot);
+  return <WikitextView className="wikitext-theme" snapshot={prepared} lang="zh-CN" />;
 }
 ```
 
-`compiler.compile` 会：
+编译器已经重新解析展开后的源码并返回普通解析快照；不要再次调用 parser。编译结果还包含 `status`、`dependencies` 与 `stats`，可用于缓存失效和观测。
 
-1. 归一化换行并登记 `input` / `normalized` 文本源。
-2. 只编译页面的调用结构，按确定顺序的需求轮次求值模板与函数。
-3. 批量获取未编译的模板，编译有效正文，装配带来源片段的展开源码。
-4. 重新解析并构建语义 AST，返回 `WikitextCompilation`：`status`、`snapshot`、`dependencies` 与 `stats`。
+## 用模板表提供离线内容
 
-返回的 `snapshot` 已经是普通解析快照；**不需要再次解析**，直接交给 `prepareWikitext`。
+模板表的键必须与 parser 规范化后的请求标题一致。默认配置下，`{{Box}}` 请求 `Template:Box`；大小写不同的键不会自动匹配，其他命名空间和自定义 parser 配置应使用实际请求标题。
 
-## 支持的语法与函数
+模板表由 provider 创建时校验并复制。更新模板数据时，应创建新 provider revision；不要原地修改已创建的表。空字符串是合法模板，会展开为空。
 
-编译器只执行受支持的纯 wikitext 子集：
+模板来源可以为空，此时仍可处理 `#if` 等纯 wikitext 函数。没有模板来源的调用默认保留原文并记录 `TEMPLATE_NOT_FOUND`；设置 `failureMode: "throw"` 后会抛出错误。
 
-- 模板嵌入与参数替换：匿名参数、具名参数、参数默认值与动态参数名。
-- 模板嵌入标签：隐藏 `noinclude` 内容，保留 `includeonly` 内容；存在成对的 `onlyinclude` 时，只嵌入这些片段。
-- `#if`、`#ifeq`、`#switch`、`#iferror`、`#expr`、`#ifexpr`。
-- `#len`、`#sub`、`#replace`、`#titleparts`、`#padleft`、`#padright`、`#urlencode`、`#urldecode`。
-- `#lc`、`#uc`、`#lcfirst`、`#ucfirst`、`#trim`、`#tag`。
-- `{{!}}` 与 `{{=}}`。
+## 从应用服务按需获取模板
 
-直接渲染页面时，这些标签遵循[页面视图规则](./syntax-support.mdx#html-与扩展标签)。
-
-`#if` 忽略注释。即使标签内容为空，`<nowiki/>` 和 `<pre></pre>` 也会使条件成立。`#ifeq` 和 `#switch` 会区分独立写出的原文片段，因此 `{{#ifeq:<nowiki/>|<nowiki/>|相等|不同}}` 返回 `不同`。
-
-条件和选中的分支会裁去两侧的普通空格、制表符和换行，保留全角空格（U+3000）和不换行空格（U+00A0）。只含一个全角空格的 `#if` 条件也成立。
-
-`#expr` 和 `#ifexpr` 遵循 MediaWiki 的运算符优先级。`div` 是 `/` 的别名，`%` 不受支持。`round` 遇到中点时向远离零的方向舍入，例如 `{{#expr:-2.675 round 2}}` 返回 `-2.68`。`#expr` 的最终结果最多保留 14 位有效数字，恰在中点时取末位为偶数的结果；有效十进制指数小于 `-4` 或大于等于 `14` 时使用大写 `E` 的科学计数法。计算错误或结果为非有限数时，会产生 `EXPRESSION_ERROR`。
-
-模板与函数输出保留隐式换行。模板名、参数名与条件表达式只在所属作用域需要时求值；字符串长度与截取按 Unicode 码点计算，源码 offset 仍按 UTF-16 表示。
-
-以下调用默认保留原文并产生诊断：
-
-- `#invoke` 与 Lua。
-- `subst` 等嵌入修饰符。
-- 依赖站点状态或外部运行环境的函数，例如 `#ifexist`、`#time`。
-
-## 模板表 provider
+动态内容应通过自定义 provider 获取。`open()` 为一次编译建立固定 revision；把请求的 `AbortSignal` 传递给网络请求，使取消编译时能够中止获取：
 
 ```ts
-const provider = createTemplateTableProvider({
-  key: "site:example",
-  revision: "templates-v1",
-  templates: {
-    "Template:Note": "说明",
-  },
-});
-```
+import type { WikitextTemplateProvider } from "react-wikitext/expand";
 
-- 键是 parser 规范化后的页面标题。默认配置下，`{{Box}}` 请求 `Template:Box`；`Box`、`box` 不会被匹配。其他命名空间的嵌入或自定义 parser 配置应使用实际请求的完整标题。
-- 值必须是字符串，空字符串是合法模板（展开为空）。
-- 构造时校验并复制一次；后续编译复用这份副本。更新表必须构造新的 `revision`，不要修改原对象冒充新版本。
-- 模板表只按请求标题精确匹配，不做标题转换。
-
-## 纯函数
-
-只展开 `#if` 等受支持的纯 wikitext 函数时，模板表可以为空：
-
-```ts
-const compilation = await compiler.compile({
-  key: "page",
-  revision: "1",
-  text: "{{#if:1|有值|空}}",
-});
-```
-
-没有模板来源时，模板调用按缺失处理：默认保留调用并记录 `TEMPLATE_NOT_FOUND`；`failureMode: "throw"` 时抛错。
-
-## 远程 provider
-
-需要按需获取时实现自己的 provider。`open` 返回一次编译固定使用的快照：
-
-```ts
 const provider: WikitextTemplateProvider = {
   key: "site:example",
   open() {
+    const revision = contentRevision;
     return {
       key: "site:example",
-      revision: contentRevision,
+      revision,
       async get(title, request) {
         const response = await fetch(`/api/templates/${encodeURIComponent(title)}`, {
           signal: request.signal,
         });
-        if (response.status === 404) {
-          return null; // 模板确实不存在
-        }
-        if (!response.ok) {
-          throw new Error(`模板获取失败：${response.status}`); // 记录 TEMPLATE_RESOLVE_FAILED
-        }
+        if (response.status === 404) return null;
+        if (!response.ok) throw new Error(`Template fetch failed: ${response.status}`);
         return { title, source: await response.text() };
       },
-      async getMany(titles) {
-        const response = await fetch("/api/templates/batch", {
-          method: "POST",
-          body: JSON.stringify(titles),
-        });
-        const payload = (await response.json()) as Record<string, string | null>;
-        return new Map(
-          titles.map((title) => [title, payload[title] ? { title, source: payload[title] } : null]),
-        );
-      },
       release() {
-        // 释放本次会话的鉴权或连接；成功、失败与取消都会调用一次
+        // 释放本次编译使用的连接或鉴权资源。
       },
     };
   },
 };
 ```
 
-- `get` / `getMany` 可以同步返回，也可以返回 Promise；把 `request.signal` 传给 `fetch`，取消编译时请求会被中断。
-- `getMany` 返回顺序可以不同，但必须按标题索引结果；缺少请求标题按获取失败处理。
-- 快照稳定性、一次编译只使用一个快照，以及 `null` / `undefined` 的语义见[展开 `/expand`](../api/expand.mdx#模板-provider)。
+- provider 可以实现 `getMany` 批量读取；返回结果按标题匹配，不要求与请求顺序相同。未返回某个标题会被视作获取失败。
+- `null` 表示模板不存在；获取抛错会产生 `TEMPLATE_RESOLVE_FAILED`。`undefined`、快照稳定性以及 `release()` 的调用时机见 [`/expand` provider 协议](../api/expand.mdx#模板-provider)。
+- 模板服务应按应用自己的权限校验内容。provider 返回的源码仍按不可信 wikitext 处理，渲染阶段会继续执行正常的清洗。
 
-## 调度与缓存
+## 确认支持范围和回退行为
 
-求值按确定顺序推进，未选中的分支不会触发获取；缓存分为取回结果、模板语法程序与页面语法编译三层，并发编译共享同一 provider 快照的未完成请求。缓存键、批大小、并发与取消语义见[展开 `/expand`](../api/expand.mdx#缓存与调度)。
+展开器处理匿名与具名参数、默认值、动态参数名和 include 标签：`noinclude` 内容会隐藏，`includeonly` 内容保留，若有成对的 `onlyinclude` 则只嵌入这些片段。支持的纯 wikitext 函数包括：
 
-## 来源与定位
+- 条件与表达式：`#if`、`#ifeq`、`#switch`、`#iferror`、`#expr`、`#ifexpr`。
+- 字符串和标题处理：`#len`、`#sub`、`#replace`、`#titleparts`、`#padleft`、`#padright`、`#lc`、`#uc`、`#lcfirst`、`#ucfirst`、`#trim`。
+- URL 与标签：`#urlencode`、`#urldecode`、`#tag`、`{{!}}` 和 `{{=}}`。
 
-```ts
-import { mapSourceSpan, locateRenderedNode, findRenderedNodes } from "react-wikitext/ast";
+`#invoke`、Lua、`subst` 及依赖站点状态或外部运行环境的函数（例如 `#ifexist`、`#time`）不会求值。
+默认 `failureMode: "preserve"` 下，不支持的调用会原样留在展开源码中，编译状态为 `partial`；可恢复的取回失败和表达式错误也会保留诊断。设置 `failureMode: "throw"` 时，可恢复失败会抛出错误。
 
-const located = locateRenderedNode(compilation.snapshot, nodeId);
-const nodes = findRenderedNodes(compilation.snapshot, {
-  sourceId: compilation.snapshot.activeSourceId,
-  start: 0,
-  end: 10,
-});
-```
+### 语法边界
 
-- 来源图登记页面原文、LF 文本、模板原文、有效正文与展开结果之间的片段关系与调用记录；嵌套调用各自保存作用域、父调用与全部输出位置。
-- 映射精度、未映射子范围与覆盖率规则见[展开 `/expand`](../api/expand.mdx#来源图与定位)。
+- `#if` 忽略注释；普通 ASCII 空白会被裁去，而全角空格会被视为内容，因此仅含全角空格的测试值为真。即使标签内容为空，`<nowiki/>` 与 `<pre></pre>` 也会让条件成立。
+- `#ifeq` 和 `#switch` 区分独立写出的原文片段，因此 `{{#ifeq:<nowiki/>|<nowiki/>|相等|不同}}` 返回“不同”。
+- 条件和选中分支裁去两侧的普通空格、制表符和换行，但保留全角空格（U+3000）及不换行空格（U+00A0）。
+- `#expr` / `#ifexpr` 遵循 MediaWiki 运算符优先级；`div` 是 `/` 的别名，`%` 不支持。`round` 运算符在中点向远离零的方向舍入，例如 `2.5 round 0` 得到 `3`。结果格式化最多保留 14 位有效数字，并以 ties-to-even 处理格式化中点；例如 `12345678901234.5` 格式化为 `12345678901234`。最终有效十进制指数小于 `-4` 或大于等于 `14` 时使用大写 `E` 计数法；计算错误会产生 `EXPRESSION_ERROR`。
+- `#ifexpr` 先计算条件表达式，再只展开被选中的分支；未选分支中的模板不会被读取。
+- 模板和函数输出保留隐式换行。字符串长度和截取按 Unicode 码点计算，源码 offset 仍按 UTF-16 表示。
 
-## 失败与回退
+更多函数参数、资源预算和错误结构见[展开 `/expand`](../api/expand.mdx)。
 
-- 默认模式下，最终源码解析失败会退回原始快照，`status` 为 `"fallback"`；`attemptedSourceId` 指向被放弃的展开源。
-- `failureMode: "throw"` 时，模板缺失等可恢复失败会直接抛错；预算、取消与不兼容解析器始终失败。
-- 展开失败保留的模板、函数与参数继续按默认占位渲染，不会显示成已求值内容；细节见[渲染行为](./rendering.mdx#语法输出)。
+模板缺失时，默认会保留调用并留下诊断；若最终展开源码解析失败，默认返回原始解析快照并将结果标记为 `fallback`。`failureMode: "throw"` 会让可恢复失败也直接抛出；预算超限、取消和 parser 不兼容始终失败。回退后保留的调用仍按默认占位渲染。
 
-预算默认值、取消语义与错误码见[展开 `/expand`](../api/expand.mdx)与[错误与诊断](../api/errors.mdx)。
+编译按确定顺序处理调用，未选分支不会请求模板；缓存包含取回结果、模板语法程序和页面语法编译。缓存键、批大小、并发和来源映射细节见 [`/expand` API](../api/expand.mdx)。
 
-## 限制
-
-- include 标签过滤按模板嵌入模式处理；混合与嵌套组合有回归用例，但不是完整的站点嵌套标签状态机。
-- 不执行 Lua，不内置站点 API 客户端。
-- 不提供标题规范化选项；需要时由宿主整理模板键。
-- 展开结果中的分类、引用、目录等仍按默认渲染规则处理。
+include 标签按模板嵌入模式过滤，但不构成完整的站点嵌套标签状态机。编译器不提供标题规范化选项；需要规范模板键时由宿主处理。展开后的分类、引用和目录仍由常规准备阶段生成。
 
 ## 相关
 
-- [展开 `/expand`](../api/expand.mdx)：编译选项、provider 协议、缓存与错误码。
-- [渲染行为](./rendering.mdx)：未展开调用的占位输出。
-- [安全模型](./security.mdx)：模板源码与展开结果的信任边界。
+- [渲染行为](./rendering.mdx#语法输出)：未展开模板与函数的占位结果。
+- [安全模型](./security.mdx#模板展开仍按不可信内容处理)：模板源码与编译结果的信任边界。
+- [展开 `/expand`](../api/expand.mdx)：完整选项、provider 协议、缓存、来源图和错误类型。

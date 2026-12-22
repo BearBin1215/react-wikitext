@@ -5,7 +5,7 @@ description: 语义节点模型、查询辅助函数、源码归一化与解析�
 
 # AST `/ast`
 
-`/ast` 不加载解析器与 React，可以在服务端、Worker 或纯数据处理脚本中使用。
+`/ast` 提供语义节点与源码语法树类型、快照查询、来源映射和序列化辅助函数，不加载默认解析器或 React。需要检查节点来源、定位源码范围或处理自定义解析器结果时，可从此入口导入。
 
 ```ts
 import {
@@ -201,7 +201,8 @@ const normalized = normalizeSource(raw, maxSourceLength);
 
 - 只做 CRLF / CR → LF，不改变其他字符。
 - `DEFAULT_MAX_SOURCE_LENGTH` 为 100,000；超过时抛 `WikitextParseError("SOURCE_TOO_LONG")`。
-- 所有坐标基于归一化后的 LF 源码；库不提供原源码的 offset 映射。
+- `normalizeSource()` 只返回 LF 文本及是否发生归一化，不单独返回 offset 映射。解析快照的 `graph` 会登记输入原文和归一化文本，并保存换行归一化片段；可用 `mapSourceSpan()` 在来源图中映射可证明的范围。
+- 解析和语义节点坐标仍以 LF 归一化后的源码为基准。CRLF/CR 与 LF 的映射边界、精度和未映射范围由来源图查询结果表示。
 
 ## 序列化
 

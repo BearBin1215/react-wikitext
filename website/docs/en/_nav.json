@@ -1,11 +1,16 @@
 [
   {
-    "text": "Guide",
+    "text": "Start",
     "link": "/guide/introduction",
+    "activeMatch": "/guide/introduction"
+  },
+  {
+    "text": "Guide",
+    "link": "/guide/quick-start",
     "activeMatch": "/guide/"
   },
   {
-    "text": "Reference",
+    "text": "API Reference",
     "link": "/api/",
     "activeMatch": "/api/"
   },

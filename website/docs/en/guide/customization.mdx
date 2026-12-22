@@ -1,108 +1,57 @@
 ---
 title: Styling and Components
-description: Theme variables, labels, heading anchors, plugins, and component overrides.
+description: Choose a stylesheet, adjust variables and labels, and replace view components where needed.
 ---
 
 # Styling and Components
 
-The library renders body content with semantic HTML and MediaWiki classes, with an optional theme, CSS variables, and component overrides.
+This page follows common application customization tasks: choose body styles, override theme variables and labels, then replace HTML or wiki semantic components. For routes and media URLs, start with [Links and images](./links-and-images.mdx).
 
 ## Styles
 
-Choose a stylesheet for the host:
+Choose a CSS entry based on how much of the body styling your application controls:
 
-| Entry                           | Opt-in class     | Purpose                                                     |
-| ------------------------------- | ---------------- | ----------------------------------------------------------- |
-| `react-wikitext/styles.css`     | `wikitext-theme` | Full body theme, including library interfaces and variables |
-| `react-wikitext/components.css` | `wikitext-ui`    | Library interfaces and variables; keeps host body styles    |
-| `react-wikitext/tokens.css`     | None             | Theme variables only                                        |
-
-Import the full theme and add `wikitext-theme` to the container:
+| CSS entry                       | Opt-in class     | Output                                                          |
+| ------------------------------- | ---------------- | --------------------------------------------------------------- |
+| `react-wikitext/styles.css`     | `wikitext-theme` | Body theme, library interfaces, and variables                   |
+| `react-wikitext/components.css` | `wikitext-ui`    | Library interfaces and variables; the host supplies body styles |
+| `react-wikitext/tokens.css`     | None             | Variables only                                                  |
 
 ```tsx
+import { Wikitext } from "react-wikitext";
 import "react-wikitext/styles.css";
 
 <Wikitext source={source} className="wikitext-theme" />;
 ```
 
-- `wikitext-theme` enables body typography and library interfaces; `wikitext-ui` enables only library interfaces. `styles.css` includes the rules from `components.css`, so import only one. Both entries include variables and work as standalone stylesheets.
-- Importing CSS alone does not enable typography or interface styles. `data-wikitext-theme="dark"` only changes variables and still requires the relevant opt-in class. The full theme inherits the host font family; the interfaces-only entry also preserves host body font size and line height.
-- The root always has `wikitext-view`, which identifies the view without enabling styles. You can also place the theme class on an ancestor containing multiple views.
-- Paragraphs, lists, tables, and source HTML use native tags and preserve allowed source classes. Headings use `.mw-heading > h1`–`h6`, with the primary anchor on the heading element. External links, references, the TOC, categories, and resolved images use MediaWiki classes such as `external`, `reference`, `references`, `toc`, `catlinks`, and `mw-file-element`.
-- Library-specific interfaces such as unexpanded templates, file placeholders, unknown nodes, render errors, and custom galleries keep `wikitext-*` classes. To customize body content, use tags or the corresponding MediaWiki classes under your container.
-- Apart from the fixed `display:none` on the TOC toggle checkbox, inline styles keep only whitelisted layout and appearance declarations; unsafe values are dropped whole. Under strict CSP, allow `style-src` as needed.
+`styles.css` includes the rules from `components.css`; do not import both. Both interface entries include theme variables. Use `tokens.css` when you only need variables. The root always has `wikitext-view`, which identifies the view without enabling styles. Place the opt-in class on one view or an ancestor containing multiple views.
 
 ### Using a MediaWiki site's styles
 
-When rendering inside an existing `.mw-parser-output` container, use the skin and site styles directly:
+When a view is inside an existing `.mw-parser-output` container, omit `wikitext-theme` to reuse the loaded skin styles:
 
 ```tsx
 <Wikitext source={source} lang="en" />
 ```
 
-For a mount outside the article, add the content classes required by the site, such as `mw-parser-output`, to the host element. Appearance depends on the skin, extensions, and loaded style modules; matching classes do not load MediaWiki modules automatically. For library-specific placeholders and galleries, use the standalone entry below or replace them through `semanticComponents`:
+The library reuses semantic HTML and MediaWiki classes, but does not load site CSS modules. If mounting outside the article container, add the skin's required content classes to the host element. Host styles continue to control paragraphs, headings, lists, tables, images, references, the TOC, and categories. `components.css` styles template and file placeholders, galleries, extension source panels, unknown nodes, render errors, and structural helpers. Headings use `.mw-heading > h1`–`h6`; external links, references, the TOC, categories, and images use MediaWiki classes. Library-specific states retain `wikitext-*` classes.
 
-```tsx
-import "react-wikitext/components.css";
+The preview TOC is independent of the MediaWiki page TOC. The Vector 2022 sidebar does not automatically include preview headings. With skin styles alone, the TOC may have no visible toggle, and Minerva may hide it on narrow screens. If your application supplies separate navigation, disable the inline TOC with `prepareOptions={{ toc: false }}` or hide `.wikitext-toc`. On Minerva pages with scripts enabled, the preview TOC starts collapsed; other skins and standalone pages start expanded.
 
-<Wikitext source={source} className="wikitext-ui" lang="en" />;
-```
+Site scripts can also alter preview DOM. A gadget can listen for `wikipage.content` to mount a component, but should not rerun scripts that move or delete content while the React view remains in that region. For example, if Timeless moves a table, React may fail when it later removes that table.
 
-This entry styles unexpanded templates, file placeholders, custom galleries, extension source panels, unknown nodes, render errors, and library-generated structural helpers. It does not change the base appearance of regular paragraphs, headings, lists, tables, or MediaWiki media, references, TOCs, and categories.
+## Theme variables and container props
 
-The page and the preview have separate tables of contents. The Vector 2022 sidebar does not automatically include preview headings. With skin styles alone, the preview may lack a visible toggle, and Minerva may hide the TOC on narrow screens. If the host provides navigation, use `prepareOptions={{ toc: false }}` to disable the inline TOC and read the [headings from the render snapshot](#heading-anchors).
+Override theme variables on the view container or an ancestor. Default variables and the dark preset use zero-specificity selectors. `data-wikitext-theme="dark"` switches variables only; `wikitext-theme` is still required to enable the theme.
 
-To give the preview its own body theme, import `styles.css` and apply `wikitext-theme` only to the preview. On Minerva pages with scripts enabled, the preview TOC starts collapsed and expands when checked. On other skins and standalone pages it starts expanded.
-
-Site scripts can also change the preview DOM. A gadget can listen for `wikipage.content` to mount a component. Once mounted, avoid firing the hook again on a region that includes the React view. For example, Timeless moves table nodes, which can cause React to fail when it later removes a table.
-
-### Override priority
-
-Internal selectors for body and library interface styles use `:where()`, retaining only the opt-in class specificity of `0-1-0`; pseudo-element rules have `0-1-1`. Base, state, and modifier rules override each other in source order. Application styles can usually override them with a container class and a tag, or a single class selector, without repeating a full library selector:
-
-```css
-/* After the library styles; later declarations win at equal specificity. */
-.article td {
-  padding: 0.5em;
-}
-
-.article .wikitext-template {
-  border-radius: 0;
-}
-```
-
-Default styles do not use a named layer. To order resets, library styles, and application styles with cascade layers, import the entry from your application CSS and remove direct JavaScript imports of the same library entry:
-
-```css
-@layer reset, wikitext, app;
-@import "./reset.css" layer(reset);
-@import "react-wikitext/components.css" layer(wikitext);
-
-@layer app {
-  .wikitext-template {
-    border-radius: 0;
-  }
-}
-```
-
-For the full theme, change the import to `react-wikitext/styles.css`. For normal declarations, later layers take priority over earlier ones, and unlayered rules take priority over all named layers. Place resets in a layer too when they need to follow this order. This does not change the priority of source inline styles. The TOC toggle checkbox retains the necessary `!important` to override its fixed inline `display:none`.
-
-### CSS variables
-
-| Variable                    | Purpose                    |
-| --------------------------- | -------------------------- |
-| `--wikitext-text`           | Body text                  |
-| `--wikitext-muted`          | Secondary text             |
-| `--wikitext-border`         | Borders and dividers       |
-| `--wikitext-border-strong`  | Emphasized borders         |
-| `--wikitext-accent`         | Links and emphasis         |
-| `--wikitext-accent-soft`    | Emphasis background        |
-| `--wikitext-neutral`        | Neutral surface background |
-| `--wikitext-placeholder-bg` | Placeholder background     |
-| `--wikitext-danger`         | Errors and blocked content |
-| `--wikitext-font-mono`      | Monospace text             |
-
-Default variables use the zero-specificity selector `:where(:root)`, and the dark preset also uses zero specificity. Override them on the root or any ancestor:
+| Variables                                         | Purpose                                  |
+| ------------------------------------------------- | ---------------------------------------- |
+| `--wikitext-text`, `--wikitext-muted`             | Body and secondary text                  |
+| `--wikitext-border`, `--wikitext-border-strong`   | Regular and emphasized borders           |
+| `--wikitext-accent`, `--wikitext-accent-soft`     | Links, emphasis, and emphasis background |
+| `--wikitext-neutral`, `--wikitext-placeholder-bg` | Neutral surfaces and placeholders        |
+| `--wikitext-danger`                               | Errors and blocked-content notices       |
+| `--wikitext-font-mono`                            | Monospace text                           |
 
 ```css
 .article-theme {
@@ -110,147 +59,93 @@ Default variables use the zero-specificity selector `:where(:root)`, and the dar
   --wikitext-accent: #0969da;
   --wikitext-border: #d0d7de;
 }
+
+.article-theme[data-theme="dark"] {
+  --wikitext-text: #e6edf3;
+  --wikitext-accent: #4493f8;
+  --wikitext-border: #30363d;
+}
 ```
-
-Dark themes can override the same variables through `[data-wikitext-theme="dark"]` or the host's own selector.
-
-Variables are published separately in `react-wikitext/tokens.css`. Import it when you only need variables. The full theme, library interface stylesheet, and devtools stylesheet already include them:
-
-```tsx
-import "react-wikitext/tokens.css"; // variables only
-// import "react-wikitext/styles.css"; // full styles, variables included
-```
-
-### Container props
 
 ```tsx
 <Wikitext
   source={source}
   lang="en"
   dir="ltr"
-  className="wikitext-theme article"
-  containerProps={{ "data-page": "example" }}
+  className="wikitext-theme article-theme"
+  containerProps={{ "data-theme": theme, "data-page": "example" }}
 />
 ```
 
-`className` and `containerProps.className` merge with `wikitext-view`. The `containerProps` type excludes `dangerouslySetInnerHTML`.
+`className`, `containerProps.className`, and `wikitext-view` are merged. `containerProps` excludes `dangerouslySetInnerHTML`. The theme inherits the host font. Internal body and interface selectors use `:where()`, with opt-in class specificity of `0-1-0` and pseudo-element specificity of `0-1-1`; one application container selector is usually enough to override them. Defaults do not use a cascade layer. If your application manages style order with layers, put resets, library styles, and application styles in layers together: unlayered rules take priority over named layers. The TOC toggle checkbox retains `!important` to override its fixed inline `display:none`.
 
 ## Labels
 
-All user-visible placeholders and notices come from `labels`. Prepare options accept `Partial<WikitextLabels>`; omitted fields keep the default English strings.
+Use `labels` to override user-visible text. Omitted fields keep the built-in English strings:
 
 ```tsx
 <Wikitext
   className="wikitext-theme"
   source={source}
+  lang="en"
   prepareOptions={{
     labels: {
-      templateNotExpanded: "Template not expanded",
-      filePlaceholder: "File",
-      toc: "Contents",
-      // See the table below for the remaining fields
+      templateNotExpanded: "Template preview unavailable",
+      filePlaceholder: "Media",
+      toc: "On this page",
+      renderFailed: "This block could not be displayed",
     },
   }}
 />
 ```
 
-| Field                          | Default                                                                 |
-| ------------------------------ | ----------------------------------------------------------------------- |
-| `templateNotExpanded`          | `Template not expanded`                                                 |
-| `parserFunctionNotEvaluated`   | `Parser function not evaluated`                                         |
-| `filePlaceholder`              | `File`                                                                  |
-| `reference`                    | `Reference`                                                             |
-| `referenceError`               | `Cite error`                                                            |
-| `referenceMissingContent`      | `No text was provided for reference "{name}".`                          |
-| `referenceDuplicateDefinition` | `Reference "{name}" is defined more than once with different content.`  |
-| `referenceInvalidParameter`    | `Invalid {tag} parameter: {parameter}.`                                 |
-| `referenceEmpty`               | `An unnamed reference must have content.`                               |
-| `referenceNested`              | `Nested <ref> or <references> tags are not allowed here.`               |
-| `referenceGroupMismatch`       | `Reference "{name}" belongs to a different group: "{group}".`           |
-| `referenceListUnused`          | `Reference "{name}" is defined in the list but was not used before it.` |
-| `toc`                          | `Contents`                                                              |
-| `tocHide`                      | `hide`                                                                  |
-| `tocShow`                      | `show`                                                                  |
-| `tocToggle`                    | `Toggle table of contents`                                              |
-| `categories`                   | `Categories`                                                            |
-| `unknownNode`                  | `Unsupported node`                                                      |
-| `redirectTo`                   | `Redirect to`                                                           |
-| `blockedLink`                  | `Blocked link`                                                          |
-| `blockedHtml`                  | `Blocked HTML`                                                          |
-| `renderFailed`                 | `Render failed`                                                         |
-| `nestedTableUnsupported`       | `Nested table not supported`                                            |
-| `pageDoesNotExist`             | `(page does not exist)`                                                 |
+Effective labels are stored in the render snapshot and shared by the view and its children. Reference errors support `{name}`, `{group}`, `{tag}`, and `{parameter}` placeholders; replacements render as plain text. See [`/hast` labels and headings](../api/prepare.mdx#labels-and-headings) for full fields and defaults.
 
-The effective labels are written to `WikitextRenderSnapshot.meta.labels`; the view and components read the same strings.
-
-The placeholders `{name}`, `{group}`, `{tag}`, and `{parameter}` in reference error labels are replaced with the corresponding names and rendered as plain text.
-
-The preview below overrides both theme variables and placeholder labels so you can see the effect:
-
-```tsx preview
-import { Wikitext } from "react-wikitext";
-import "react-wikitext/styles.css";
-
-const source = `'''Bold text''' and {{Infobox|title=Template}}.
-
-[[File:Example.png|File placeholder]]`;
-
-export default function Demo() {
-  return (
-    <div className="labels-theme">
-      <Wikitext
-        className="wikitext-theme"
-        source={source}
-        lang="en"
-        prepareOptions={{
-          labels: {
-            templateNotExpanded: "Template not expanded",
-            filePlaceholder: "File",
-          },
-        }}
-      />
-    </div>
-  );
-}
-```
+| Field                                                | Default                                                                                               |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `templateNotExpanded` / `parserFunctionNotEvaluated` | `Template not expanded` / `Parser function not evaluated`                                             |
+| `filePlaceholder`                                    | `File`                                                                                                |
+| `reference` / `referenceError`                       | `Reference` / `Cite error`                                                                            |
+| `referenceMissingContent`                            | `No text was provided for reference "{name}".`                                                        |
+| `referenceDuplicateDefinition`                       | `Reference "{name}" is defined more than once with different content.`                                |
+| `referenceInvalidParameter`                          | `Invalid {tag} parameter: {parameter}.`                                                               |
+| `referenceEmpty` / `referenceNested`                 | `An unnamed reference must have content.` / `Nested <ref> or <references> tags are not allowed here.` |
+| `referenceGroupMismatch`                             | `Reference "{name}" belongs to a different group: "{group}".`                                         |
+| `referenceListUnused`                                | `Reference "{name}" is defined in the list but was not used before it.`                               |
+| `toc` / `tocHide` / `tocShow` / `tocToggle`          | `Contents` / `hide` / `show` / `Toggle table of contents`                                             |
+| `categories` / `unknownNode` / `redirectTo`          | `Categories` / `Unsupported node` / `Redirect to`                                                     |
+| `blockedLink` / `blockedHtml` / `renderFailed`       | `Blocked link` / `Blocked HTML` / `Render failed`                                                     |
+| `nestedTableUnsupported` / `pageDoesNotExist`        | `Nested table not supported` / `(page does not exist)`                                                |
 
 ## Heading anchors
 
-```ts
-type WikitextHeadingIdStrategy = "instance" | "mediawiki" | "none";
+| Strategy             | Use case                                                           | Result                                |
+| -------------------- | ------------------------------------------------------------------ | ------------------------------------- |
+| `instance` (default) | Multiple views, or pages where a single instance is not guaranteed | Adds a per-instance DOM id prefix     |
+| `mediawiki`          | A single view that must match existing `#Section` links            | Uses bare anchors without a prefix    |
+| `none`               | Pages that do not need heading navigation                          | Generates no heading ids or TOC links |
+
+Set the strategy through prepare options. Application TOCs should read headings from the same render snapshot and generate matching links:
+
+```tsx
+const prepared = prepareWikitext(document, { headingIdStrategy: "mediawiki" });
+
+prepared.headings.map((heading) => (
+  <a key={heading.nodeId} href={`#${heading.id}`}>
+    {heading.text}
+  </a>
+));
 ```
 
-| Strategy             | Behavior                                                                                                        |
-| -------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `instance` (default) | Preparation generates logical anchors; the view prefixes DOM ids per instance so multiple views do not conflict |
-| `mediawiki`          | Writes bare anchors and adds no prefix; suitable for a single page that matches host conventions                |
-| `none`               | Writes no ids and generates no table-of-contents links                                                          |
+For `instance`, set `idPrefix` explicitly or let React `useId` supply it. Inside components, call `useWikitextIds().toHref()` to generate fragments instead of constructing unmapped DOM ids. See [TOC behavior](./rendering.mdx#table-of-contents) for normalization, duplicate ids, and legacy anchors.
 
-- Anchors are generated from stripped heading text, with whitespace normalized according to MediaWiki rules and converted to `_`. Names are limited to 1024 Unicode characters.
-- Headings use an HTML5 primary anchor and, when needed, a legacy fallback. For example, `A & B` has primary anchor `A_&_B` and fallback `A_.26_B`; Chinese text is preserved in the primary anchor and escaped as UTF-8 bytes in the fallback.
-- Primary and fallback anchors share the same duplicate check, ignoring ASCII case. If an ID is already in use, the library tries `_2`, `_3`, and so on until it finds a free ID. Empty headings use `section-{n}`.
-- `headings[].id` and TOC links use the primary anchor. Literal `%HH` in a heading is written as `%25HH` in links so that browsers do not interpret it as an encoded character.
-- Semantic headings and source `h1`–`h6` both participate.
-- `idPrefix` applies only to `instance`; without it, the view uses a React `useId` prefix.
-- The view maps primary and fallback anchor IDs, in-document `#fragment` links, and table `headers` attributes.
-
-Read the final heading list from the render snapshot:
-
-```ts
-for (const heading of prepared.headings) {
-  console.log(heading.level, heading.text, heading.id);
-}
-```
+Anchors come from stripped heading text, normalize whitespace to `_`, and are limited to 1024 Unicode characters. Primary anchors follow HTML5 rules, with MediaWiki legacy anchors added when needed. Duplicate checks compare both anchors and ignore ASCII case, incrementing from `_2` on conflicts. Empty headings use `section-{n}`. `headings[].id` and TOC links use the primary anchor; the view maps fallback anchors, local fragments, and table `headers`. Literal `%HH` in headings becomes `%25HH` in links. Both semantic headings and source `h1`–`h6` participate.
 
 ## Component overrides
 
-Overrides have the following precedence:
+`semanticComponents[type]` replaces an entire wiki semantic structure; `components[tag]` replaces HTML tags inside that structure. Native elements are used when no override exists.
 
-1. `semanticComponents[type]` replaces the whole wiki semantic structure.
-2. `components[tag]` replaces an HTML tag inside the default HAST structure.
-3. Native elements.
-
-### HTML components
+The following example adds an application class to blockquotes while preserving the supplied classes:
 
 ```tsx
 <WikitextView
@@ -266,74 +161,29 @@ Overrides have the following precedence:
 />
 ```
 
-`components` maps by HAST tag name such as `p`, `table`, `img`, or `a`. Components receive sanitized DOM props, the HAST `node`, the `snapshot`, and optionally the semantic `node` and `origin`. Do not spread non-DOM props onto native elements.
-
 ### Semantic components
 
-```tsx
-import { WikitextFragment, type WikitextTemplateComponentProps } from "react-wikitext/view";
+Use `semanticComponents` to replace templates, files, references, or links by semantic type. See the [template card recipe](./recipes.mdx#template-card) for a complete example, and the [`/view` reference](../api/view.mdx#component-overrides) for props and supported types.
 
-function TemplateCard({ displayName, node }: WikitextTemplateComponentProps) {
-  return (
-    <aside className="template-card">
-      <strong>{displayName}</strong>
-      <WikitextFragment nodes={node.children} mode="block" />
-    </aside>
-  );
-}
+`WikitextFragment` renders template parameters, file captions, and reference content that the default conversion does not output. It must run inside the `WikitextView` context and receive the same node objects from the current render snapshot. `semanticComponents.reference` replaces only reference superscripts; the library still generates the endnotes section, and `references` itself produces no semantic-component call.
 
-<WikitextView
-  className="wikitext-theme"
-  snapshot={prepared}
-  semanticComponents={{ template: TemplateCard }}
-/>;
-```
-
-Available semantic types and their extra props are in the [`/view` API](../api/view.mdx#component-overrides).
-
-- `semanticComponents.extension` receives all extension nodes except `ref`; `ref` uses `reference`, and `<references>` produces no component call.
-- `semanticComponents.reference` replaces only the `<sup>`; the endnotes section is still generated by the library.
-- `WikitextFragment` must run inside the `WikitextView` context, and `nodes` must be the same node objects from the current render document. It is intended for children the default renderer does not output, such as template parameters, file captions, and `ref` content.
+`semanticComponents.extension` receives extension nodes other than `ref`, which uses `semanticComponents.reference`. See the [`/view` types](../api/view.mdx#component-overrides) for exact props.
 
 :::warning
-`components` and `semanticComponents` are trusted code; HTML they emit is not sanitized again. Resolver URLs are validated during preparation, but components should still avoid putting untrusted input into dangerous attributes.
+`components` and `semanticComponents` are application React code. Their output is not sanitized again. Do not put untrusted values into dangerous DOM attributes.
 :::
 
-### Read the context
-
-```tsx
-import { useWikitextIds, useWikitextLabels } from "react-wikitext/view";
-
-function SectionLink() {
-  const labels = useWikitextLabels();
-  const ids = useWikitextIds();
-  return <a href={ids.toHref("#section-1")}>{labels.toc}</a>;
-}
-```
-
-- `useWikitextContext()` provides `snapshot`, indexes, component maps, `idPrefix`, `mapId`, `mapHref`, and `onRenderError`.
-- `useWikitextLabels()` reads labels from the current render snapshot.
-- `useWikitextIds()` provides `toDomId` and `toHref`.
-
-These hooks and `WikitextFragment` must be used inside `<WikitextView>`.
-
-### Custom semantic nodes
-
-Custom nodes require extending `WikitextNodeMap` and registering a HAST converter in `prepareOptions.handlers`. A node without a handler produces a diagnostic and degrades to a source card. Handler context, budgets, and conversion details are in the [prepare API](../api/prepare.mdx#handlers).
+Use `useWikitextContext()`, `useWikitextLabels()`, and `useWikitextIds()` inside the view context to read the snapshot, labels, and id mapping. These hooks must run inside `<WikitextView>`.
 
 ## Plugins
+
+`wikitextPlugins` process a cloned semantic tree. `rehypePlugins` run after HAST conversion and before final sanitization. This plugin adds an application class to paragraphs:
 
 ```tsx
 <Wikitext
   className="wikitext-theme"
   source={source}
   prepareOptions={{
-    wikitextPlugins: [
-      () => (tree, file) => {
-        // Runs on the cloned semantic AST
-        return tree;
-      },
-    ],
     rehypePlugins: [
       () => (tree) => {
         for (const child of tree.children) {
@@ -352,22 +202,19 @@ Custom nodes require extending `WikitextNodeMap` and registering a HAST converte
 />
 ```
 
-- `wikitextPlugins` run on the cloned semantic tree; `rehypePlugins` run after HAST conversion and before final sanitization.
-- The original parse snapshot is not modified; preparation reassigns ids on the working tree.
-- The synchronous entry rejects async plugins; use `prepareWikitextAsync` for those.
-- Final sanitization always runs after rehype plugins; plugins cannot bypass whitelists or image authorization.
+Plugins do not modify the original parse snapshot; preparation reassigns node ids on the working tree. Synchronous entries reject async plugins; use `prepareWikitextAsync` for async work. Final sanitization always runs after rehype plugins.
 
-Plugin list shape, signatures, and async rules are in the [prepare API](../api/prepare.mdx#options).
+### Custom semantic nodes
+
+Extend `WikitextNodeMap` and register a HAST converter in `prepareOptions.handlers` for new semantic nodes. Unregistered nodes produce diagnostics and degrade to source cards. See the [prepare API](../api/prepare.mdx#handlers) for plugin signatures, budgets, and handler context.
 
 ## Security policy
 
-`prepareOptions.policy` adjusts URL and tag whitelists. The full defaults and field descriptions are in the [prepare API](../api/prepare.mdx).
-
-`policy` is shallow-merged with defaults; array fields are replaced wholesale. `class` is filtered only by the `[A-Za-z0-9_-]` safe character set, with no option to widen or narrow it. For tags, attributes, or rich presentation outside the whitelist, prefer `/view` component overrides; do not loosen sanitization.
+`prepareOptions.policy` adjusts URL and tag allowlists. Array fields replace defaults rather than append. Widening `extraTags` or reducing `stripTags` expands possible output; safe-character filtering for `class` cannot be disabled. Prefer component overrides for rich presentation or extra DOM structures. See the [Security model](./security.mdx) and [prepare API](../api/prepare.mdx#security-policy) for defaults.
 
 ## Related
 
-- [Basic usage](./usage.mdx): source component, explicit pipeline, and component overrides.
-- [Links and images](./links-and-images.mdx): resolvers, image authorization, and link policy.
-- [View components `/view`](../api/view.mdx): component props and context hooks.
-- [Security model](./security.mdx): trust boundaries for overrides and plugins.
+- [Basic usage](./usage.mdx): root entry and explicit pipeline.
+- [Links and images](./links-and-images.mdx): routes, media URLs, and file captions.
+- [Security model](./security.mdx): trust boundaries for plugins, components, and snapshots.
+- [View components `/view`](../api/view.mdx): view props, overrides, and context hooks.
