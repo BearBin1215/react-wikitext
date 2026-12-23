@@ -161,7 +161,8 @@ The default pipeline uses MediaWiki 1.43 as a reference. These are the differenc
 - TOC text is plain text and does not copy inline structure from the heading.
 - Custom reference groups without a matching list marker also display their notes at the end, for reading standalone fragments. MediaWiki shows a missing-list error for these groups by default.
 - Complex misnested source HTML, tables missing structural tags, and stray content inside tables may render differently from MediaWiki.
-- Interwiki links, language links, and `-{…}-` language conversion are not supported; use a resolver or preprocess the source.
+- Interwiki and language links require a host resolver or preprocessing.
+- [Inline conversion protection](./syntax-support.mdx#text-and-blocks) is supported. Preprocess the source to convert between Simplified and Traditional Chinese, adapt regional terms, or select content by language variant.
 - Extension tags such as `gallery`, `math`, and `syntaxhighlight` use this library's structure or placeholders, which differs from the DOM of the corresponding MediaWiki extensions.
 
 See the stable limitations above for other capability boundaries.

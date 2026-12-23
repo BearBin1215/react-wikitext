@@ -31,34 +31,29 @@ import { isBlankAscii, trimEndAscii, trimStartAscii } from "../shared/whitespace
 import { poemChildren } from "./poem";
 import { decodeRawText, decodeText } from "./text";
 
-/**
- * 行内片段：来自源码语法节点（可附带从源码截取的文本）、归一化生成的文本，
- * 或现成的语义节点（例如块级规则产生的 `lineBreak`）。
- * 附带文本时必须给出 `start`，否则区间的起止会对不上；生成片段不允许伪造位置。
- */
-export type InlinePiece =
+/** 从语法节点截取文本时需记录起点，以便裁剪后仍能定位源码。 */
+type SyntaxPiece =
   | {
       readonly kind: "syntax";
       readonly syntax: WikitextSyntaxNode;
-      /** 从 `syntax` 的源码中截取或改写的文本。 */
       readonly text: string;
-      /** `text` 在源码中的起点。 */
       readonly start: number;
     }
-  | { readonly kind: "syntax"; readonly syntax: WikitextSyntaxNode }
+  | { readonly kind: "syntax"; readonly syntax: WikitextSyntaxNode };
+
+export type InlinePiece =
+  | SyntaxPiece
   | { readonly kind: "generated"; readonly text: string }
   | { readonly kind: "node"; readonly node: WikitextNode };
 
 interface InlineOptions {
-  /** 去掉首个文本片段的前缀，例如 `caption=`。 */
-  readonly trimStart?: number;
   /** 当前容器在块级树中的深度；容器内的块级回落从这里继续递增。 */
   readonly depth?: number;
   /** 当前容器内容的源码上界。 */
   readonly limit?: number;
   /**
    * 引号状态是否在换行（含 `<br>`）处结束，默认 `true`。
-   * 内部链接标签的文本传 `false`，因为 MediaWiki 只在标签内解析引号格式。
+   * MediaWiki 对内链标签整体执行 doQuotes，标签内换行不结束引号格式。
    */
   readonly quoteLinesEnd?: boolean;
   /** 诗内先输出换行元素，再结束当前引号格式。 */
@@ -67,30 +62,23 @@ interface InlineOptions {
 
 type InlineBuilder = (
   nodes: readonly WikitextSyntaxNode[],
-  options?: Pick<InlineOptions, "trimStart" | "quoteLinesEnd" | "quoteLinesEndAfterBreak">,
+  options?: Pick<InlineOptions, "quoteLinesEnd">,
 ) => WikitextNode[];
 
-/** 读取片段文本；只有整段语法节点没有文本时返回 undefined。 */
 function pieceText(piece: InlinePiece): string | undefined {
   return "text" in piece ? piece.text : undefined;
 }
 
-/** 是否为附带源码文本的语法片段；区别于整节点语法片段与生成文本。 */
 export function isTextSyntaxPiece(
   piece: InlinePiece,
 ): piece is Extract<InlinePiece, { readonly kind: "syntax"; readonly text: string }> {
   return piece.kind === "syntax" && "text" in piece;
 }
 
-export function piecesFromNodes(
-  nodes: readonly WikitextSyntaxNode[],
-  options: { textForTextNodes?: boolean } = {},
-): InlinePiece[] {
-  return nodes.map((node) =>
-    options.textForTextNodes && node.type === "text"
-      ? { kind: "syntax", syntax: node, text: syntaxText(node), start: node.range[0] }
-      : { kind: "syntax", syntax: node },
-  );
+export function syntaxPiece(syntax: WikitextSyntaxNode): SyntaxPiece {
+  return syntax.type === "text"
+    ? { kind: "syntax", syntax, text: syntaxText(syntax), start: syntax.range[0] }
+    : { kind: "syntax", syntax };
 }
 
 /**
@@ -176,17 +164,16 @@ function appendTextByLine(
 
 /** 追加来自源码的文本；区间由 `start` 与原始文本长度计算。 */
 function appendSourceText(
-  context: NormalizeContext,
-  builder: InlineState,
+  state: InlineState,
   raw: string,
   syntax: WikitextSyntaxNode,
   start: number,
 ): void {
-  appendTextByLine(builder, raw, (segment, offset) => {
+  appendTextByLine(state, raw, (segment, offset) => {
     const value = decodeText(segment);
     return value === ""
       ? undefined
-      : makeText(context, value, syntax, {
+      : makeText(state.context, value, syntax, {
           start: start + offset,
           end: start + offset + segment.length,
         });
@@ -288,6 +275,7 @@ function trimSyntaxStart(
   nodes: readonly WikitextSyntaxNode[],
   trimStart: number,
 ): readonly WikitextSyntaxNode[] {
+  if (!trimStart) return nodes;
   let remaining = trimStart;
   const result: WikitextSyntaxNode[] = [];
   for (const node of nodes) {
@@ -295,7 +283,7 @@ function trimSyntaxStart(
       result.push(node);
       continue;
     }
-    const text = typeof node.props.data === "string" ? node.props.data : "";
+    const text = syntaxText(node);
     if (remaining >= text.length) {
       remaining -= text.length;
       continue;
@@ -318,14 +306,13 @@ function containerChildren(
   context: NormalizeContext,
   state: InlineState,
   nodes: readonly WikitextSyntaxNode[],
-  { trimStart = 0, ...blockOptions }: NormalizeBlockOptions & { trimStart?: number } = {},
+  blockOptions?: NormalizeBlockOptions,
 ): WikitextNode[] {
   if (needsBlockNormalization(nodes)) {
-    const prepared = trimStart > 0 ? trimSyntaxStart(nodes, trimStart) : nodes;
-    const limit = prepared[prepared.length - 1]?.range[1] ?? state.limit;
-    return context.buildBlocks(prepared, limit, state.depth + 1, blockOptions);
+    const limit = nodes.at(-1)?.range[1] ?? state.limit;
+    return context.buildBlocks(nodes, limit, state.depth + 1, blockOptions);
   }
-  return state.inline(nodes, { trimStart });
+  return state.inline(nodes);
 }
 
 function currentChildren(state: InlineState): WikitextNode[] {
@@ -675,18 +662,29 @@ function handleHtml(state: InlineState, syntax: WikitextSyntaxNode): void {
     });
     return;
   }
-  appendNode(state, {
-    type: "unknown",
-    id: "",
-    parserType: "html",
-    value: state.context.source.slice(syntax.range[0], syntax.range[1]),
-    block: false,
-    ...nodeLocation(state.context, { syntax }),
-  });
+  appendNode(state, unknownNode(state.context, syntax));
 }
 
-function isEmptyLabel(nodes: readonly WikitextNode[]): boolean {
-  return nodes.every((node) => node.type === "text" && node.value === "");
+const INVISIBLE_TYPES = new Set(["category", "behaviorSwitch", "comment"]);
+
+export function hasVisibleContent(nodes: readonly WikitextNode[]): boolean {
+  return nodes.some(
+    (node) =>
+      !INVISIBLE_TYPES.has(node.type) && (node.type !== "text" || !isBlankAscii(node.value)),
+  );
+}
+
+function linkLabel(state: InlineState, label: WikitextSyntaxNode | undefined): WikitextNode[] {
+  if (!label) return [];
+  const children = state.inline(
+    label.children,
+    label.type === "link-text" ? { quoteLinesEnd: false } : undefined,
+  );
+  // MediaWiki 在链接解析后才移除防转换标记。用带来源的空文本区分显式空标签和缺省标签。
+  if (childOfType(label, "converter") && !hasVisibleContent(children)) {
+    children.unshift(makeText(state.context, "", label));
+  }
+  return children;
 }
 
 /** MediaWiki 的 pipe trick：`[[Page (context)|]]` 显示 Page，命名空间不进入标签。 */
@@ -710,16 +708,12 @@ function linkNode(
   const targetNode = childOfType(syntax, "link-target");
   const target = syntaxTextDecoded(targetNode ?? syntax).trim();
   const textNode = childOfType(syntax, "link-text");
-  // MediaWiki 对标签文本整体执行 doQuotes，引号状态不在标签内的换行处结束。
-  const rawLabel = textNode ? state.inline(textNode.children, { quoteLinesEnd: false }) : undefined;
-  let label: WikitextNode[];
-  if (rawLabel && !isEmptyLabel(rawLabel)) {
-    label = rawLabel;
-  } else {
+  const label = linkLabel(state, textNode);
+  if (label.length === 0) {
     // 只解码自动生成的标签，保留目标与来源。孤立的百分号不影响其余转义。
     const decoded = target.replace(/(?:%[\da-f]{2})+/giu, decodeLinkTarget);
     const labelText = (textNode && pipeTrickLabel(decoded)) ?? decoded.replace(/^:/u, "");
-    label = labelText ? [makeText(context, labelText, targetNode ?? syntax)] : [];
+    if (labelText) label.push(makeText(context, labelText, targetNode ?? syntax));
   }
   const { page, fragment } = splitTarget(target);
   return {
@@ -747,7 +741,7 @@ function externalLinkNode(
     id: "",
     kind: "external",
     target,
-    children: textNode ? state.inline(textNode.children) : [],
+    children: linkLabel(state, textNode),
     ...nodeLocation(context, { syntax }),
   };
 }
@@ -846,9 +840,7 @@ function fileNode(
   state: InlineState,
 ): WikitextNode {
   const data = parseFileData(context, syntax);
-  const captionNodes = containerChildren(context, state, data.captionNodes, {
-    trimStart: data.captionPrefixLength,
-  });
+  const caption = trimSyntaxStart(data.captionNodes, data.captionPrefixLength);
   return {
     type: "file",
     id: "",
@@ -856,7 +848,7 @@ function fileNode(
     parameters: data.parameters,
     captionKind: data.captionKind,
     attributes: syntaxAttributes(syntax),
-    children: captionNodes,
+    children: containerChildren(context, state, caption),
     ...nodeLocation(context, { syntax }),
   };
 }
@@ -891,8 +883,16 @@ function referenceNode(
   };
 }
 
-function stripPairedNowikiTags(source: string): string {
-  return source.replace(/<nowiki>([\s\S]*?)<\/nowiki>/giu, "$1");
+function preSource(context: NormalizeContext, inner: WikitextSyntaxNode): string {
+  const read = (node: WikitextSyntaxNode): string => {
+    const pieces = node.type === "converter" && protectedPieces(context, node);
+    if (!pieces) return syntaxRaw(context, node);
+    return pieces.map((piece) => ("text" in piece ? piece.text : read(piece.syntax))).join("");
+  };
+  return inner.children
+    .map(read)
+    .join("")
+    .replace(/<nowiki>([\s\S]*?)<\/nowiki>/giu, "$1");
 }
 
 function extensionNode(
@@ -902,7 +902,7 @@ function extensionNode(
   name: string,
 ): WikitextNode {
   const inner = childOfType(syntax, "ext-inner");
-  const raw = syntaxRaw(context, inner);
+  const raw = name === "pre" && inner ? preSource(context, inner) : syntaxRaw(context, inner);
   const children: WikitextNode[] = [];
   if (name === "references" && inner) {
     for (const child of inner.children) {
@@ -922,67 +922,67 @@ function extensionNode(
     attributes: syntaxAttributes(syntax),
     selfClosing: isSelfClosingHtml(syntax),
     block: BLOCK_EXT_TAGS.has(name),
-    raw: decodeRawText(name === "pre" ? stripPairedNowikiTags(raw) : raw),
+    raw: decodeRawText(raw),
     children,
     ...nodeLocation(context, { syntax }),
   };
 }
 
-function unknownNode(
-  context: NormalizeContext,
-  syntax: WikitextSyntaxNode,
-  parserType: string,
-): WikitextNode {
+function unknownNode(context: NormalizeContext, syntax: WikitextSyntaxNode): WikitextNode {
   return {
     type: "unknown",
     id: "",
-    parserType,
-    value: context.source.slice(syntax.range[0], syntax.range[1]),
+    parserType: syntax.type,
+    value: syntaxRaw(context, syntax),
     block: false,
     ...nodeLocation(context, { syntax }),
   };
 }
 
-function symbolNode(
+/** 无标志时只接受单段正文，R 标志则将整组规则视为原文。 */
+function protectedPieces(
   context: NormalizeContext,
   syntax: WikitextSyntaxNode,
-): WikitextNode | undefined {
-  switch (syntax.type) {
-    case "category": {
-      const target = typeof syntax.props.name === "string" ? syntax.props.name : "";
-      const sortKey = syntaxTextDecoded(childOfType(syntax, "link-text")).trim();
-      return {
-        type: "category",
-        id: "",
-        target,
-        ...(sortKey ? { sortKey } : {}),
-        ...nodeLocation(context, { syntax }),
-      };
-    }
-    case "double-underscore":
-      return {
-        type: "behaviorSwitch",
-        id: "",
-        name: typeof syntax.props.name === "string" ? syntax.props.name : "",
-        ...nodeLocation(context, { syntax }),
-      };
-    case "comment":
-      return {
-        type: "comment",
-        id: "",
-        value: syntaxText(syntax),
-        ...nodeLocation(context, { syntax }),
-      };
-    default:
-      return undefined;
+): SyntaxPiece[] | undefined {
+  const [flags, ...rules] = syntax.children;
+  const firstRule = rules[0];
+  if (flags?.type !== "converter-flags" || firstRule?.type !== "converter-rule") return undefined;
+
+  if (flags.children.length === 0) {
+    const [body] = firstRule.children;
+    return rules.length === 1 &&
+      firstRule.children.length === 1 &&
+      body?.type === "converter-rule-to"
+      ? body.children.map(syntaxPiece)
+      : undefined;
   }
+  if (syntaxRaw(context, flags).trim() !== "R") return undefined;
+
+  // 解析器将 =>、: 和 ; 留在字段之间，按源码区间补回分隔符。
+  const pieces: SyntaxPiece[] = [];
+  let cursor = firstRule.range[0];
+  for (const rule of rules) {
+    for (const field of rule.children) {
+      if (cursor < field.range[0]) {
+        pieces.push({
+          kind: "syntax",
+          syntax,
+          text: context.source.slice(cursor, field.range[0]),
+          start: cursor,
+        });
+      }
+      for (const child of field.children) pieces.push(syntaxPiece(child));
+      cursor = field.range[1];
+    }
+  }
+  return pieces;
 }
 
 function inlineConversion(
-  context: NormalizeContext,
-  syntax: WikitextSyntaxNode,
   state: InlineState,
+  syntax: WikitextSyntaxNode,
 ): WikitextNode | undefined {
+  const { context } = state;
   switch (syntax.type) {
     case "include":
     case "noinclude":
@@ -1013,24 +1013,61 @@ function inlineConversion(
       const value = syntaxTextDecoded(syntax);
       return value ? makeText(context, value, syntax) : undefined;
     }
-    case "category":
+    case "category": {
+      const target = typeof syntax.props.name === "string" ? syntax.props.name : "";
+      const sortKey = syntaxTextDecoded(childOfType(syntax, "link-text")).trim();
+      return {
+        type: "category",
+        id: "",
+        target,
+        ...(sortKey ? { sortKey } : {}),
+        ...nodeLocation(context, { syntax }),
+      };
+    }
     case "double-underscore":
+      return {
+        type: "behaviorSwitch",
+        id: "",
+        name: typeof syntax.props.name === "string" ? syntax.props.name : "",
+        ...nodeLocation(context, { syntax }),
+      };
     case "comment":
-      return symbolNode(context, syntax);
-    case "text":
-      return makeText(context, decodeText(syntaxText(syntax)), syntax, {
-        start: syntax.range[0],
-        end: syntax.range[1],
-      });
+      return {
+        type: "comment",
+        id: "",
+        value: syntaxText(syntax),
+        ...nodeLocation(context, { syntax }),
+      };
     default:
-      return unknownNode(context, syntax, syntax.type);
+      return unknownNode(context, syntax);
   }
+}
+
+function appendSyntaxPiece(state: InlineState, piece: SyntaxPiece): void {
+  const { syntax } = piece;
+  if (state.banned.length > 0 && syntax.type !== "html") return;
+  if (isTextSyntaxPiece(piece)) {
+    appendSourceText(state, piece.text, syntax, piece.start);
+    return;
+  }
+  if (syntax.type === "quote") return handleQuote(state, syntax);
+  if (syntax.type === "html") return handleHtml(state, syntax);
+  if (syntax.type === "converter") {
+    const children = protectedPieces(state.context, syntax);
+    if (children) {
+      // 复用外层行内状态，使引号和 HTML 格式可以跨越定界符。
+      for (const child of children) appendSyntaxPiece(state, child);
+      return;
+    }
+  }
+  const node = inlineConversion(state, syntax);
+  if (node) appendNode(state, node);
 }
 
 export function normalizeInlinePieces(
   context: NormalizeContext,
   pieces: readonly InlinePiece[],
-  options: Pick<InlineOptions, "depth" | "limit" | "quoteLinesEnd" | "quoteLinesEndAfterBreak"> & {
+  options: InlineOptions & {
     formatting?: ParagraphFormat[];
   } = {},
 ): WikitextNode[] {
@@ -1075,26 +1112,7 @@ export function normalizeInlinePieces(
       }
       continue;
     }
-    const syntax = piece.syntax;
-    if (state.banned.length > 0 && syntax.type !== "html") {
-      continue;
-    }
-    if (isTextSyntaxPiece(piece)) {
-      appendSourceText(context, state, piece.text, syntax, piece.start);
-      continue;
-    }
-    if (syntax.type === "quote") {
-      handleQuote(state, syntax);
-      continue;
-    }
-    if (syntax.type === "html") {
-      handleHtml(state, syntax);
-      continue;
-    }
-    const node = inlineConversion(context, syntax, state);
-    if (node) {
-      appendNode(state, node);
-    }
+    appendSyntaxPiece(state, piece);
   }
 
   endQuoteLine(state);
@@ -1170,46 +1188,11 @@ export function trimInlinePieces(
   return result;
 }
 
-function applyTrimStart(pieces: readonly InlinePiece[], trimStart: number): InlinePiece[] {
-  if (!trimStart) {
-    return [...pieces];
-  }
-  let remaining = trimStart;
-  const result: InlinePiece[] = [];
-  for (const piece of pieces) {
-    const text = pieceText(piece);
-    if (text === undefined) {
-      result.push(piece);
-      continue;
-    }
-    if (remaining <= 0) {
-      result.push(piece);
-      continue;
-    }
-    const length = text.length;
-    if (remaining >= length) {
-      remaining -= length;
-      continue;
-    }
-    if (isTextSyntaxPiece(piece)) {
-      result.push({ ...piece, text: text.slice(remaining), start: piece.start + remaining });
-    } else if (piece.kind === "generated") {
-      result.push({ ...piece, text: text.slice(remaining) });
-    }
-    remaining = 0;
-  }
-  return result;
-}
-
 /** 行内语法节点入口；`depth/limit` 用于容器内的块级回落。 */
 export function normalizeInlineSyntax(
   context: NormalizeContext,
   nodes: readonly WikitextSyntaxNode[],
   options: InlineOptions,
 ): WikitextNode[] {
-  const pieces = applyTrimStart(
-    piecesFromNodes(nodes, { textForTextNodes: true }),
-    options.trimStart ?? 0,
-  );
-  return normalizeInlinePieces(context, pieces, options);
+  return normalizeInlinePieces(context, nodes.map(syntaxPiece), options);
 }

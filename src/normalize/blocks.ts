@@ -6,11 +6,12 @@ import { normalizeList } from "./lists";
 import { normalizeTable } from "./tables";
 import {
   hasMeaningfulPieces,
+  hasVisibleContent,
   enclosingOrigin,
   isTextSyntaxPiece,
   normalizeInlinePieces,
   normalizeInlineSyntax,
-  piecesFromNodes,
+  syntaxPiece,
   trimInlinePieces,
   type InlinePiece,
   type ParagraphFormat,
@@ -31,7 +32,6 @@ import { visibleSpans } from "./removed";
 import { SYNTAX_ONLY_TYPES } from "./syntax-types";
 import { childOfType, parseFileData, splitTarget, syntaxTextDecoded } from "./fields";
 import { fileLayoutIsBlock } from "../ast/file-options";
-import { isBlankAscii } from "../shared/whitespace";
 import { REFERENCE_SPACING, type ReferenceSpacing } from "../shared/referenceSpacing";
 
 function isStandaloneLine(source: string, node: WikitextSyntaxNode): boolean {
@@ -57,10 +57,7 @@ function paragraphNode(context: NormalizeContext, children: readonly WikitextNod
 
 function headingNode(context: NormalizeContext, node: WikitextSyntaxNode): WikitextNode {
   const title = childOfType(node, "heading-title");
-  const pieces = trimInlinePieces(
-    context,
-    piecesFromNodes(title?.children ?? [], { textForTextNodes: true }),
-  );
+  const pieces = trimInlinePieces(context, title?.children.map(syntaxPiece) ?? []);
   const rawLevel = typeof node.props.level === "number" ? node.props.level : 2;
   const level = Math.min(Math.max(Math.round(rawLevel), 1), 6) as 1 | 2 | 3 | 4 | 5 | 6;
   return {
@@ -184,15 +181,6 @@ function specialBlock(
     default:
       return undefined;
   }
-}
-
-const INVISIBLE_TYPES = new Set(["category", "behaviorSwitch", "comment"]);
-
-function hasVisibleContent(nodes: readonly WikitextNode[]): boolean {
-  return nodes.some(
-    (node) =>
-      !INVISIBLE_TYPES.has(node.type) && (node.type !== "text" || !isBlankAscii(node.value)),
-  );
 }
 
 /** 没有内容、也不带自闭合标记的行内元素；未闭合的行内标签在断开段落时会生成这种空元素。 */
@@ -749,7 +737,7 @@ export function normalizeBlocks(
       // 预格式化行内的模板、链接、HTML 等仍按行内解析，只由块级规则决定 `<pre>` 包裹。
       if (pre.current) {
         if (isReferencesExtension(node)) pre.current.hasReferences = true;
-        pre.current.pieces.push(...piecesFromNodes([node]));
+        pre.current.pieces.push(syntaxPiece(node));
       }
       continue;
     }
@@ -763,7 +751,7 @@ export function normalizeBlocks(
       (line.detached || suppressParagraphs || current.lastReference === undefined)
     ) {
       markVisible();
-      buffer.push(...piecesFromNodes([node]));
+      buffer.push(syntaxPiece(node));
       continue;
     }
     let special: SpecialResult | "skip" | undefined;
@@ -879,7 +867,7 @@ export function normalizeBlocks(
     } else {
       markVisible();
     }
-    buffer.push(...piecesFromNodes([node]));
+    buffer.push(syntaxPiece(node));
   }
 
   if ((cellFirstLine || paragraphMode === "caption") && source[limit] === "\n") {

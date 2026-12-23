@@ -1,12 +1,84 @@
+import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { flattenNodes, getSourceText } from "@/ast";
-import { parse, renderView } from "../helpers/parse";
+import type { WikitextRenderSnapshot } from "@/hast";
+import { WikitextView } from "@/view";
+import { expectStableHydration } from "../helpers/hydration";
+import { parse, prepare } from "../helpers/parse";
 
-function rendered(source: string): Element {
+function rendered(input: string | WikitextRenderSnapshot): Element {
+  const snapshot = typeof input === "string" ? prepare(input) : input;
   const root = document.createElement("div");
-  root.innerHTML = renderView(source);
+  root.innerHTML = renderToString(<WikitextView snapshot={snapshot} />);
   return root.querySelector(".wikitext-view")!;
 }
+
+describe("language conversion protection", () => {
+  it.each([
+    ["-{}-", ""],
+    ["软-{}-件、-{软件}-、-{R|软件}-", "软件、软件、软件"],
+    ["-{ R |a&amp;b|c}-", "a&b|c"],
+    ["-{外-{R|层}-与-{}-内}-", "外层与内"],
+    ["<nowiki>软-{}-件 -{R|软件}-</nowiki>", "软-{}-件 -{R|软件}-"],
+  ])("renders %s without a fallback", (source, expected) => {
+    const snapshot = prepare(source);
+    expect(rendered(snapshot).textContent).toBe(expected);
+    expect(snapshot.diagnostics).toEqual([]);
+  });
+
+  it("keeps inline formatting across the delimiters and in link labels", () => {
+    const root = rendered("''甲-{乙''与[[Page|'''软-{}-件''']]}-[[Other|-{R|字}-]]");
+    expect(root.querySelector("i")?.textContent).toBe("甲乙");
+    expect(root.querySelector(".wikitext-link b")?.textContent).toBe("软件");
+    expect(root.textContent).toBe("甲乙与软件字");
+  });
+
+  it("keeps rule separators and markup as content under the R flag", () => {
+    const root = rendered("-{R|词=>zh-cn:[[Page|简]];zh-tw:''繁'';}-");
+    expect(root.textContent).toBe("词=>zh-cn:简;zh-tw:繁;");
+    expect(root.querySelector(".wikitext-link")?.textContent).toBe("简");
+    expect(root.querySelector("i")?.textContent).toBe("繁");
+  });
+
+  it("preserves empty protected labels and link numbering through hydration", async () => {
+    const source =
+      "[[Page|-{}-]] [[Page|]] [https://example.org -{R|}-] [https://example.org -{}- ] [https://example.org]";
+    const view = <WikitextView snapshot={prepare(source)} />;
+    const root = document.createElement("div");
+    root.innerHTML = renderToString(view);
+    const selector = ".wikitext-link, a";
+    expect(Array.from(root.querySelectorAll(selector), (link) => link.textContent)).toEqual([
+      "",
+      "Page",
+      "",
+      " ",
+      "[1]",
+    ]);
+    await expectStableHydration(root, view, selector);
+  });
+
+  it("removes protection in pre without interpreting links or losing line breaks", () => {
+    const root = rendered(
+      "<pre>软-{}-件 -{R|[[页面|标签]]}-\n  -{外-{}-层}- &amp; -{zh-cn:简;zh-tw:繁}-</pre>",
+    );
+    expect(root.querySelector("pre")?.textContent).toBe(
+      "软件 [[页面|标签]]\n  外层 & -{zh-cn:简;zh-tw:繁}-",
+    );
+  });
+
+  it.each([
+    "-{zh-hans:简;zh-hant:繁;}-",
+    "-{zh-cn:简}-",
+    "-{词=>zh-tw:詞}-",
+    "-{A|软件}-",
+    "-{H|zh-cn:简;zh-tw:繁}-",
+    "-{zh-hans;zh-hant|软件}-",
+  ])("preserves the source card for %s", (source) => {
+    const snapshot = prepare(source);
+    expect(rendered(snapshot).querySelector(".wikitext-unknown__source")?.textContent).toBe(source);
+    expect(snapshot.diagnostics).toContainEqual(expect.objectContaining({ code: "UNKNOWN_NODE" }));
+  });
+});
 
 describe("page-view include tags (MediaWiki 1.43)", () => {
   it.each([

@@ -430,7 +430,12 @@ function isBlankParagraph(node: WikitextNode): boolean {
 }
 
 function isEmptyLabel(children: readonly ElementContent[]): boolean {
-  return children.every((child) => child.type === "text" && isBlankAscii(child.value));
+  return children.every((child) => {
+    if (child.type !== "text") return false;
+    if (child.value !== "") return isBlankAscii(child.value);
+    // linkLabel 生成的显式空标签不占用外链序号。
+    return !(child.data as WikitextHastData | undefined)?.wikitext?.origin;
+  });
 }
 
 /** 语义子树的可见纯文本；用于图片 alt 等只需要文本的场景。 */

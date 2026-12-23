@@ -23,6 +23,10 @@ Enabling `/expand`, resolvers, `handlers`, or component overrides may change the
 | `__TOC__`, `__NOTOC__`            | Render | TOC control     | The first `__TOC__` sets the TOC position and splits surrounding text                                                                              |
 | `#REDIRECT` on the first line     | Render | Redirect banner | Skips the body; does not load the target                                                                                                           |
 
+The inline marker `-{}-` adds no visible text or space. For example, `软-{}-件`, `-{软件}-`, and `-{R|软件}-` all display as “软件”. The latter two forms preserve links, bold text, and other inline formatting. Inside `<pre>`, the content remains plain text after the markers are removed. Inside `<nowiki>`, the markers appear literally.
+
+In body text, variant selection rules and conversion rules with other flags such as `A` and `H` degrade to source cards.
+
 ## Lists and tables
 
 | Construct                            | Status  | Default output                        | Notes                                                                            |

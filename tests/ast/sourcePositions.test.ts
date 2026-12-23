@@ -20,6 +20,30 @@ function texts(source: string): WikitextNode[] {
 
 describe("semantic source positions", () => {
   it.each([false, true])(
+    "maps protected inline content to its own source after restore (retainSyntax=%s)",
+    (retainSyntax) => {
+      const source = "软-{}-件-{R|zh-cn:[[Page|名称]]&amp;字;}-";
+      const original = parse(source, { retainSyntax });
+      const restored = restoreWikitextSnapshot(serializeWikitextSnapshot(original));
+      for (const snapshot of [original, restored]) {
+        const nodes = flattenNodes(snapshot.ast).filter(
+          (node) => node.type === "text" || node.type === "link",
+        );
+        expect(nodes.map((node) => getSourceText(snapshot, node))).toEqual([
+          "软",
+          "件",
+          "zh-cn",
+          ":",
+          "[[Page|名称]]",
+          "名称",
+          "&amp;字",
+          ";",
+        ]);
+      }
+    },
+  );
+
+  it.each([false, true])(
     "keeps HTML boundary text and paragraph origins through restore (retainSyntax=%s)",
     (retainSyntax) => {
       const source = "<div>first\r\nsecond\r\nthird\r\nlast</div>";

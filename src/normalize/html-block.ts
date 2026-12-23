@@ -6,12 +6,7 @@ import { classifyHtmlTag, htmlTagName, isSelfClosingHtml } from "./html";
 import { findHtmlBoundary } from "./html-pairing";
 import { needsBlockNormalization } from "./block-policy";
 import { allowsIndentPre, hasPreformattedLine } from "./preformatted";
-import {
-  normalizeInlinePieces,
-  piecesFromNodes,
-  trimInlinePieces,
-  type InlinePiece,
-} from "./inline";
+import { normalizeInlinePieces, syntaxPiece, trimInlinePieces, type InlinePiece } from "./inline";
 import { syntaxAttributes } from "./fields";
 import { decodeRawText } from "./text";
 
@@ -35,7 +30,7 @@ function piecesWithin(
   const pieces: InlinePiece[] = [];
   for (const node of nodes) {
     if (node.type !== "text") {
-      pieces.push(...piecesFromNodes([node]));
+      pieces.push(syntaxPiece(node));
       continue;
     }
     const end = Math.min(node.range[1], limit);
