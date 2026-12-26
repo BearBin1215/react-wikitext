@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { compareRanges } from "../helpers/parse";
+import { compareRanges } from "../helpers/ranges";
 import { MINIMUM_CONFIG, ZH_CONFIG } from "../helpers/configs";
 import { loadSampleCorpusFixtures } from "../helpers/sampleCorpus";
 

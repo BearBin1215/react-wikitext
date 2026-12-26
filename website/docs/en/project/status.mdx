@@ -1,11 +1,11 @@
 ---
 title: Status and Compatibility
-description: Documentation versus published versions, runtime compatibility, pinned upstream, and schema versions.
+description: Documentation versus published versions, runtime compatibility, parser configuration, and schema versions.
 ---
 
 # Status and Compatibility
 
-This page collects version status, runtime requirements, the pinned upstream, and schema versions. Check it before adopting or upgrading.
+This page collects version status, runtime requirements, parser configuration, and schema versions. Check it before adopting or upgrading.
 
 ## Version status
 
@@ -36,16 +36,16 @@ For behavior changes and migration steps by version, see the [Upgrade guide](./m
 | Browsers             | Output targets ES2022; IE and older browsers are unsupported          |
 | Runtime dependencies | No Wikimedia, font CDN, or external API dependency                    |
 
-The Node floor is determined by the dependency chain: 22.13 and later 22.x releases are supported, as are releases from 24.11 on; 20.x, 21.x, 23.x, and 24.0–24.10 are outside the range. Default installs only warn on a mismatch, while `engine-strict` fails unless all transitive engine requirements are met.
+The `engines.node` field in `package.json` supports 22.x from 22.13 onward and releases from 24.11 onward. Check the installation environment against that range when using `engine-strict`.
 
 The published package contains `dist/`, `NOTICE`, and `THIRD_PARTY_LICENSES`; npm also includes the README and LICENSE. See the [contributing guide](./contributing.mdx) for building from source.
 
-## Pinned upstream
+## Parser and site configuration
 
-| Item                | Value                                               |
-| ------------------- | --------------------------------------------------- |
-| Parser              | `wikiparser-node@2.2.2`                             |
-| Default site config | `MEDIAWIKI_CONFIG` from the same version's snapshot |
+| Item                | Value                                            |
+| ------------------- | ------------------------------------------------ |
+| Parser              | Built-in parser, versioned with `react-wikitext` |
+| Default site config | `MEDIAWIKI_CONFIG`, customizable per site        |
 
 Upgrading the parser changes AST shape, source ranges, and the rendering baseline. Re-run rendering and security review.
 
@@ -53,13 +53,13 @@ Upgrading the parser changes AST shape, source ranges, and the rendering baselin
 
 | Constant                     | Value | Applies to         |
 | ---------------------------- | ----- | ------------------ |
-| `AST_SCHEMA_VERSION`         | `3`   | Semantic AST       |
+| `AST_SCHEMA_VERSION`         | `4`   | Semantic AST       |
 | `SYNTAX_SCHEMA_VERSION`      | `2`   | Source syntax tree |
 | `RENDER_SCHEMA_VERSION`      | `5`   | Render snapshot    |
 | `COMPILATION_SCHEMA_VERSION` | `1`   | Compilation        |
 | `SOURCE_GRAPH_VERSION`       | `1`   | Source graph       |
 
-A version change is a structural break. Include the relevant versions in cache keys; restore functions reject mismatched snapshot versions.
+Parse and render snapshots both contain a semantic AST, and a compilation contains a parse snapshot. Include all applicable schema versions in cache keys. Restore functions reject snapshots with mismatched versions. Follow the [upgrade guide](./migrations.mdx) to rebuild affected caches.
 
 ## Version and compatibility policy
 
@@ -91,7 +91,6 @@ After upgrading this library, React, or the bundler config, revalidate rendering
 ## License
 
 - The library is released under **GPL-3.0-or-later**.
-- `wikiparser-node@2.2.2` uses the same license.
 - Third-party notices are in `NOTICE` and `THIRD_PARTY_LICENSES` at the repository root.
 
 Before distributing builds that include this library, check that your project is compatible with GPL-3.0-or-later.

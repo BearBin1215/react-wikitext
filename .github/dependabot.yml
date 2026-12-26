@@ -35,8 +35,6 @@ updates:
       - dependency-name: "*"
         update-types:
           - "version-update:semver-major"
-      # 上游解析器决定语法树与 HTML 基线，升级时需同步更新 oracle 语料与预算
-      - dependency-name: "wikiparser-node"
 
   - package-ecosystem: "github-actions"
     directory: "/"

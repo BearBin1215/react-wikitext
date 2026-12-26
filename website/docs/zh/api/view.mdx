@@ -129,7 +129,9 @@ interface WikitextSemanticComponentProps<Node extends WikitextNode> {
 | `unknown`                     | `parsedType`、`block`                 |
 | `table`                       | —                                     |
 
-优先级：显式语义组件替换整个语义结构；未替换时，默认 HAST 内部的标签继续应用 `components`；最后回退到原生元素。
+语义组件替换整个语义结构。沿用默认结构时，内部的标签继续应用 `components`，最后回退到原生元素。
+
+画廊外层可由 `semanticComponents.extension` 接管，`name` 为 `"gallery"`。`semanticComponents.file` 替换单个文件条目的外层结构。只需替换图片时使用 `components.img`。保留传入的 `children` 可继续展示默认的图片或占位及图注。
 
 ### 自定义模板卡片
 

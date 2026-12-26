@@ -78,9 +78,11 @@ File nodes render as a placeholder by default:
 
 - Thumbnails, framed images, and images with horizontal alignment use a block `<figure>`; plain inline files use `<span>` and do not become block-level merely because they are alone on a line. Thumbnails float right by default (left in RTL); `mw-halign-*` overrides this.
 - Inline files do not display their caption; block files always emit a `figcaption` (possibly empty). Captions come from the real subtree, so links and template placeholders inside them render recursively.
-- Without a usable `link=`, a `File:{name}` address from `resolveLink` wraps the image in `a.mw-file-description`.
+- For `[[File:…]]` with no `link=` option, a `File:{name}` address from `resolveLink` wraps the image in `a.mw-file-description`. An explicit empty `link=` disables the link on an authorized image.
 - A file renders as `<img loading="lazy" decoding="async">` when `resolveImage` returns a valid `src`. The default policy allows `http:` and `https:`. Relative URLs require `allowRelativeImages`. Dimensions are clamped to 1–4096.
 - The library never contacts `upload.wikimedia.org` or any image URL on its own.
+
+`<gallery>` uses the library’s own layout. Each file renders as a `<figure>` with the filename by default or an `<img>` once authorized. Captions render as `<figcaption>` with links and formatting preserved. Other pages appear in paragraphs with an internal link and any accompanying note. See [Galleries and captions](./links-and-images.mdx#galleries-and-captions).
 
 ## References
 

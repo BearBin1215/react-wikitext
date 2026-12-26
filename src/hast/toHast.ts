@@ -3,13 +3,12 @@ import {
   isWikitextParentNode,
   type WikitextBehaviorSwitch,
   type WikitextCategory,
-  type WikitextFile,
   type WikitextHtmlElement,
   type WikitextLink,
   type WikitextNode,
 } from "../ast/model";
-import { getFileParameters } from "../ast/helpers";
-import { fileLayoutIsBlock } from "../ast/file-options";
+import { imageElement } from "./image";
+import { resolveInternalHref, resolvedHref, titleText } from "./links";
 import {
   classNames,
   element,
@@ -32,8 +31,7 @@ import { referenceElement, referenceList, remainingReferences } from "./cite";
 import { fragmentHref, headingAnchors } from "./anchors";
 import { isReferenceSection } from "./references";
 import { applyTableLayout } from "./tableLayout";
-import { clampDimension, sanitizeHref, sanitizeImageUrl } from "./sanitize";
-import { decodeLinkTarget, isExternalHref } from "../shared/url";
+import { decodeLinkTarget } from "../shared/url";
 import { isBlankAscii } from "../shared/whitespace";
 import { BLOCK_HTML_TAGS } from "../shared/html-tags";
 import {
@@ -45,8 +43,6 @@ import { RENDER_MAX_HAST_NODES } from "../ast/limits";
 import type {
   WikitextHastData,
   WikitextHastHandler,
-  WikitextLinkRequest,
-  WikitextResolvedLink,
   WikitextToHastInput,
   WikitextToHastResult,
   WikitextTocMode,
@@ -109,28 +105,6 @@ function isIgnorableInline(node: WikitextNode): boolean {
     node.type === "comment" ||
     (node.type === "text" && node.value.trim() === "")
   );
-}
-
-/** MediaWiki 标题文本中等价于空白的字符：下划线、各类空格与行分隔符。 */
-const TITLE_SPACES = /[ _\u00A0\u1680\u180E\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+/gu;
-
-/**
- * 把 wikitext 目标转成 MediaWiki 的标题显示文本：下划线与连续空白折叠为单个空格，
- * 去掉前导冒号与 bidi 覆盖字符，首字母大写。命名空间别名的规范化依赖站点配置，这里不做。
- */
-function titleText(target: string): string {
-  const text = target
-    .replace(/[\u200E\u200F\u202A-\u202E]+/gu, "")
-    .replace(TITLE_SPACES, " ")
-    .trim()
-    .replace(/^:/u, "")
-    .trim();
-  const first = text.codePointAt(0);
-  if (first === undefined) {
-    return "";
-  }
-  const head = String.fromCodePoint(first);
-  return head.toUpperCase() + text.slice(head.length);
 }
 
 function categoryTitle(target: string): string {
@@ -438,93 +412,15 @@ function isEmptyLabel(children: readonly ElementContent[]): boolean {
   });
 }
 
-/** 语义子树的可见纯文本；用于图片 alt 等只需要文本的场景。 */
-function semanticText(nodes: readonly WikitextNode[]): string {
-  return nodes
-    .map((node) =>
-      node.type === "text"
-        ? node.value
-        : node.type === "code"
-          ? node.value
-          : isWikitextParentNode(node)
-            ? semanticText(node.children)
-            : "",
-    )
-    .join("")
-    .trim();
-}
-
 function internalLinkTitle(
   context: BuildContext,
   node: Extract<WikitextNode, { type: "link" }>,
 ): string {
-  const page = node.page ?? context.document.meta.pageName ?? node.target;
+  const page =
+    node.page === undefined
+      ? (context.document.meta.pageName ?? decodeLinkTarget(node.target))
+      : decodeLinkTarget(node.page);
   return titleText(page);
-}
-
-/** 为分类、文件说明页与重定向构造一个只用于 resolver 的链接描述节点。 */
-function auxiliaryLinkNode(
-  node: WikitextNode,
-  target: string,
-  page?: string,
-  fragment?: string,
-  kind: WikitextLink["kind"] = "internal",
-): WikitextLink {
-  return {
-    type: "link",
-    id: node.id,
-    kind,
-    target,
-    ...(page === undefined ? {} : { page }),
-    ...(fragment === undefined ? {} : { fragment }),
-    children: [],
-    ...(node.origin ? { origin: node.origin } : {}),
-  };
-}
-
-/**
- * 按 resolver 空值规则得到最终地址：`undefined` 使用调用方给的默认地址，
- * `null` 或缺少 `href` 表示关闭导航；返回的地址仍会清洗。
- */
-function resolvedHref(
-  context: BuildContext,
-  resolved: WikitextResolvedLink | null | undefined,
-  fallback: string | null,
-): string | null {
-  const value =
-    resolved === null ? null : resolved === undefined ? fallback : (resolved.href ?? null);
-  return value === null
-    ? null
-    : sanitizeHref(value, {
-        allowRelative: value.startsWith("#") || context.policy.allowRelativeLinks,
-      });
-}
-
-/** 通过 `resolveLink` 解析内部目标；没有可用地址时返回 null。 */
-function resolveInternalHref(
-  context: BuildContext,
-  node: WikitextNode,
-  target: string,
-  page?: string,
-  fragment?: string,
-): string | null {
-  if (!context.resolveLink) {
-    return null;
-  }
-  const resolved = context.resolveLink(
-    {
-      kind: "internal",
-      target,
-      ...(page === undefined ? {} : { page }),
-      ...(fragment === undefined ? {} : { fragment }),
-    },
-    {
-      document: context.document,
-      ast: context.ast,
-      node: auxiliaryLinkNode(node, target, page, fragment),
-    },
-  );
-  return resolvedHref(context, resolved, null);
 }
 
 /**
@@ -533,13 +429,10 @@ function resolveInternalHref(
  */
 function isNamedSelfLink(context: BuildContext, node: WikitextLink): boolean {
   const pageName = context.document.meta.pageName;
-  const page = node.page ?? node.target;
+  if (node.kind !== "internal" || pageName === undefined || node.page === undefined) return false;
+  const page = decodeLinkTarget(node.page);
   return (
-    node.kind === "internal" &&
-    pageName !== undefined &&
-    page !== "" &&
-    !/^:?special:/iu.test(page.trim()) &&
-    titleText(page) === titleText(pageName)
+    page !== "" && !/^:?special:/iu.test(page.trim()) && titleText(page) === titleText(pageName)
   );
 }
 
@@ -627,237 +520,6 @@ function linkElement(context: BuildContext, node: WikitextLink): Element {
       dataNodeId: node.id,
     },
     children,
-    node,
-  );
-}
-
-/** MediaWiki 1.43 新媒体 DOM 的 RDFa 类型。 */
-function fileTypeof(format: string | undefined): string {
-  switch (format) {
-    case "thumbnail":
-    case "manualthumb":
-      return "mw:File/Thumb";
-    case "framed":
-      return "mw:File/Frame";
-    case "frameless":
-      return "mw:File/Frameless";
-    default:
-      return "mw:File";
-  }
-}
-
-/** `link=` 值的 MediaWiki 语义：空值不链接，URL 视为外链，其余按内部标题解析。 */
-type FileLinkTarget =
-  | { readonly kind: "none" }
-  | { readonly kind: "external"; readonly url: string }
-  | {
-      readonly kind: "internal";
-      readonly target: string;
-      readonly page?: string;
-      readonly fragment?: string;
-    };
-
-/** 按 MediaWiki 的 `parseLinkParameter` 分类；`undefined` 表示目标无效，回退说明页链接。 */
-function parseFileLinkTarget(value: string): FileLinkTarget | undefined {
-  if (value === "") {
-    return { kind: "none" };
-  }
-  if (value.startsWith("//") || isExternalHref(value)) {
-    return { kind: "external", url: value };
-  }
-  const target = decodeLinkTarget(value).replace(/^:/u, "");
-  const hash = target.indexOf("#");
-  const page = hash < 0 ? target : target.slice(0, hash);
-  const fragment = hash < 0 ? "" : target.slice(hash + 1);
-  if (!page && !fragment) {
-    return undefined;
-  }
-  return {
-    kind: "internal",
-    target,
-    ...(page ? { page } : {}),
-    ...(fragment ? { fragment } : {}),
-  };
-}
-
-interface FileLinkAnchor {
-  readonly href: string;
-  readonly title?: string;
-  readonly target?: "_blank" | "_self";
-  /** 说明页链接带 `mw-file-description`；`link=` 参数链接不带。 */
-  readonly description?: boolean;
-}
-
-/** 把图片或占位内容包进文件链接锚点。 */
-function fileLinkElement(anchor: FileLinkAnchor, body: ElementContent): Element {
-  return element(
-    "a",
-    {
-      ...(anchor.description ? { className: ["mw-file-description"] } : {}),
-      href: anchor.href,
-      ...(anchor.title === undefined ? {} : { title: anchor.title }),
-      ...(anchor.target === undefined ? {} : { target: anchor.target }),
-    },
-    [body],
-  );
-}
-
-/** 把 `link=` 解析为最终锚点；resolver 空值规则与普通链接一致。 */
-function resolveFileLinkAnchor(
-  context: BuildContext,
-  node: WikitextFile,
-  link: Exclude<FileLinkTarget, { kind: "none" }>,
-  title: string | undefined,
-): FileLinkAnchor | null {
-  const request: WikitextLinkRequest =
-    link.kind === "internal"
-      ? {
-          kind: link.kind,
-          target: link.target,
-          ...(link.page === undefined ? {} : { page: link.page }),
-          ...(link.fragment === undefined ? {} : { fragment: link.fragment }),
-        }
-      : { kind: link.kind, target: link.url };
-  const resolved = context.resolveLink?.(request, {
-    document: context.document,
-    ast: context.ast,
-    node: auxiliaryLinkNode(node, request.target, request.page, request.fragment, request.kind),
-  });
-  const href = resolvedHref(context, resolved, link.kind === "external" ? link.url : null);
-  if (href === null) {
-    return null;
-  }
-  return {
-    href,
-    ...(title === undefined ? {} : { title }),
-    ...(resolved?.target ? { target: resolved.target } : {}),
-  };
-}
-
-function imageElement(context: BuildContext, node: WikitextFile): Element {
-  const parameters = getFileParameters(node);
-  const blockLayout = node.block || fileLayoutIsBlock(parameters.parameters);
-  const request = {
-    name: parameters.name,
-    parameters: parameters.parameters,
-    ...(parameters.width === undefined ? {} : { width: parameters.width }),
-    ...(parameters.height === undefined ? {} : { height: parameters.height }),
-    ...(parameters.alt === undefined ? {} : { alt: parameters.alt }),
-    ...(parameters.caption === undefined ? {} : { caption: parameters.caption }),
-  };
-  const resolved = context.resolveImage?.(request, {
-    document: context.document,
-    ast: context.ast,
-    node,
-  });
-  const src = resolved?.src
-    ? sanitizeImageUrl(resolved.src, { allowRelative: context.policy.allowRelativeImages })
-    : null;
-  if (src) {
-    context.authorizedImages.add(src);
-  }
-  const width = clampDimension(resolved?.width ?? parameters.width);
-  const height = clampDimension(resolved?.height ?? parameters.height);
-  const captionText = semanticText(node.children);
-  const alt = resolved?.alt ?? parameters.alt ?? (captionText || parameters.name);
-  const framed = parameters.format === "framed" || parameters.format === "manualthumb";
-  const visibleCaption = framed || parameters.format === "thumbnail";
-  // 没有可见说明时，MediaWiki 把说明文字放进图片包装的 title 作为提示。
-  const tooltip = !visibleCaption && captionText ? captionText : undefined;
-
-  if (!src) {
-    reportDegrade(
-      context,
-      node,
-      "FILE_PLACEHOLDER",
-      `File "${parameters.name}" could not be resolved to an image and is rendered as a placeholder.`,
-    );
-  }
-  const descriptionAnchor = (): FileLinkAnchor | null => {
-    const href = resolveInternalHref(
-      context,
-      node,
-      `File:${parameters.name}`,
-      `File:${parameters.name}`,
-    );
-    return href === null
-      ? null
-      : { href, description: true, ...(tooltip === undefined ? {} : { title: tooltip }) };
-  };
-  let body: ElementContent;
-  if (src) {
-    const image = element(
-      "img",
-      {
-        className: ["mw-file-element"],
-        src,
-        alt,
-        ...(width === undefined ? {} : { width }),
-        ...(height === undefined ? {} : { height }),
-      },
-      [],
-    );
-    image.data = { wikitext: { ...mark(node).wikitext, imageSource: "resolver" } };
-    body = image;
-    const link = parameters.link === undefined ? undefined : parseFileLinkTarget(parameters.link);
-    let anchor: FileLinkAnchor | null;
-    if (link === undefined) {
-      anchor = descriptionAnchor();
-    } else if (link.kind === "none") {
-      anchor = null;
-    } else {
-      const title = link.kind === "internal" ? (tooltip ?? titleText(link.page ?? "")) : tooltip;
-      anchor = resolveFileLinkAnchor(context, node, link, title);
-    }
-    body = anchor
-      ? fileLinkElement(anchor, body)
-      : // MediaWiki 新媒体 DOM 中，没有链接的图片仍由 span 包裹。
-        element("span", tooltip === undefined ? {} : { title: tooltip }, [body]);
-  } else {
-    body = element("span", { className: ["wikitext-file__label"] }, [
-      textNode(`${context.labels.filePlaceholder}: ${parameters.name}`),
-    ]);
-    const anchor = descriptionAnchor();
-    if (anchor !== null) {
-      body = fileLinkElement(anchor, body);
-    }
-  }
-
-  // 行内图片也需转换说明内容，登记其中的引用并推进匿名外链编号。
-  const caption = convertChildren(context, node.children);
-  const placeholderClasses = src ? [] : ["wikitext-file", "wikitext-file--placeholder"];
-  // MediaWiki 按源码是否写了有效宽度决定 mw-default-size；resolver 返回的最终宽度不参与。
-  const explicitWidth = parameters.width !== undefined;
-  const mwClasses = [
-    ...(explicitWidth || framed ? [] : ["mw-default-size"]),
-    ...(parameters.alignment ? [`mw-halign-${parameters.alignment}`] : []),
-    ...(parameters.verticalAlignment ? [`mw-valign-${parameters.verticalAlignment}`] : []),
-    ...(parameters.border ? ["mw-image-border"] : []),
-    ...(parameters.className ? [parameters.className] : []),
-  ];
-  const className = classNames(...placeholderClasses, ...mwClasses);
-  const classProperties = className.length > 0 ? { className } : {};
-  const type = fileTypeof(parameters.format);
-  if (blockLayout) {
-    return element(
-      "figure",
-      {
-        ...classProperties,
-        typeof: type,
-        dataNodeId: node.id,
-      },
-      [body, element("figcaption", {}, caption)],
-      node,
-    );
-  }
-  return element(
-    "span",
-    {
-      ...classProperties,
-      typeof: type,
-      dataNodeId: node.id,
-    },
-    [body],
     node,
   );
 }
@@ -1201,11 +863,11 @@ function redirectElement(
   context: BuildContext,
   node: Extract<WikitextNode, { type: "redirect" }>,
 ): Element {
-  const title = titleText(node.page ?? node.target);
+  const title = titleText(decodeLinkTarget(node.page ?? node.target));
   // 重定向标签是标题文本加片段，与 MediaWiki 一样使用规范化后的形式。
   const label =
     node.page !== undefined && node.fragment !== undefined
-      ? `${title}#${node.fragment.replace(/_/gu, " ")}`
+      ? `${title}#${decodeLinkTarget(node.fragment).replace(/_/gu, " ")}`
       : title;
   const href = resolveInternalHref(context, node, node.target, node.page, node.fragment);
   return element(

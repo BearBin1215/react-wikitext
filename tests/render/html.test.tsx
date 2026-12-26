@@ -145,11 +145,12 @@ describe("inline HTML pairing", () => {
     expect(html).not.toContain("value=");
   });
 
-  it("drops meta and link tags", () => {
-    const html = render('<meta name="x"><link rel="stylesheet" href="x">text');
-    expect(html).not.toContain("<meta");
-    expect(html).not.toContain("<link");
-    expect(html).toContain("text");
+  it("preserves meta and link tags as escaped text", () => {
+    const source = '<meta name="x"><link rel="stylesheet" href="x">text';
+    const root = document.createElement("div");
+    root.innerHTML = render(source);
+    expect(root.querySelector("meta, link")).toBeNull();
+    expect(root.textContent).toBe(source);
   });
 
   it("renders unknown configured tags as source cards instead of elements", () => {

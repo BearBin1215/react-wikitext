@@ -44,6 +44,8 @@
 
 文件说明是语义子树。即使行内文件不显示说明，转换仍需处理其中的引用和匿名外链。默认未取得图片地址时显示占位，图片的替代文本应保留显式空值。尺寸、说明和链接的组合见[文件渲染用例](../../tests/render/templates-files.test.tsx)。
 
+[画廊](../../src/hast/extensions.ts)与独立文件共用[图片解析与授权](../../src/hast/image.ts)和[链接解析](../../src/hast/links.ts)。画廊中的页面链接按普通段落转换。只有已获授权且显式指定有效 `link=` 的图片才为图片本身创建链接，见[画廊导航测试](../../tests/render/galleryLinks.test.tsx)。文件项逐一应用 `handlers.file`，默认转换将工作树中的文件节点交给 `resolveImage`，并单独转换图注子树。画廊容器关联扩展节点，每个文件项的 `figure` 关联相应文件。图片继承文件来源及授权标识，视图仅用外层元素匹配 `semanticComponents.file`。验证时同时检查[文件参数](../../tests/view/fileParameters.test.ts)、[画廊图注和组件覆盖](../../tests/render/extensions.test.tsx)。
+
 未展开的调用保留为占位，内部的分类与目录开关不改变整页。新增扩展标签时先确定正文应按原文、行内语法还是专用规则解释。缺少专门展示方式时保留可读源码与诊断。实现入口见[扩展标签转换](../../src/hast/extensions.ts)，支持范围见[语法支持矩阵](../../website/docs/zh/guide/syntax-support.mdx)。
 
 ## 清洗与最终整理

@@ -32,10 +32,10 @@ const processor = createWikitextProcessor({
   resolveLink: (request) => {
     if (request.kind !== "internal") return undefined;
     if (request.page === undefined && request.fragment !== undefined) return undefined;
-    const page = request.page ?? request.target.replace(/^:/u, "");
-    return {
-      href: `/wiki/${encodeURIComponent(page)}${request.fragment ? `#${request.fragment}` : ""}`,
-    };
+    const page = (request.page ?? request.target).replace(/^:/u, "");
+    const path = encodeURIComponent(page).replace(/%25(?=[0-9a-f]{2})/giu, "%");
+    const fragment = request.fragment ? `#${request.fragment}` : "";
+    return { href: `/wiki/${path}${fragment}` };
   },
   headingIdStrategy: "mediawiki",
   wikitextPlugins: [semanticPlugin], // semantic stage
@@ -70,7 +70,7 @@ interface WikitextProcessorOptions extends Omit<
 
 Plugin tree parameters can be typed as semantic `WikitextRoot` and HAST `Root`. `/unified` also exports `WikitextTreePlugin` and `WikitextTreeTransformer`. Apart from `parser` and `parseOptions`, all fields match the [`prepareWikitext`](./prepare.mdx) options: resolvers, `policy`, `labels`, `headingIdStrategy`, `toc`, and `handlers`. `toc` appears only in preparation options; there is no separate finalization override.
 
-- The parser must be supplied explicitly; `/unified` never loads `wikiparser-node` implicitly.
+- The parser must be supplied explicitly; `/unified` never loads the built-in parser implicitly.
 - Options are validated at creation time; invalid values throw `WikitextPrepareError("PREPARE_FAILED")` immediately.
 - Plugin lists use the unified plugin shape; elements can be plugin functions or `[plugin, options]` tuples, and empty arrays are valid. Core snapshots and stage trees are typed, while plugin options and the file parameter remain broad to preserve compatibility with existing unified plugin forms.
 

@@ -74,8 +74,8 @@ export {
 } from "./model";
 export type { WikitextLabels } from "./labels";
 export { WikitextError, WikitextParseError, type WikitextErrorCode } from "./errors";
+export { createWikitextParser } from "../parse/factory";
 export {
-  createWikitextParser,
   type CreateParserOptions,
   type WikitextBuildOptions,
   type WikitextCompileOptions,
@@ -86,7 +86,7 @@ export {
   type WikitextParserLimits,
   type WikitextResolvedParseOptions,
   type WikitextSyntaxProgram,
-} from "../parser";
+} from "../parse/types";
 export type { ResolvedParseLimits } from "./limits";
 export { DEFAULT_MAX_SOURCE_LENGTH, normalizeSource, type NormalizedSource } from "./source";
 export {

@@ -82,7 +82,7 @@ function referenceNumber(node: Element | undefined): number {
   return typeof number === "number" ? number : 0;
 }
 
-/** 桥接任意 HAST 元素：优先命中文档的 HTML 组件，其次尝试语义组件覆盖。 */
+/** 桥接任意 HAST 元素：语义组件接管对应容器，其余元素按 HTML 标签映射。 */
 function TagBridge({ node, children, ...props }: BridgeProps): ReactElement {
   const context = useWikitextContext();
   const id = hastNodeId(node);
@@ -140,7 +140,8 @@ function TagBridge({ node, children, ...props }: BridgeProps): ReactElement {
       }
       case "file": {
         const File = context.semanticComponents.file;
-        if (File) {
+        // 图片继承文件来源以便校验和定位，语义组件只接管外层文件。
+        if (File && node.tagName !== "img") {
           return createElement(File, { ...base, name: semantic.name } as never);
         }
         break;

@@ -8,7 +8,7 @@ import type {
   WikitextRoot,
 } from "../ast/model";
 import { WikitextPrepareError } from "../ast/errors";
-import type { WikitextParseOptions, WikitextParser } from "../parser";
+import type { WikitextParseOptions, WikitextParser } from "../parse/types";
 import {
   assertPreparableDocument,
   cloneWorkingAst,

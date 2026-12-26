@@ -7,6 +7,20 @@ description: Review behavior changes, cache invalidation, and migration steps fo
 
 This page covers changes in previous releases that require action in your application. Before upgrading, check the current runtime requirements in [Status and compatibility](./status.mdx), then read the sections for your upgrade path.
 
+## Built-in parser in the development version
+
+The semantic `AST_SCHEMA_VERSION` increases from `3` to `4`. Both parse and render snapshots contain a semantic AST. Restoring an older snapshot raises a `WikitextError` with code `INVALID_DOCUMENT`. Invalidate both caches, even for pages without galleries. Applications that use `/expand` must also recompile because each compilation contains a parse snapshot. Rebuild from the original page and template sources, then prepare fresh render snapshots. The other schema versions remain unchanged.
+
+Plugins that visit `file` nodes and the `resolveImage` callback now also see files in galleries. Other pages appear as `paragraph` nodes containing internal links. Filter by node type when counting images and edit the file’s `children` to change its caption. See [Galleries and captions](../guide/links-and-images.mdx#galleries-and-captions) for an example.
+
+Internal links and redirect targets now recognize `%23` as a fragment separator. Custom routers should read `page` and `fragment` and preserve existing escapes. Write template titles directly as in `{{A B}}`. The parser preserves `{{A%20B}}` as text without requesting a template.
+
+Keep calling `parseWikitext` and `createWikiparser` as before. The default `meta.parser` is now `react-wikitext` and `meta.parserVersion` tracks the package version. If your application inspects the debugging syntax tree, check ranges for nested markup and empty fields. NUL and DEL no longer require reserved replacement characters.
+
+If you customize the site configuration, review [how site settings apply](../api/configs.mdx#how-site-settings-apply). Function and variable aliases must map to enabled canonical names. Invalid value types in site dictionaries cause the configuration or parser factory to throw `INVALID_CONFIG`.
+
+Custom adapters now face stricter [syntax tree validation](../guide/custom-parser.mdx#syntax-tree-shape). Check that all required fields are present, node IDs are unique, children appear in source order without overlapping, and line, column, and offset values agree with node ranges. Restoring a parse snapshot with a retained syntax tree runs the same checks.
+
 ## Upgrading from 0.8.x to 0.9.0
 
 Version 0.9.0 keeps the 0.8.0 runtime range, default parser, and all schema versions. It collects the following MediaWiki alignment fixes. Reparse or expand pages after upgrading and rebuild caches that include the package version.

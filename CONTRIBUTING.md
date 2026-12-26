@@ -24,7 +24,7 @@ pnpm play
 
 ## 提交前检查
 
-执行以下基础检查。全量测试包含上游解析器和 MediaWiki 的离线对照，以及 `slow` 标记的规模用例。
+执行以下基础检查。全量测试包含语法区间和 MediaWiki 渲染的离线对照，以及 `slow` 标记的规模用例。
 
 ```sh
 pnpm format:check

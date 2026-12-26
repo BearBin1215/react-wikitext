@@ -54,7 +54,7 @@ interface WikitextProps extends Omit<WikitextViewProps, "snapshot"> {
 - Parsing and preparation are memoized with `[parser, source, parseOptions]` and `[parsed, prepareOptions]`; changing only `prepareOptions` reuses the previous parse.
 - Passing new option objects on every render reruns the corresponding stage; keep references stable.
 - Plugins and resolvers must be pure; async plugins throw `ASYNC_PLUGIN_IN_SYNC_PATH`.
-- Importing `/parse` executes the upstream IIFE; the default parser instance is created lazily on first parse. Use `/view` when no parser is needed.
+- `parseWikitext` creates a shared parser on first use. Use `/view` when no parser is needed.
 - Placeholders, blocks, and degradations are diagnostics on the snapshot and still render; read them through `onPrepared`, not `onError`.
 
 ## Error handling

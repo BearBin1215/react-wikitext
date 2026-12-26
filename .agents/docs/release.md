@@ -10,7 +10,7 @@
 | --- | --- |
 | 新增或拆分子路径 | 源码导出、构建入口、`import` 与 `require` 对应的声明文件。检查是否需要客户端边界，确认没有引入不需要的 React 或默认解析器。 |
 | 修改公开符号或类型 | 更新[运行时导出测试](../../tests/api/exports.test.ts)、[消费方类型用例](../../tests/consumer/types/)和双语 API 参考。测试覆盖主要运行时符号，类型兼容性还需分别验证两种模块解析配置。 |
-| 更换第三方工具 | React 与默认解析器保持外部依赖。只提供 ESM 的运行时工具需要能在 CJS 产物中使用。两种格式均按浏览器条件解析，检查 [CJS 外部引用](../../tests/consumer/check-cjs-externals.mjs)，防止引入浏览器无法加载的 Node 内置模块。 |
+| 更换第三方工具 | React 保持外部依赖。默认解析器随库交付，按入口隔离。只提供 ESM 的运行时工具需要能在 CJS 产物中使用。两种格式均按浏览器条件解析，检查 [CJS 外部引用](../../tests/consumer/check-cjs-externals.mjs)，防止引入浏览器无法加载的 Node 内置模块。 |
 | 修改样式入口 | 检查 [CSS 源码归属](./rendering.md#样式归属)、发布映射和 CSS 副作用声明。Lightning CSS 打包依赖并展开原生嵌套，产物不应残留相对导入或嵌套语法。 |
 
 验收台、单元测试和文档示例可以通过别名加载源码。新增入口供这些环境使用时，分别核对 [Vite 配置](../../vite.config.ts)、[Vitest 配置](../../vitest.config.ts)和[文档站配置](../../website/rspress.config.ts)。发布判断还需依据真实构建产物，尤其是只加载视图的宿主与单独运行的 Worker。
@@ -26,9 +26,9 @@
 
 ## 依赖与许可
 
-开发依赖需要满足本地工具链和 CI 使用的 Node 版本。安装新版本前检查[工作区依赖策略](../../pnpm-workspace.yaml)中的最短发布时长及覆盖项。变更上游解析器时另按[升级清单](./parser-integration.md#升级上游解析器)验证。
+开发依赖需要满足本地工具链和 CI 使用的 Node 版本。安装新版本前检查[工作区依赖策略](../../pnpm-workspace.yaml)中的最短发布时长及覆盖项。调整解析行为时按[解析器验证清单](./parser-integration.md#验证清单)检查。
 
-项目按 [GPL-3.0-or-later](../../LICENSE) 分发。上游解析器由 npm 依赖提供，保留独立的加载边界。引入第三方代码、资源或改变内联范围时，对照构建结果核查[署名](../../NOTICE)与[第三方许可文本](../../THIRD_PARTY_LICENSES)。
+项目按 [GPL-3.0-or-later](../../LICENSE) 分发。引入第三方代码、资源或改变内联范围时，对照构建结果核查[署名](../../NOTICE)与[第三方许可文本](../../THIRD_PARTY_LICENSES)。
 
 ## 执行发布
 

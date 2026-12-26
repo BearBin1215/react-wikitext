@@ -16,18 +16,23 @@ import type { ParserConfig, ParserConfigOverrides } from "react-wikitext/configs
 
 ## 常量与构造器
 
-| 导出                    | 说明                                                    |
-| ----------------------- | ------------------------------------------------------- |
-| `MEDIAWIKI_CONFIG`      | 默认配置，来源是 `wikiparser-node@2.2.2` 的站点配置快照 |
-| `createMediaWikiConfig` | 以默认配置为基线，深层合并覆盖字段并返回校验过的副本    |
+| 导出                    | 说明                                                 |
+| ----------------------- | ---------------------------------------------------- |
+| `MEDIAWIKI_CONFIG`      | 内置的 MediaWiki 站点配置                            |
+| `createMediaWikiConfig` | 以默认配置为基线，深层合并覆盖字段并返回校验过的副本 |
 
 `MEDIAWIKI_CONFIG` 已被深冻结。修改它会在运行时失败，也不会影响已经创建或将要创建的解析器；需要调整站点配置时使用 `createMediaWikiConfig`。
 
-```ts
-type ParserConfig = ConfigData & { excludes?: string[] };
-```
+`ParserConfig` 定义站点使用的命名空间与别名、HTML 与扩展标签、文件参数、协议、重定向、魔术字、行为开关和语言变体。`ParserConfigOverrides` 允许只指定需要调整的字段。
 
-字段来自上游 `wikiparser-node`。库不导出归一化函数或来源常量；最小配置不属于公共 API，需要时应从上游包读取并自行承担退化行为。
+### 配置生效范围
+
+- `capitalLinks: false` 保留规范标题的首字母大小写。语义链接的 `target` 仍保留作者填写的目标。
+- `html` 的三组标签合并识别。`excludes` 支持 `heading`、`hr`、`list`、`table` 与 `html`。
+- `protocol` 接受以竖线分隔的协议前缀，例如 `https://|mailto:`。方括号中的协议相对地址（如 `[//example.org 示例]`）单独识别。识别出的链接仍需通过[链接安全策略](../guide/security.mdx)。
+- `redirection` 列出文首可识别的重定向指令，如 `#REDIRECT`。
+- `parserFunction` 的前两项分别保存不区分大小写和区分大小写的别名映射。`functionHook` 与 `variable` 按规范名分别启用带冒号的函数和不带冒号的变量。识别调用不会自动求值，支持的展开范围见[模板展开](../guide/templates.mdx)。未注册的 `#` 调用按文本保留，其中的已注册调用仍可展开。
+- 配置保留 `articlePath`、`server`、`interwiki`、`redirects` 和 `conversionTable` 供宿主使用。内置解析器不会据此生成页面地址、解析跨站目标、跟随重定向或转换正文。
 
 ## 创建解析器
 
@@ -41,8 +46,8 @@ const parser = createWikiparser({
 });
 ```
 
-- 配置在工厂创建时深拷贝并归一化：补齐 `excludes`、归一化 `doubleUnderscore`，并做最小结构校验。
-- 非法配置抛 `WikitextParseError("INVALID_CONFIG")`。
+- 配置在工厂创建时深拷贝并归一化：补齐 `excludes`、归一化 `doubleUnderscore`，并校验词表与映射值的类型。
+- 配置结构错误时，`createMediaWikiConfig` 与 `createWikiparser` 都会抛出错误码为 `INVALID_CONFIG` 的 `WikitextParseError`。
 - 更换配置需要创建新的解析器，避免每次解析隐式修改共享配置。
 - `defaults` 是每次解析的默认选项，可以按调用覆盖；预算合并规则见[解析 `/parse`](./parse.mdx)。
 
@@ -60,11 +65,13 @@ const config = createMediaWikiConfig({
 });
 
 const parser = createWikiparser({ config });
+const { syntax } = parser.compile("[[custom:Page]]");
+syntax.children[0]?.props.name; // "Custom:Page"
 ```
 
-返回的是可独立修改、结构已校验的深拷贝；非法字段抛 `WikitextParseError("INVALID_CONFIG")`。
+`namespaces` 指定命名空间编号对应的规范名，`nsid` 将小写别名映射到该编号。示例里的 `custom` 因此会被识别为 `Custom`。
 
-不要依赖上游的最小配置作为公共选项：它会让 `<ref>`、`<gallery>` 与文件参数静默退化，库不为它提供兼容承诺。确实需要最小识别时，可以从 `wikiparser-node/config/minimum.json` 读取并自行转换为 `ParserConfig`，但要先确认这些退化可接受。
+将 `ext` 设为 `[]` 会关闭扩展标签识别。若只需关闭某个扩展标签，请从 `MEDIAWIKI_CONFIG.ext` 中筛除该项，并将剩余数组传给配置工厂。`html` 仍然生效，例如 `<pre>` 还可作为 HTML 标签识别。
 
 ## 与预算的关系
 
@@ -73,4 +80,4 @@ const parser = createWikiparser({ config });
 ## 相关
 
 - [解析 `/parse`](./parse.mdx)：`createWikiparser` 与解析选项。
-- [状态与兼容性](../project/status.mdx)：固定的上游版本。
+- [状态与兼容性](../project/status.mdx)：解析器与配置。

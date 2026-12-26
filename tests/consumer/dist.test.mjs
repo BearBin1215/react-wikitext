@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+import { includesParser } from "./parser-isolation.cjs";
+import { traceEntry } from "./trace-entry.mjs";
 
 import * as rootModule from "react-wikitext";
 import { WikitextView } from "react-wikitext";
@@ -101,11 +104,24 @@ assert.equal(
   true,
   "/devtools entry must be client-safe",
 );
-assert.equal(
-  devtoolsSource.includes("wikiparser-node"),
-  false,
-  "/devtools must not load the parser",
-);
+for (const name of [
+  "parse",
+  "ast",
+  "hast",
+  "devtools",
+  "expand",
+  "unified",
+  "preview",
+  "view",
+  "worker",
+]) {
+  const entry = fileURLToPath(import.meta.resolve("react-wikitext/" + name));
+  assert.equal(
+    includesParser(traceEntry(entry).files),
+    name === "parse",
+    "Unexpected default parser dependency for /" + name,
+  );
+}
 assert.equal(indexSource.includes('from "entities"'), false, "entities must be bundled");
 assert.match(indexSource, /from "react"/u, "root chunk should keep React external");
 

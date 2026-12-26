@@ -49,7 +49,7 @@ export function DiagnosticsPanel({
   const rows: readonly [string, string][] = [
     ["运行模式", facts.mode],
     ["输入源", `${source.id}（${source.group}）`],
-    ["解析器", doc?.meta.parser ?? "wikiparser-node"],
+    ["解析器", facts.parser ?? "—"],
     ["解析器版本", facts.parserVersion ?? "—"],
     ["AST schema", doc ? String(doc.meta.astSchemaVersion) : "—"],
     ["保留语法树", doc ? (doc.meta.retainSyntax ? "是" : "否") : "—"],

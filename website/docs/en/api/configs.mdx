@@ -18,16 +18,21 @@ import type { ParserConfig, ParserConfigOverrides } from "react-wikitext/configs
 
 | Export                  | Description                                                         |
 | ----------------------- | ------------------------------------------------------------------- |
-| `MEDIAWIKI_CONFIG`      | Default config from the `wikiparser-node@2.2.2` site snapshot       |
+| `MEDIAWIKI_CONFIG`      | Built-in MediaWiki site configuration                               |
 | `createMediaWikiConfig` | Deep-merges overrides over the default and returns a validated copy |
 
 `MEDIAWIKI_CONFIG` is deeply frozen. Mutating it fails at runtime and affects neither existing nor future parsers; use `createMediaWikiConfig` to adjust site config.
 
-```ts
-type ParserConfig = ConfigData & { excludes?: string[] };
-```
+`ParserConfig` describes namespaces and aliases, HTML and extension tags, file options, protocols, redirects, magic words, behavior switches, and language variants. `ParserConfigOverrides` lets you specify just the fields you want to change.
 
-Fields come from upstream `wikiparser-node`. The library exports neither a normalization function nor source constants; the minimum config is not part of the public API. Read it from the upstream package yourself if you need it and accept the degraded behavior.
+### How site settings apply
+
+- `capitalLinks: false` preserves the first letter’s case in canonical titles. The semantic link’s `target` retains the author’s target.
+- The parser recognizes tags from all three `html` groups. Supported `excludes` values are `heading`, `hr`, `list`, `table`, and `html`.
+- `protocol` accepts literal prefixes separated by pipes, such as `https://|mailto:`. The parser recognizes bracketed protocol-relative links like `[//example.org Example]` separately. Recognized links are still subject to the [URL policy](../guide/security.mdx).
+- `redirection` lists redirect directives recognized at the start of a page, such as `#REDIRECT`.
+- The first two `parserFunction` entries map case-insensitive and case-sensitive aliases, respectively. `functionHook` enables functions with a colon, and `variable` enables variables without one. Both lists use canonical names. See [Template expansion](../guide/templates.mdx) for which calls can be evaluated. Unregistered `#` calls remain plain text. Registered calls inside them can still expand.
+- The configuration retains `articlePath`, `server`, `interwiki`, `redirects`, and `conversionTable` for the application. The built-in parser does not use them to generate page URLs, resolve interwiki targets, follow redirects, or convert text.
 
 ## Creating a parser
 
@@ -41,8 +46,8 @@ const parser = createWikiparser({
 });
 ```
 
-- The factory deep-copies and normalizes config: it fills `excludes`, normalizes `doubleUnderscore`, and performs a minimal shape check.
-- Invalid config throws `WikitextParseError("INVALID_CONFIG")`.
+- The factory deep-copies and normalizes config: it fills `excludes`, normalizes `doubleUnderscore`, and validates the types of list entries and mapping values.
+- Both `createMediaWikiConfig` and `createWikiparser` throw `WikitextParseError` with code `INVALID_CONFIG` for malformed configuration.
 - Changing config requires a new parser, so parsing never mutates shared config implicitly.
 - `defaults` are per-parser defaults that each call can override; budget merging is described in [Parsing `/parse`](./parse.mdx).
 
@@ -60,11 +65,13 @@ const config = createMediaWikiConfig({
 });
 
 const parser = createWikiparser({ config });
+const { syntax } = parser.compile("[[custom:Page]]");
+syntax.children[0]?.props.name; // "Custom:Page"
 ```
 
-The result is an independent, validated deep copy; invalid fields throw `WikitextParseError("INVALID_CONFIG")`.
+`namespaces` maps namespace IDs to canonical names. `nsid` maps lowercase aliases to those IDs. In this example the parser recognizes `custom` as `Custom`.
 
-Do not rely on the upstream minimum config as a public option: it silently degrades `<ref>`, `<gallery>`, and file parameters, and the library makes no compatibility promise for it. If you genuinely need minimal recognition, read `wikiparser-node/config/minimum.json` and convert it to `ParserConfig` yourself after confirming those degradations are acceptable.
+Setting `ext` to `[]` disables extension tags. To disable a single extension tag, filter it out of `MEDIAWIKI_CONFIG.ext` and pass the remaining array to the config factory. The `html` settings still apply, so the parser can still recognize `<pre>` as HTML.
 
 ## Relation to budgets
 
@@ -73,4 +80,4 @@ Site config does not contain parse budgets. Source length, node counts, and dept
 ## Related
 
 - [Parsing `/parse`](./parse.mdx): `createWikiparser` and parse options.
-- [Status and compatibility](../project/status.mdx): pinned upstream versions.
+- [Status and compatibility](../project/status.mdx): parser and site configuration.

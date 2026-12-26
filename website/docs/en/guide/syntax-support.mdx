@@ -45,18 +45,18 @@ Comments do not interrupt colon indentation, so `{|` can start a table after tha
 
 ## Links and media
 
-| Construct                     | Status      | Default output                               | Notes                                                                  |
-| ----------------------------- | ----------- | -------------------------------------------- | ---------------------------------------------------------------------- |
-| `[[Page]]`                    | Render      | Non-navigable `<span class="wikitext-link">` | Becomes `<a>` when `resolveLink` returns `href`                        |
-| `[[Page\|label]]`             | Render      | Same, label is `label`                       | Namespace prefixes follow the parse result                             |
-| `[[#H\|jump]]`                | Render      | Link to heading `H` in this view             | Works without `pageName`. Override with `resolveLink`.                 |
-| `[https://example.com label]` | Render      | `<a>` with `rel` and `target`                | Only `http:`, `https:`, `mailto:`                                      |
-| Bare `https://…`              | Render      | `<a>` labelled with the URL                  |                                                                        |
-| `[https://example.com]`       | Render      | `<a>` labelled `[N]`                         | Numbering is independent of references                                 |
-| `[[File:…]]`                  | Placeholder | `<span>` or `<figure>` placeholder           | `<img>` only after `resolveImage`                                      |
-| `<gallery>`                   | Placeholder | Placeholder set of file labels               | Images through `resolveImage`; otherwise labels (no images by default) |
-| `<math>`                      | Placeholder | `<code>` formula source placeholder          | No KaTeX                                                               |
-| `<imagemap>`                  | Degrade     | Block-level source card                      | No clickable hotspots                                                  |
+| Construct                     | Status      | Default output                                    | Notes                                                                      |
+| ----------------------------- | ----------- | ------------------------------------------------- | -------------------------------------------------------------------------- |
+| `[[Page]]`                    | Render      | Non-navigable `<span class="wikitext-link">`      | Becomes `<a>` when `resolveLink` returns `href`                            |
+| `[[Page\|label]]`             | Render      | Same, label is `label`                            | Namespace prefixes follow the parse result                                 |
+| `[[#H\|jump]]`                | Render      | Link to heading `H` in this view                  | Works without `pageName`. Override with `resolveLink`.                     |
+| `[https://example.com label]` | Render      | `<a>` with `rel` and `target`                     | Only `http:`, `https:`, `mailto:`                                          |
+| Bare `https://…`              | Render      | `<a>` labelled with the URL                       |                                                                            |
+| `[https://example.com]`       | Render      | `<a>` labelled `[N]`                              | Numbering is independent of references                                     |
+| `[[File:…]]`                  | Placeholder | `<span>` or `<figure>` placeholder                | `<img>` only after `resolveImage`                                          |
+| `<gallery>`                   | Render      | One `<figure>` per file, with an optional caption | `resolveImage` authorizes each file. Other pages appear as internal links. |
+| `<math>`                      | Placeholder | `<code>` formula source placeholder               | No KaTeX                                                                   |
+| `<imagemap>`                  | Degrade     | Block-level source card                           | No clickable hotspots                                                      |
 
 ## Templates and functions
 

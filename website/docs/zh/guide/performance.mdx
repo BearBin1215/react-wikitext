@@ -11,11 +11,11 @@ description: 按解析、准备和视图渲染阶段设置预算、缓存和线�
 
 | 阶段 | 主要成本                                    | 可采用的优化                      |
 | ---- | ------------------------------------------- | --------------------------------- |
-| 解析 | 上游 token 化、源码语法树和语义归一化       | 缓存解析快照，或将解析移到 Worker |
+| 解析 | 源码扫描、语法树构建和语义归一化            | 缓存解析快照，或将解析移到 Worker |
 | 准备 | 克隆语义树、插件、HAST 转换、清洗和最终整理 | 视图变化时复用现成渲染快照        |
 | 渲染 | 建立语义与 HAST 索引、逐顶层块创建组件      | 宿主分页、折叠或分段处理长文档    |
 
-`retainSyntax: true` 会把上游 token 语法树保存在公共快照中，增加内存和准备成本；它仅用于检查上游 token。源码坐标、`getSourceText`、`findNodeAtOffset` 和语义节点 `origin` 不依赖此选项。
+`retainSyntax: true` 会在解析快照中保留源码语法树，增加快照的内存占用和序列化体积。源码坐标、`getSourceText`、`findNodeAtOffset` 和语义节点 `origin` 不依赖此选项。
 
 ## 为输入规模设置预算
 
@@ -28,7 +28,7 @@ description: 按解析、准备和视图渲染阶段设置预算、缓存和线�
 | `maxSemanticNodes` |  50,000 | 语义 AST 节点数       |
 | `maxDepth`         |   1,000 | 语法树与语义树深度    |
 
-预算必须是正整数；零、负数、小数和非有限值会抛出 `INVALID_CONFIG`，超过上限会抛出 `SOURCE_TOO_LONG` 或 `SOURCE_TOO_COMPLEX`。可从 `parser.resolveOptions()` 或快照的 `meta.limits` 读取生效值。
+预算必须是大于零的安全整数。零、负数、小数和非有限值会抛出 `INVALID_CONFIG`，超过上限会抛出 `SOURCE_TOO_LONG` 或 `SOURCE_TOO_COMPLEX`。可从 `parser.resolveOptions()` 或快照的 `meta.limits` 读取生效值。
 
 准备阶段的工作树与 HAST 预算固定，不能通过解析选项调整：
 
@@ -44,7 +44,6 @@ description: 按解析、准备和视图渲染阶段设置预算、缓存和线�
 - 在根组件中把 `parseOptions` 和 `prepareOptions` 放在组件外，或用 `useMemo` 固定引用。内联 `parseOptions` 会使 `Wikitext` 每次渲染重新解析；内联 `prepareOptions` 至少会使其重新准备。
 - parser 创建后复用；更换站点配置时再创建新的 parser。默认共享 parser 在首次解析时懒创建。
 - 只调整组件或样式时，复用渲染快照，不必重新准备。
-- 无需查看上游 token 时不要启用 `retainSyntax`。
 - 若客户端只展示快照，使用 `/view` 可避免将解析器打入客户端 bundle。
 
 ## 缓存
@@ -53,8 +52,10 @@ description: 按解析、准备和视图渲染阶段设置预算、缓存和线�
 
 | 缓存内容 | 键至少包含                                                              |
 | -------- | ----------------------------------------------------------------------- |
-| 解析快照 | 源码、`pageName`、站点配置、解析选项、生效预算和 parser 版本            |
+| 解析快照 | 源码、`parser.key` 和 `parser.resolveOptions(options)` 的结果           |
 | 渲染快照 | 解析快照键、回调、插件、`policy`、`labels`、标题策略、`toc` 和 handlers |
+
+内置解析器的 `key` 包含解析器名称、版本和站点配置标识。自定义解析器若依据其他配置改变语法识别结果，请在 `createWikitextParser(adapter, { key })` 中传入区分这些配置和版本的稳定标识。
 
 `AST_SCHEMA_VERSION`、`SYNTAX_SCHEMA_VERSION` 或 `RENDER_SCHEMA_VERSION` 变化代表结构不兼容，应使相应缓存失效。函数不能直接写入缓存键；宿主应为回调、插件和模板数据版本提供稳定标识。跨信任边界恢复快照前，应按[安全模型](./security.mdx#序列化快照)校验来源。
 

@@ -22,9 +22,10 @@ const resolveLink: WikitextLinkResolver = (request) => {
   if (request.kind !== "internal") return undefined;
   if (request.page === undefined && request.fragment !== undefined) return undefined;
 
-  const page = request.page ?? request.target.replace(/^:/u, "");
+  const page = (request.page ?? request.target).replace(/^:/u, "");
+  const path = encodeURIComponent(page).replace(/%25(?=[0-9a-f]{2})/giu, "%");
   const fragment = request.fragment ? `#${request.fragment}` : "";
-  return { href: `/wiki/${encodeURIComponent(page)}${fragment}`, target: "_self" };
+  return { href: `/wiki/${path}${fragment}`, target: "_self" };
 };
 
 export function Article({ source }: { source: string }) {
@@ -45,7 +46,7 @@ The following defaults also apply:
 
 - A link to the parse option `pageName` is rendered as a self-link without calling `resolveLink`, except in the `Special:` namespace.
 - A fragment without a page name, such as `[[#Section|Jump]]`, has no `page` and includes a `fragment`. Returning `undefined` keeps the local fragment in the current view.
-- Default internal-link text decodes one layer of percent escapes and removes a leading colon. Explicit labels and resolver targets retain their original encoding.
+- Double-bracket links split at the first `#` or `%23`. Automatic labels decode percent escapes once and drop the leading colon. Explicit labels and resolver targets keep their encoding. In the example, `path` preserves existing escapes so `A%20B` stays `A%20B` instead of becoming `A%2520B`.
 - A link label containing another link is split at the nested boundary to avoid invalid nested `<a>` elements. Reference markers remain separate navigation units.
 
 External links have no `target` by default and use `rel="nofollow"`. Set `policy.externalLinkTarget: "_blank"` to open them in a new window; the library adds `noopener noreferrer`. See the [prepare API](../api/prepare.mdx#security-policy) for relative-link defaults and policy merging.
@@ -95,14 +96,36 @@ export default function Demo() {
 }
 ```
 
-The resolver runs for each file node, including each gallery line. Returning `null` or `undefined` keeps the placeholder; returning an object authorizes the resource. Image URLs must be absolute HTTP(S) by default; explicitly enable `policy.allowRelativeImages` for relative URLs. Dimensions are clamped to 1–4096. The `alt` value comes from the resolver, then the `alt=` parameter, plain caption text, and finally the filename.
+The default renderer calls `resolveImage` once per file node. Returning `null` or `undefined` keeps the placeholder. Image URLs must be absolute HTTP(S) by default. Enable `policy.allowRelativeImages` for relative URLs. Dimensions are clamped to 1–4096. The `alt` value comes from the resolver, then the `alt=` parameter, plain caption text, and finally the filename. An explicitly empty `alt` is preserved.
+
+Both ordinary files and galleries use the visible text of `alt=` and `link=`. For example, `alt=[[Moon|Lunar surface]] {{T}}` yields `Lunar surface {{T}}` when the template is unexpanded. If an internal page name is invalid, as in `link=A%5BX`, an ordinary file treats the entire field as an unnamed caption. A gallery ignores that field.
 
 Images always have `loading="lazy"` and `decoding="async"`. Source HTML images and plugin-inserted images are controlled separately by `allowSourceImages` and `allowPluginImages`, both off by default. The plugin policy does not replace resolver authorization. See [Image authorization](./security.mdx#image-authorization) for the full rules.
 
+## Galleries and captions
+
+Titles in a `<gallery>` default to the file namespace. Each file becomes a `file` node. Pages in other namespaces and main-namespace pages prefixed with `:` become internal links.
+
+```text
+<gallery>
+File:Moon.jpg|alt=Surface of the Moon|Craters on the [[Moon|lunar surface]]
+Earth.jpg
+Help:Intro|Reading guide
+</gallery>
+```
+
+For the first entry, `resolveImage` receives `Moon.jpg` as `name`, `Surface of the Moon` as `alt`, and `Craters on the lunar surface` as `caption`. The caption in `context.node.children` retains the internal link, whose URL comes from `resolveLink`. The second request is for `Earth.jpg` and omits `caption`. The third entry uses `resolveLink` for `Help:Intro`, followed by the note outside the link. This entry, blank lines, and comment lines make no image requests.
+
+Galleries recognize `alt=` and `link=`, plus `lang=` for SVG and a numeric `page=` for PDF and DjVu. The last remaining field becomes the caption. For example, `A.png|Note|200px` shows `200px` and `A.png|caption=Note` shows `caption=Note`.
+
+Gallery images have no link by default. Only an authorized image with a usable `link=` target becomes clickable. Caption links work independently. If no image URL is available, the filename and any caption remain visible. `/expand` preserves the text inside the gallery tag, so template calls in captions appear as placeholders.
+
 ## Control captions and file links
 
+The following rules apply to `[[File:…]]`.
+
 - An explicit `caption=` takes precedence over an unnamed caption. Block files (thumbnails, framed files, or files with horizontal alignment) use `figure` and `figcaption`. Inline files use `span` and hide the caption, while still using it for `alt` and `title`.
-- Empty `link=` disables the file link. URLs and protocol-relative addresses are external links; other values are internal titles passed through `resolveLink`. Without `link=`, the file links to its description page only when the resolver supplies a URL for `File:{name}`.
+- For authorized images, an empty `link=` disables navigation. URLs and protocol-relative addresses are external links. Valid internal titles go to `resolveLink`. Without `link=`, the image links to its description page only when the resolver supplies a URL for `File:{name}`. File placeholders also use the description page URL.
 - Links and template placeholders inside captions render recursively. `class=` adds classes; title text uses MediaWiki-style normalization.
 
 See [Files and images](./rendering.mdx#files-and-images) for file parameters and media DOM rules, and [Component overrides](./customization.mdx#component-overrides) to replace link or file components.

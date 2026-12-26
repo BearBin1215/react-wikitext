@@ -32,10 +32,10 @@ const processor = createWikitextProcessor({
   resolveLink: (request) => {
     if (request.kind !== "internal") return undefined;
     if (request.page === undefined && request.fragment !== undefined) return undefined;
-    const page = request.page ?? request.target.replace(/^:/u, "");
-    return {
-      href: `/wiki/${encodeURIComponent(page)}${request.fragment ? `#${request.fragment}` : ""}`,
-    };
+    const page = (request.page ?? request.target).replace(/^:/u, "");
+    const path = encodeURIComponent(page).replace(/%25(?=[0-9a-f]{2})/giu, "%");
+    const fragment = request.fragment ? `#${request.fragment}` : "";
+    return { href: `/wiki/${path}${fragment}` };
   },
   headingIdStrategy: "mediawiki",
   wikitextPlugins: [semanticPlugin], // 语义树阶段
@@ -70,7 +70,7 @@ interface WikitextProcessorOptions extends Omit<
 
 插件树参数可分别标注为语义树 `WikitextRoot` 与 HAST `Root`；`WikitextTreePlugin`、`WikitextTreeTransformer` 和 `WikitextTreePlugins` 都从 `/unified` 导出。除 `parser` 与 `parseOptions` 外，其余字段与 [`prepareWikitext`](./prepare.mdx) 的准备选项完全一致：解析回调、`policy`、`labels`、`headingIdStrategy`、`toc` 与 `handlers`。`toc` 只在准备设置中出现一次，不存在 finalize 覆盖入口。
 
-- 必须显式提供解析器；`/unified` 不会隐式加载 `wikiparser-node`。
+- 必须显式提供解析器；`/unified` 不会隐式加载内置解析器。
 - 选项在创建时校验；非法值立即抛 `WikitextPrepareError("PREPARE_FAILED")`。
 - 插件列表使用 unified 插件形态，元素可以是插件函数或 `[plugin, options]` 元组；空数组合法。核心快照与阶段树具有明确类型，但为兼容现有 unified 插件形态，插件选项和 file 参数保持宽松类型。
 

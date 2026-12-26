@@ -19,23 +19,28 @@ const RAW_EXTENSION_NAMES = new Set([
   "graph",
 ]);
 
-const COMMENT_PATTERN = /<!--[\s\S]*?-->/gu;
-// 自闭合标签在自身的 /> 处结束，不能吞掉到下一个同名闭合标签之间的嵌入标记。
-const PROTECTED_PATTERN = new RegExp(
-  `${COMMENT_PATTERN.source}|<(${[...RAW_EXTENSION_NAMES].join("|")})(?=[\\s/>])[^>]*?(?:/>|>[\\s\\S]*?</\\1\\s*>)`,
-  "giu",
-);
-
-export function stripComments(text: string): string {
-  return text.replace(COMMENT_PATTERN, "");
-}
-
-/** 嵌入过滤先于语法编译，按源码顺序扫描注释和原文扩展标签。 */
-export function scanProtectedRegions(text: string): Array<readonly [number, number]> {
-  return Array.from(text.matchAll(PROTECTED_PATTERN), (match) => [
-    match.index,
-    match.index + match[0].length,
-  ]);
+/** 完整注释可以跨输出片段。未闭合注释只延伸到所在片段末尾，不能吞掉调用方的后文。 */
+export function stripComments(value: string | readonly string[]): string {
+  const text = typeof value === "string" ? value : value.join("");
+  let open = text.indexOf("<!--");
+  if (open < 0) return text;
+  const lastClose = text.lastIndexOf("-->");
+  let cursor = 0;
+  let result = "";
+  let part = 0;
+  let boundary = 0;
+  while (open >= 0) {
+    result += text.slice(cursor, open);
+    if (lastClose >= open + 4) {
+      cursor = text.indexOf("-->", open + 4) + 3;
+    } else {
+      if (typeof value === "string") return result;
+      while (boundary < open + 4) boundary += value[part++]!.length;
+      cursor = boundary;
+    }
+    open = text.indexOf("<!--", cursor);
+  }
+  return result + text.slice(cursor);
 }
 
 export function findChild(

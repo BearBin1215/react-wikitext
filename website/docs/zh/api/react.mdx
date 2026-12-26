@@ -54,7 +54,7 @@ interface WikitextProps extends Omit<WikitextViewProps, "snapshot"> {
 - 解析与准备分别用 `useMemo` 缓存，依赖为 `[parser, source, parseOptions]` 与 `[parsed, prepareOptions]`；只改 `prepareOptions` 会复用上一次的解析结果。
 - 每次渲染传入新的选项对象会导致对应阶段重新执行；请固定引用。
 - 插件与解析回调必须是纯函数；异步插件会抛 `ASYNC_PLUGIN_IN_SYNC_PATH`。
-- 导入 `/parse` 会执行上游 IIFE；默认解析器实例在首次解析时懒创建。不需要解析器时使用 `/view`。
+- `parseWikitext` 在首次解析时创建共享解析器。不需要解析器时使用 `/view`。
 - 占位、拦截与降级以诊断形式写入快照，页面仍然渲染成功；用 `onPrepared` 读取这些记录，不要依赖 `onError`。
 
 ## 错误处理

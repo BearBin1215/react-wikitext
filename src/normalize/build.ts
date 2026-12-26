@@ -1,5 +1,4 @@
 import type { WikitextRoot, WikitextSyntaxNode, WikitextSyntaxRoot } from "../ast/model";
-import { createPositionIndex } from "../ast/position";
 import { nodeLocation, type NormalizeContext } from "./context";
 import { normalizeBlocks } from "./blocks";
 
@@ -33,13 +32,12 @@ export function buildSemanticTree(
   source: string,
   options: Pick<
     NormalizeContext,
-    "sourceId" | "maxDepth" | "diagnostics" | "countReconstructedFormat"
+    "sourceId" | "positions" | "maxDepth" | "diagnostics" | "countReconstructedFormat"
   >,
 ): WikitextRoot {
   const context: NormalizeContext = {
     ...options,
     source,
-    positions: createPositionIndex(source),
     explicitToc: firstToc(syntax),
     buildBlocks: (nodes, limit, depth, blockOptions) =>
       normalizeBlocks(context, nodes, limit, depth, blockOptions),

@@ -14,12 +14,11 @@ GNU General Public License for more details.
 You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-This project depends on wikiparser-node:
+This project includes MediaWiki configuration data from the following source.
 
   wikiparser-node 2.2.2
   Copyright (C) 2022 Bhsd
   License: GPL-3.0-or-later
   Source: https://github.com/bhsd-harry/wikiparser-node
 
-The browser bundle is loaded from the npm package and is not modified.
-See THIRD_PARTY_LICENSES for other dependencies.
+See THIRD_PARTY_LICENSES for details about this data and other components.

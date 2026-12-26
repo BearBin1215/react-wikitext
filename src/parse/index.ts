@@ -1,7 +1,7 @@
-export { createWikiparser, parseWikitext } from "./adapter";
-export type { CreateWikiparserOptions } from "./adapter";
+export { createWikiparser, parseWikitext } from "./default";
+export type { CreateWikiparserOptions } from "./default";
+export { createWikitextParser } from "./factory";
 export {
-  createWikitextParser,
   type CreateParserOptions,
   type WikitextBuildOptions,
   type WikitextCompileOptions,
@@ -12,7 +12,7 @@ export {
   type WikitextParserLimits,
   type WikitextResolvedParseOptions,
   type WikitextSyntaxProgram,
-} from "../parser";
+} from "./types";
 export { DEFAULT_MAX_SOURCE_LENGTH } from "../ast/source";
 export type { ResolvedParseLimits } from "../ast/limits";
 export { WikitextError, WikitextParseError, type WikitextErrorCode } from "../ast/errors";

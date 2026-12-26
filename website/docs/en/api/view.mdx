@@ -129,7 +129,9 @@ Additional fields:
 | `unknown`                     | `parsedType`, `block`                 |
 | `table`                       | —                                     |
 
-Precedence: an explicit semantic component replaces the whole semantic structure; otherwise `components` still apply inside the default HAST; finally native elements are used.
+A semantic component replaces the whole semantic structure. Tags inside the default structure use `components` when provided and fall back to native elements.
+
+For a gallery, `semanticComponents.extension` can replace the outer container with `name` set to `"gallery"`. Use `semanticComponents.file` to replace each file entry’s wrapper and pass through `children` to keep its image or placeholder and caption. Use `components.img` to replace only the image.
 
 ### Custom template cards
 

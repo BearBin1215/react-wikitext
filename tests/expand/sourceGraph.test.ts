@@ -216,6 +216,28 @@ describe("expanded source mapping", () => {
     },
   );
 
+  it("maps selected text around hidden and empty onlyinclude segments", async () => {
+    const source =
+      "x<onlyinclude>甲<noinclude>删</noinclude>乙</onlyinclude>" +
+      "<onlyinclude><noinclude>删</noinclude></onlyinclude>" +
+      "<onlyinclude><includeonly>丙</includeonly>\r\n</onlyinclude>y";
+    const { snapshot } = await compileWikitext("{{T}}", { templates: { "Template:T": source } });
+    expect(snapshot.source).toBe("甲乙丙");
+    const { graph } = snapshot;
+    const template = findSourceByRole(graph, "template")!;
+    const effective = findSourceByRole(graph, "effective")!;
+    const mapped = mapSourceSpan(
+      graph,
+      { sourceId: effective.id, start: 0, end: effective.text.length },
+      { targetSourceId: template.id },
+    );
+    expect(mapped.coverage).toBe("complete");
+    expect(mapped.matches.map(({ to }) => to.start)).toEqual(
+      [...snapshot.source].map((char) => source.indexOf(char)),
+    );
+    expect(mapped.matches.every((match) => match.precision === "exact")).toBe(true);
+  });
+
   it("keeps include deletions unmapped", async () => {
     const result = await compileWikitext("{{Filtered}}", { templates: TEMPLATES });
     const snapshot = result.snapshot;

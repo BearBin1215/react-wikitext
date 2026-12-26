@@ -142,8 +142,13 @@ interface NormalizedWithSegments {
  * @param text 输入原文。
  */
 export function normalizeWithSegments(text: string): NormalizedWithSegments {
-  const wholeText = (): WikitextSourceSegment[] =>
-    text.length === 0
+  return { text: text.replace(/\r\n?/gu, "\n"), segments: normalizationSegments(text) };
+}
+
+/** 映射只依赖换行位置，已完成归一化的调用方无需重复构造字符串。 */
+export function normalizationSegments(text: string): WikitextSourceSegment[] {
+  if (!text.includes("\r")) {
+    return text.length === 0
       ? []
       : [
           {
@@ -153,8 +158,6 @@ export function normalizeWithSegments(text: string): NormalizedWithSegments {
             precision: "exact",
           },
         ];
-  if (!text.includes("\r")) {
-    return { text, segments: wholeText() };
   }
   const segments: WikitextSourceSegment[] = [];
   let inputCursor = 0;
@@ -193,7 +196,7 @@ export function normalizeWithSegments(text: string): NormalizedWithSegments {
       precision: "exact",
     });
   }
-  return { text: text.replace(/\r\n?/gu, "\n"), segments };
+  return segments;
 }
 
 /** 把占位 source id 的片段改写为真实身份。 */

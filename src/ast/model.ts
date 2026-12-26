@@ -15,7 +15,7 @@ import type {
 } from "./sourceGraph/types";
 
 /** 语义 AST 的版本号；恢复快照时用来拒绝不兼容的数据。 */
-export const AST_SCHEMA_VERSION = 3 as const;
+export const AST_SCHEMA_VERSION = 4 as const;
 /** 源码语法树的版本号。 */
 export const SYNTAX_SCHEMA_VERSION = 2 as const;
 /** 渲染快照的版本号，覆盖 HAST 与渲染元数据。 */
@@ -152,12 +152,12 @@ export type WikitextPrimitive = string | number | boolean;
 /**
  * 源码语法树：保留真实的 token 类型、标量属性与区间。
  * 它属于解析器适配层，只在显式开启 `retainSyntax` 时进入公共快照，
- * 用途是调试上游 token；语义节点的位置、区间与查询不依赖它。
+ * 用途是调试语法节点；语义节点的位置、区间与查询不依赖它。
  */
 export interface WikitextSyntaxNode {
   /** 节点 id；由适配器生成，在同一棵语法树内唯一。 */
   readonly id: string;
-  /** 上游 token 类型。 */
+  /** 语法节点类型。 */
   readonly type: string;
   /** 源码区间，按 `[start, end)` 的 UTF-16 offset。 */
   readonly range: WikitextRange;
@@ -277,7 +277,7 @@ export type WikitextFileCaptionKind = "none" | "explicit" | "unnamed";
 
 /** 文件（图片）节点。 */
 export interface WikitextFile extends WikitextParentBase<"file"> {
-  /** 去掉 `File:`/`Image:` 前缀的文件名。 */
+  /** 去掉站点文件命名空间前缀的文件名。 */
   readonly name: string;
   /** 非说明文字的结构化参数。 */
   readonly parameters: readonly WikitextFileParameter[];
@@ -332,7 +332,7 @@ export interface WikitextTableCell extends WikitextParentBase<"tableCell"> {
 
 /** 模板或解析器函数的参数。 */
 export interface WikitextTemplateParameter extends WikitextParentBase<"templateParameter"> {
-  /** 参数名；匿名参数为上游给出的名称，通常为空。 */
+  /** 参数名；匿名参数使用解析器给出的序号。 */
   readonly name: string;
   /** 是否为匿名参数。 */
   readonly anonymous: boolean;
@@ -427,7 +427,7 @@ export interface WikitextComment extends WikitextNodeBase<"comment"> {
 
 /** 无法识别或明确降级的节点。 */
 export interface WikitextUnknown extends WikitextNodeBase<"unknown"> {
-  /** 上游 token 类型（或语义分类标识），例如 `html`、`ext`。 */
+  /** 语法节点类型（或语义分类标识），例如 `html`、`ext`。 */
   readonly parserType: string;
   readonly value: string;
   readonly block: boolean;
@@ -513,7 +513,7 @@ export interface WikitextParsedMeta {
   readonly syntaxSchemaVersion?: typeof SYNTAX_SCHEMA_VERSION;
   /** 解析器适配器名称。 */
   readonly parser: string;
-  /** 上游解析器版本。 */
+  /** 解析器版本。 */
   readonly parserVersion: string;
   /** 本次解析的页面名；未提供时省略。 */
   readonly pageName?: string;
@@ -526,7 +526,7 @@ export interface WikitextParsedMeta {
    * 缓存键需要覆盖这些值时，可以直接读取，不必自行重算合并规则。
    */
   readonly limits: ResolvedParseLimits;
-  /** 是否把上游语法树放进了公共快照；源码坐标与查询不依赖它。 */
+  /** 是否把源码语法树放进了公共快照；源码坐标与查询不依赖它。 */
   readonly retainSyntax: boolean;
 }
 

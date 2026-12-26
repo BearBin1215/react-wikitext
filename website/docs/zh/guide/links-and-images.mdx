@@ -22,9 +22,10 @@ const resolveLink: WikitextLinkResolver = (request) => {
   if (request.kind !== "internal") return undefined;
   if (request.page === undefined && request.fragment !== undefined) return undefined;
 
-  const page = request.page ?? request.target.replace(/^:/u, "");
+  const page = (request.page ?? request.target).replace(/^:/u, "");
+  const path = encodeURIComponent(page).replace(/%25(?=[0-9a-f]{2})/giu, "%");
   const fragment = request.fragment ? `#${request.fragment}` : "";
-  return { href: `/wiki/${encodeURIComponent(page)}${fragment}`, target: "_self" };
+  return { href: `/wiki/${path}${fragment}`, target: "_self" };
 };
 
 export function Article({ source }: { source: string }) {
@@ -45,7 +46,7 @@ export function Article({ source }: { source: string }) {
 
 - 与解析时 `pageName` 相同的页面按自链接输出，不调用 `resolveLink`；`Special:` 命名空间除外。
 - 省略页名的片段（例如 `[[#Section|跳转]]`）传入的请求没有 `page`，并带有 `fragment`。回调返回 `undefined` 时使用当前视图的本地片段。
-- 解析后的内部链接文字会解码一层百分号转义并去掉前导冒号；显式标签和回调收到的目标保留原有编码。
+- 双括号内链按第一个 `#` 或 `%23` 分隔页名和片段。自动生成的文字解码一层百分号转义并去掉前导冒号。显式标签和回调中的目标保留原有编码。示例中的 `path` 保留已有转义，避免将 `A%20B` 重复编码为 `A%2520B`。
 - 链接标签中嵌套另一个链接时，输出会在嵌套边界截断，避免生成非法的嵌套 `<a>`；脚注标记仍作为独立导航单元保留。
 
 外链默认不设置 `target`，并使用 `rel="nofollow"`。如需新窗口，设置 `policy.externalLinkTarget: "_blank"`；库会添加 `noopener noreferrer`。允许相对链接的默认值和策略合并规则见[准备 API](../api/prepare.mdx#安全策略)。
@@ -95,14 +96,36 @@ export default function Demo() {
 }
 ```
 
-回调按文件节点调用，画廊中每一行也单独调用。返回 `null` 或 `undefined` 会保留占位；返回对象才授权资源。图片地址默认只允许绝对 HTTP(S)，需要相对地址时显式启用 `policy.allowRelativeImages`。宽高会限制在 1–4096；`alt` 依次取回调值、`alt=` 参数、说明文字纯文本，最后回退到文件名。
+默认渲染时，每个文件节点都会单独调用 `resolveImage`。返回 `null` 或 `undefined` 会保留占位。图片地址默认只允许绝对 HTTP(S)，需要相对地址时显式启用 `policy.allowRelativeImages`。宽高限制在 1–4096。`alt` 依次取回调值、`alt=` 参数、说明文字纯文本，最后回退到文件名。显式指定的空 `alt` 会保留。
 
-图片输出固定带 `loading="lazy"` 和 `decoding="async"`。源码 HTML 图片与插件插入的图片分别受 `allowSourceImages` 和 `allowPluginImages` 控制，默认都关闭；解析回调授权的图片不能被插件策略替代。完整授权规则见[安全模型](./security.mdx#图片授权)。
+普通文件和画廊都从 `alt=` 和 `link=` 中提取可见文字。例如，`alt=[[Moon|月球]] {{T}}` 在模板未展开时得到 `月球 {{T}}`。内部页名无效时，例如 `link=A%5BX`，普通文件将整个字段视为未命名说明，画廊忽略该字段。
+
+图片输出固定带 `loading="lazy"` 和 `decoding="async"`。源码 HTML 图片与插件插入的图片分别受 `allowSourceImages` 和 `allowPluginImages` 控制，默认都关闭。插件策略不能代替图片解析回调授权。完整授权规则见[安全模型](./security.mdx#图片授权)。
+
+## 画廊与图注
+
+`<gallery>` 中省略命名空间的标题默认为文件。每个文件对应一个 `file` 节点。其他命名空间的页面和以 `:` 指定的普通页面按内链处理。
+
+```text
+<gallery>
+File:Moon.jpg|alt=月球表面|[[Moon|月球]]的环形山
+Earth.jpg
+Help:Intro|阅读指南
+</gallery>
+```
+
+第一项传给 `resolveImage` 的 `name` 为 `Moon.jpg`，`alt` 为 `月球表面`，`caption` 为 `月球的环形山`。`context.node.children` 保留图注中的内链，渲染时由 `resolveLink` 提供目标地址。第二项单独请求 `Earth.jpg`，没有 `caption` 字段。第三项通过 `resolveLink` 解析 `Help:Intro`，说明文字位于链接之后。该项、空行和注释行均不触发图片回调。
+
+画廊识别 `alt=` 和 `link=`，也支持 SVG 的 `lang=` 以及 PDF、DjVu 的数字页码 `page=`。其余字段中的最后一项用作图注。例如，`A.png|说明|200px` 显示图注 `200px`，`A.png|caption=说明` 显示 `caption=说明`。
+
+画廊图片默认没有链接。只有图片获准显示且 `link=` 指定了可用目标时，图片才可点击。图注中的链接独立生效。没有可用图片时仍显示文件名和图注。`/expand` 保留画廊标签内的原文，图注中的模板调用会显示为占位。
 
 ## 控制文件说明和链接
 
-- 显式 `caption=` 优先于未命名说明。块级文件（缩略图、framed 或指定水平对齐）使用 `figure` 与 `figcaption`；行内文件使用 `span`，不显示说明文字，但会用它补充 `alt` 和 `title`。
-- 文件参数 `link=` 为空时不生成链接；URL 和协议相对地址作为外链，其余值作为内部标题并经过 `resolveLink`。没有 `link=` 时，只有解析回调提供 `File:{name}` 地址才会生成文件说明页链接。
+以下规则适用于 `[[File:…]]`。
+
+- 显式 `caption=` 优先于未命名说明。块级文件（缩略图、framed 或指定水平对齐）使用 `figure` 与 `figcaption`。行内文件使用 `span`，不显示说明文字，但会用它补充 `alt` 和 `title`。
+- 图片获准显示时，空 `link=` 会关闭导航。URL 和协议相对地址作为外链，有效的内部标题传给 `resolveLink`。省略 `link=` 时，只有解析回调提供 `File:{name}` 地址才会生成文件说明页链接。文件占位也使用说明页地址。
 - 说明中出现链接或模板占位时会递归渲染。`class=` 可增加类名；标题文本采用 MediaWiki 风格规范化。
 
 文件参数与媒体 DOM 的完整规则见[渲染行为](./rendering.mdx#文件与图片)；需要替换链接或文件组件时见[样式与组件定制](./customization.mdx#组件覆盖)。

@@ -87,6 +87,132 @@ describe("extension tags", () => {
     expect(html).toContain("Caption A");
   });
 
+  it("keeps gallery file origins, option values and structured captions", () => {
+    const source =
+      "<gallery>File:a.png|alt=A&amp;B|[[Topic|Label]] ''note''\nB.png|Second</gallery>";
+    const origins: string[] = [];
+    const html = renderViewWithConfig(
+      source,
+      ZH_CONFIG,
+      {},
+      {
+        resolveImage: ({ name }, { node }) => {
+          origins.push(source.slice(node.origin!.start, node.origin!.end));
+          return { src: "https://example.com/" + name };
+        },
+        resolveLink: ({ target }) => ({ href: "/wiki/" + target }),
+      },
+    );
+    expect(origins).toEqual(["File:a.png|alt=A&amp;B|[[Topic|Label]] ''note''", "B.png|Second"]);
+    expect(html).toContain('alt="A&amp;B"');
+    expect(html).toContain('href="/wiki/Topic"');
+    expect(html).toContain("Label</a> <i>note</i>");
+    expect(html).not.toContain("alt=A");
+  });
+
+  it("keeps non-file pages and caption links separate from image requests", () => {
+    const requested: string[] = [];
+    const html = renderViewWithConfig(
+      "<gallery>Category:Cat|[[Topic|Label]]\nHelp:Intro|Note\n:A.png|Page\n:File:Z.png\nNo suffix</gallery>",
+      ZH_CONFIG,
+      {},
+      {
+        resolveImage({ name }) {
+          requested.push(name);
+          return null;
+        },
+        resolveLink: ({ target }) => ({ href: "/wiki/" + target.replace(/^:/u, "") }),
+      },
+    );
+    expect(requested).toEqual(["Z.png", "No_suffix"]);
+    const root = document.createElement("div");
+    root.innerHTML = html;
+    expect(Array.from(root.querySelectorAll("a"), (node) => node.getAttribute("href"))).toEqual([
+      "/wiki/Category:Cat",
+      "/wiki/Topic",
+      "/wiki/Help:Intro",
+      "/wiki/A.png",
+    ]);
+    expect(root.textContent).toContain("Category:Cat Label");
+    expect(root.textContent).toContain("A.png Page");
+  });
+
+  it("skips fragment-only and unexpanded gallery names before calling the resolver", () => {
+    const requests: string[] = [];
+    prepareWikitext(
+      parse("<gallery>%23foo|F\n&#35;foo|H\n_#a|A\n{{T}}.png|T\nFile:|N\nOK.png#x|OK</gallery>"),
+      {
+        resolveImage({ name }) {
+          requests.push(name);
+          return null;
+        },
+      },
+    );
+    expect(requests).toEqual(["OK.png"]);
+  });
+
+  it.each([
+    "thumb",
+    "left",
+    "200px",
+    "width=200",
+    "class=photo",
+    "page=NaN",
+    "lang=en",
+    "alt = text",
+    "caption=second",
+  ])("keeps %s as a gallery caption when it is not a gallery option", (value) => {
+    const html = render("<gallery>A.png|first|" + value + "</gallery>");
+    expect(html).toContain('class="wikitext-gallery__caption">' + value + "</figcaption>");
+  });
+
+  it("passes visible gallery alt text without comments, tags or link markup", () => {
+    const html = renderViewWithConfig(
+      "<gallery>A.png|alt=[[Page|Label]] <b>and</b> <!--c-->text|Caption</gallery>",
+      ZH_CONFIG,
+      {},
+      { resolveImage: () => ({ src: "https://example.com/gallery.png" }) },
+    );
+    expect(html).toContain('alt="Label and text"');
+  });
+
+  it("applies file handlers to gallery entries, including omit and default fallback", () => {
+    const html = renderViewWithConfig(
+      "<gallery>A.png\nB.png\nC.png</gallery>",
+      ZH_CONFIG,
+      {},
+      {
+        handlers: {
+          file: (node) =>
+            node.name === "A.png"
+              ? { type: "text", value: "custom" }
+              : node.name === "B.png"
+                ? null
+                : undefined,
+        },
+      },
+    );
+    expect(html).toContain("custom");
+    expect(html).not.toContain("B.png");
+    expect(html).toContain("C.png");
+  });
+
+  it("dispatches the file wrapper and its resolved image once each", () => {
+    const html = renderViewWithConfig(
+      "[[File:A.png]]\n<gallery>B.png</gallery>",
+      ZH_CONFIG,
+      {
+        semanticComponents: {
+          file: ({ children, name }) => <span data-file={name}>{children}</span>,
+        },
+        components: { img: () => <span data-test="image" /> },
+      },
+      { resolveImage: () => ({ src: "https://example.com/file.png" }) },
+    );
+    expect(html.match(/data-file=/gu)).toHaveLength(2);
+    expect(html.match(/data-test="image"/gu)).toHaveLength(2);
+  });
+
   it("resolves gallery images and renders poem lines", () => {
     const gallery = renderViewWithConfig(
       "<gallery>File:A.png|Caption A</gallery>",

@@ -95,6 +95,8 @@ After the augmentation, register a matching converter during preparation; otherw
 
 Extension tags use `extension` nodes. The `raw` field holds the decoded text inside the tag. For `<references>`, `children` contains the `reference` definitions inside the list.
 
+The `children` of a `<gallery>` follow source order. Each file has a `file` node with its own `id` and `origin`, file options in `parameters`, and the caption with links and formatting in `children`. Other pages have a `paragraph` node containing a `link` followed by any note as sibling nodes. Plugins should edit these children. Editing `raw` alone leaves the default output unchanged.
+
 In addition to captions and rows, `table.children` may contain source content outside any cell. This content renders before the table; filter by `type === "tableRow"` when reading data rows.
 
 Custom nodes require extending `WikitextNodeMap`; the handler flow and degradation rules are in the [customization guide](../guide/customization.mdx#custom-semantic-nodes).
@@ -106,7 +108,7 @@ With `retainSyntax: true`, the parse snapshot includes `syntax`:
 ```ts
 interface WikitextSyntaxNode {
   id: string; // path id, e.g. "0.0.1"
-  type: string; // upstream token type
+  type: string; // syntax node type
   range: WikitextRange; // [start, end)
   position: WikitextPosition;
   props: Readonly<Record<string, WikitextPrimitive>>;
@@ -115,7 +117,7 @@ interface WikitextSyntaxNode {
 }
 ```
 
-The syntax tree is a debugging view of upstream tokens and does not determine render structure; the semantic AST is the render input.
+The syntax tree exposes the parser’s tokens and source ranges for debugging. Preparation uses the semantic AST to produce HAST.
 
 - Semantic node `origin`, `getSourceText`, and `findNodeAtOffset` do not depend on it.
 - `/expand`'s `retainSyntax` only controls whether the syntax tree is published.
@@ -180,12 +182,12 @@ getFileParameters(file): WikitextFileInfo
 
 `getFileParameters` derives:
 
-- `name`, `parameters`, `caption`, `captionNodes`.
+- `name`, `parameters`, the plain-text `caption`, and the caption subtree `captionNodes`.
 - `alt`, `link`, `lang`, `page`, `className`, `upright`.
 - `width` / `height` (supports `200px`, `200x100px`, height-only `x100px`, and localized px suffixes; zero dimensions are dropped and fully invalid sizes become caption text; render-clamped to 1–4096).
 - `format`, `alignment`, `verticalAlignment`, `border`.
 
-The caption prefers explicit `caption=`, otherwise the unnamed caption. Parameter keys never enter caption text.
+`[[File:…]]` prefers the value of an explicit `caption=` over an unnamed caption. A gallery uses the last field it does not recognize as an option, including the literal `caption=` prefix when present. See [Galleries and captions](../guide/links-and-images.mdx#galleries-and-captions).
 
 ## Source normalization
 
@@ -222,18 +224,16 @@ import {
 } from "react-wikitext/hast";
 ```
 
-Restore functions validate schema versions, the source string, the root, meta (including `limits`), `headings`, `diagnostics`, the full policy/labels structure, and the fixed node budget. Render snapshots are sanitized and finalized again.
+Both restore functions check schema versions, agreement between the source and the active text source, the root, `meta`, and `diagnostics`. Invalid input raises `WikitextError("INVALID_DOCUMENT")` without a `stage` field.
 
-The snapshot's policy, labels, and `authorizedImages` belong to the trusted boundary; re-sanitizing only rebuilds derived structure. Invalid input throws:
-
-- Parse snapshot: `WikitextError("INVALID_DOCUMENT")`.
-- Render snapshot: `WikitextError("INVALID_DOCUMENT")` (same base class as parse snapshots, without a `stage` field).
+- Restoring a parse snapshot checks the semantic tree and node origins. When `syntax` is present, the function also checks the [syntax tree shape](../guide/custom-parser.mdx#syntax-tree-shape), node count, and depth against the source and `meta.limits`.
+- Restoring a render snapshot checks `headings`, rendering policy, labels, and HAST budgets, then sanitizes and finalizes the HAST again. Restore render snapshots only from trusted sources. Sanitization still uses the snapshot’s `policy`, `labels`, and `authorizedImages`.
 
 ## Version constants
 
 | Constant                     | Current value | Applies to         |
 | ---------------------------- | ------------- | ------------------ |
-| `AST_SCHEMA_VERSION`         | `3`           | Semantic AST       |
+| `AST_SCHEMA_VERSION`         | `4`           | Semantic AST       |
 | `SYNTAX_SCHEMA_VERSION`      | `2`           | Source syntax tree |
 | `RENDER_SCHEMA_VERSION`      | `5`           | Render snapshot    |
 | `COMPILATION_SCHEMA_VERSION` | `1`           | Compilation        |

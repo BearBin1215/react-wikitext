@@ -11,11 +11,11 @@ This page helps you choose caches, Workers, and entry points, and describes reso
 
 | Stage       | Main cost                                                                           | Available optimizations                                      |
 | ----------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| Parsing     | Upstream tokenization, syntax tree construction, and semantic normalization         | Cache parse snapshots or move parsing to a Worker            |
+| Parsing     | Source scanning, syntax tree construction, and semantic normalization               | Cache parse snapshots or move parsing to a Worker            |
 | Preparation | Cloning the semantic tree, plugins, HAST conversion, sanitization, and finalization | Reuse an existing render snapshot when only the view changes |
 | Rendering   | Building semantic and HAST indexes and creating components for top-level blocks     | Paginate, collapse, or split long documents in the host      |
 
-`retainSyntax: true` keeps the upstream token tree in public snapshots, increasing memory use and preparation cost. Enable it only to inspect upstream tokens. Source coordinates, `getSourceText`, `findNodeAtOffset`, and semantic node `origin` do not require it.
+`retainSyntax: true` keeps the syntax tree in the parse snapshot, increasing its size in memory and when serialized. Source coordinates, `getSourceText`, `findNodeAtOffset`, and semantic node `origin` do not require it.
 
 ## Set budgets for input size
 
@@ -28,7 +28,7 @@ Per-call parse options override the parser's `defaults`, which override the shar
 | `maxSemanticNodes` |  50,000 | Semantic AST node count              |
 | `maxDepth`         |   1,000 | Syntax and semantic tree depth       |
 
-Budgets must be positive integers. Zero, negative, fractional, and non-finite values throw `INVALID_CONFIG`; exceeding a limit throws `SOURCE_TOO_LONG` or `SOURCE_TOO_COMPLEX`. Read effective values from `parser.resolveOptions()` or the snapshot's `meta.limits`.
+Budgets must be positive safe integers. Zero, negative, fractional, and non-finite values throw `INVALID_CONFIG`; exceeding a limit throws `SOURCE_TOO_LONG` or `SOURCE_TOO_COMPLEX`. Read effective values from `parser.resolveOptions()` or the snapshot's `meta.limits`.
 
 Preparation has fixed working-tree and HAST budgets that cannot be changed through parse options:
 
@@ -44,7 +44,6 @@ These limits are guardrails, not performance targets; preparation fails when the
 - Keep `parseOptions` and `prepareOptions` outside the root component, or stabilize their references with `useMemo`. Inline `parseOptions` makes `Wikitext` parse on every render; inline `prepareOptions` at least repeats preparation.
 - Reuse a parser after creating it. Create a new parser when the site configuration changes. The shared default parser is created lazily on the first parse.
 - Reuse the render snapshot when only components or styles change.
-- Leave `retainSyntax` off unless you need to inspect upstream tokens.
 - Use `/view` for clients that only display snapshots, keeping the parser out of the client bundle.
 
 ## Caching
@@ -53,8 +52,10 @@ Cache keys must cover the inputs that affect output:
 
 | Cached result   | Key must include                                                                                  |
 | --------------- | ------------------------------------------------------------------------------------------------- |
-| Parse snapshot  | Source, `pageName`, site configuration, parse options, effective budgets, and parser version      |
+| Parse snapshot  | Source, `parser.key`, and the result of `parser.resolveOptions(options)`                          |
 | Render snapshot | Parse snapshot key, resolvers, plugins, `policy`, `labels`, heading strategy, `toc`, and handlers |
+
+The built-in parser’s `key` includes its name, version, and a site configuration identifier. If a custom parser recognizes different syntax depending on its configuration, pass a stable identifier for that configuration and parser version to `createWikitextParser(adapter, { key })`.
 
 Changes to `AST_SCHEMA_VERSION`, `SYNTAX_SCHEMA_VERSION`, or `RENDER_SCHEMA_VERSION` indicate structural incompatibility and must invalidate the corresponding caches. Functions cannot be included directly in cache keys; the host should assign stable identifiers to callbacks, plugins, and template data versions. Before restoring snapshots across a trust boundary, validate their origin as described in [Security model](./security.mdx#serialized-snapshots).
 

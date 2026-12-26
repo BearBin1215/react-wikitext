@@ -5,17 +5,17 @@
 用于渲染 wikitext 的 React 组件。
 
 ```text
-parser → 源码语法树（可选）→ 强类型 wiki 语义 AST → HAST → React
+parser → 源码语法树 → 强类型 wiki 语义 AST → HAST → React
 ```
+
+调试时可设置 `retainSyntax: true`，将源码语法树保留在解析快照中。
 
 ## 特性
 
 - **核心数据结构有类型约束**：解析快照、语义 AST、HAST 与渲染快照具有明确类型，并通过独立入口提供。它们可以单独检查、序列化和组合使用。
-
 - **默认安全**：源码渲染使用 React 元素，不使用 `dangerouslySetInnerHTML`；最终清洗在所有插件之后执行。
-
 - **不依赖外部服务**：运行时不依赖 Wikimedia、字体 CDN 或任何外部 API。
-- **可注入解析器**：默认使用 `wikiparser-node`，也可以通过 `react-wikitext/ast` 的 `createWikitextParser` 注入自己的解析器实现。
+- **可注入解析器**：默认使用内置 TypeScript 解析器，也可以通过 `react-wikitext/ast` 的 `createWikitextParser` 注入自己的解析器实现。
 - **可选模板展开**：解析前用宿主提供的模板表或获取回调展开受支持的模板与纯 wikitext 函数。
 - **调试面板**：可选 `/devtools` 入口提供 `AstTree` 与 `NodeInspector`，用于检查解析快照或渲染快照。
 - **按需加载**：库同时提供 ESM 与 CJS 产物、类型声明与子路径入口，宿主可以只加载需要的部分。
@@ -44,19 +44,14 @@ import "react-wikitext/styles.css";
 import { Wikitext } from "react-wikitext";
 import "react-wikitext/styles.css";
 
+const source = "== 示例 ==\n参见[[帮助|使用指南]]。";
+
 export function Article() {
-  return (
-    <Wikitext
-      className="wikitext-theme"
-      source={source}
-      parseOptions={{ pageName: "Example" }}
-      lang="zh-CN"
-    />
-  );
+  return <Wikitext className="wikitext-theme" source={source} lang="zh-CN" />;
 }
 ```
 
-内部链接默认渲染为不可导航的文本，传入 `resolveLink` 即可接入路由。模板与文件在提供 resolver 之前按占位渲染。各语法的默认输出见文档[快速开始](https://react-wikitext.pages.dev/zh/guide/quick-start)与[语法支持](https://react-wikitext.pages.dev/zh/guide/syntax-support)。
+内部链接默认渲染为不可导航的文本。使用 `prepareOptions.resolveLink` 接入路由，使用 `prepareOptions.resolveImage` 提供文件地址。需要展开模板时，使用可选的[模板编译器](#模板展开)。各语法的默认输出见文档[快速开始](https://react-wikitext.pages.dev/zh/guide/quick-start)与[语法支持](https://react-wikitext.pages.dev/zh/guide/syntax-support)。
 
 ## 显式管线
 
@@ -68,6 +63,7 @@ import { prepareWikitext } from "react-wikitext/hast";
 import { WikitextView } from "react-wikitext/view";
 import "react-wikitext/styles.css";
 
+const source = "== 示例 ==\n参见[[帮助|使用指南]]。";
 const parser = createWikiparser();
 const parsed = parser.parse(source, { pageName: "Example" });
 const prepared = prepareWikitext(parsed);

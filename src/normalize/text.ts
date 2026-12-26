@@ -1,4 +1,4 @@
-import { decodeHTML } from "entities";
+import { decodeHTMLStrict } from "entities";
 
 /** text token 按换行切分后的一段；换行符不进入 `text`。 */
 interface TextLineSegment {
@@ -31,9 +31,9 @@ function normalizeInlineText(text: string): string {
 
 /** 语义文本只在这里解码一次实体；后续 HAST 与 React 阶段不再解码。 */
 export function decodeText(text: string): string {
-  return decodeHTML(normalizeInlineText(text));
+  return decodeHTMLStrict(normalizeInlineText(text));
 }
 
 export function decodeRawText(text: string): string {
-  return decodeHTML(text);
+  return decodeHTMLStrict(text);
 }

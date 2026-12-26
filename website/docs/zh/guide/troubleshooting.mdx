@@ -37,16 +37,15 @@ description: 根据输出症状、诊断信息和错误码定位渲染、配置�
 
 ## 运行与构建
 
-| 症状                                             | 原因                                                     | 处理                                                                            |
-| ------------------------------------------------ | -------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `ASYNC_PLUGIN_IN_SYNC_PATH`                      | 同步入口遇到异步插件                                     | 在组件外调用 `prepareWikitextAsync`，将结果交给 `WikitextView`                  |
-| 每次渲染都重新解析或准备                         | 每次渲染都创建新的选项对象                               | 固定 `parseOptions` 的引用可复用解析结果。复用准备结果还需固定 `prepareOptions` |
-| `PARSER_UNAVAILABLE`                             | `wikiparser-node` 浏览器包没有初始化 `globalThis.Parser` | 确认打包器执行了副作用导入；避免重复副本或手工裁剪依赖                          |
-| `Cannot find module 'react-wikitext/styles.css'` | 打包器未处理包内 CSS，或产物缺少 `dist/styles.css`       | 让打包器处理包内 CSS 导入；确认解析到 `dist/styles.css`                         |
-| Next.js Server Component 报 `createContext` 错误 | 在支持 RSC 边界的环境里由服务端调用了 React 入口         | 确认产物带有 `"use client"`；服务端改用[服务端准备](./server-rendering.mdx)     |
-| Hydration 不一致或锚点不同                       | 两端的组件树、快照或实例前缀不一致                       | 保持两端输入与组件树一致。若指定了 `idPrefix`，核对两端的值                     |
-| `INVALID_DOCUMENT`                               | 快照类型不匹配、字段缺失或版本不兼容                     | 将解析快照传给 `prepareWikitext`，将返回的渲染快照传给 `WikitextView`           |
-| CJS 环境加载失败                                 | 运行时版本过低或打包器不支持 `exports`                   | 使用 Node `^22.13` 或 `>=24.11` 与支持条件导出的打包器                          |
+| 症状                                             | 原因                                               | 处理                                                                            |
+| ------------------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `ASYNC_PLUGIN_IN_SYNC_PATH`                      | 同步入口遇到异步插件                               | 在组件外调用 `prepareWikitextAsync`，将结果交给 `WikitextView`                  |
+| 每次渲染都重新解析或准备                         | 每次渲染都创建新的选项对象                         | 固定 `parseOptions` 的引用可复用解析结果。复用准备结果还需固定 `prepareOptions` |
+| `Cannot find module 'react-wikitext/styles.css'` | 打包器未处理包内 CSS，或产物缺少 `dist/styles.css` | 让打包器处理包内 CSS 导入；确认解析到 `dist/styles.css`                         |
+| Next.js Server Component 报 `createContext` 错误 | 在支持 RSC 边界的环境里由服务端调用了 React 入口   | 确认产物带有 `"use client"`；服务端改用[服务端准备](./server-rendering.mdx)     |
+| Hydration 不一致或锚点不同                       | 两端的组件树、快照或实例前缀不一致                 | 保持两端输入与组件树一致。若指定了 `idPrefix`，核对两端的值                     |
+| `INVALID_DOCUMENT`                               | 快照类型不匹配、字段缺失或版本不兼容               | 将解析快照传给 `prepareWikitext`，将返回的渲染快照传给 `WikitextView`           |
+| CJS 环境加载失败                                 | 运行时版本过低或打包器不支持 `exports`             | 使用 Node `^22.13` 或 `>=24.11` 与支持条件导出的打包器                          |
 
 ## 诊断怎么读
 

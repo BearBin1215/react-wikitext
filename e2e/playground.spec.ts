@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import parserPackage from "wikiparser-node/package.json" with { type: "json" };
+import parserPackage from "../package.json" with { type: "json" };
 
 function collectDiagnostics(page: Page) {
   const externalRequests: string[] = [];
@@ -264,7 +264,7 @@ test("shows diagnostics and reparses with another parser config", async ({ page 
   await open(page, { source: "basic" });
   await page.getByTestId("pg-tab-diagnostics").click();
   const diagnostics = page.getByTestId("pg-diagnostics");
-  await expect(diagnostics).toContainText("wikiparser-node");
+  await expect(diagnostics).toContainText(parserPackage.name);
   await expect(diagnostics).toContainText(parserPackage.version);
   await expect(diagnostics).toContainText("Web Worker");
   await expect(diagnostics).toContainText("mediawiki");
@@ -353,7 +353,7 @@ test("exports a repro and a Vitest snippet", async ({ page }) => {
   const repro = page.getByTestId("pg-repro");
   await expect(repro).toContainText("createWikiparser");
   await expect(repro).toContainText("示例条目");
-  await expect(repro).toContainText(`wikiparser-node ${parserPackage.version}`);
+  await expect(repro).toContainText(`${parserPackage.name} ${parserPackage.version}`);
   await expect(repro).toContainText('describe("wikitext repro"');
 });
 

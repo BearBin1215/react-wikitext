@@ -1,4 +1,4 @@
-import { decodeHTML } from "entities";
+import { decodeHTMLStrict } from "entities";
 import type { WikitextSyntaxNode } from "../ast/model";
 import { EMPTY_OUTPUT, type WikitextOutput } from "../ast/sourceGraph/output";
 import { trimAscii, trimEndAscii, trimStartAscii } from "../shared/whitespace";
@@ -9,17 +9,17 @@ type Comparison = string | (string | symbol)[];
 /** 受保护的实参按片段身份比较。分段解码避免把原文两侧的文字拼成同一实体。 */
 export function comparisonValue(output: WikitextOutput): Comparison {
   const parts: (string | symbol)[] = [];
-  let text = "";
+  const text: string[] = [];
   for (const piece of output.pieces) {
     if (piece.rawId) {
-      const prefix = decodeHTML(stripComments(text));
+      const prefix = decodeHTMLStrict(stripComments(text));
       parts.push(parts.length ? prefix : trimStartAscii(prefix), piece.rawId);
-      text = "";
+      text.length = 0;
     } else {
-      text += piece.text;
+      text.push(piece.text);
     }
   }
-  const tail = decodeHTML(stripComments(text));
+  const tail = decodeHTMLStrict(stripComments(text));
   if (!parts.length) return trimAscii(tail);
   parts.push(trimEndAscii(tail));
   return parts;

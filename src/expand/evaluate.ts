@@ -1,4 +1,4 @@
-import { decodeHTML } from "entities";
+import { decodeHTMLStrict } from "entities";
 import { WikitextExpandError, type WikitextExpandErrorCode } from "../ast/errors";
 import type { WikitextDiagnostic, WikitextSyntaxNode, WikitextSyntaxRoot } from "../ast/model";
 import {
@@ -182,8 +182,10 @@ const MAGIC_WORD_FUNCTIONS: ReadonlySet<string> = new Set([
   "tag",
 ]);
 
-function plainText(output: WikitextOutput): string {
-  return stripComments(output.pieces.map((piece) => (piece.rawId ? "" : piece.text)).join(""));
+function plainText(output: WikitextOutput, includeRaw = false): string {
+  return stripComments(
+    output.pieces.map((piece) => (!includeRaw && piece.rawId ? "" : piece.text)),
+  );
 }
 
 function implicitNewline(text: string, previousChar: string, heading: boolean): boolean {
@@ -514,7 +516,8 @@ export class Evaluator {
       );
     }
     draft.name = name.title ?? name.text;
-    if (!name.title) {
+    // 配对的花括号可能没有形成可求值的调用，不能把残留标记当作模板标题请求。
+    if (!name.title || /[{}]/u.test(name.title)) {
       return this.recover(
         "TEMPLATE_NOT_FOUND",
         `Template "${name.text}" could not be resolved to a valid title.`,
@@ -609,7 +612,7 @@ export class Evaluator {
       "",
     );
     if (evaluated.unresolved) return evaluated.unresolved;
-    const text = stripComments(outputText(evaluated)).trim();
+    const text = plainText(evaluated, true).trim();
     if (!text) {
       return { text };
     }
@@ -697,7 +700,7 @@ export class Evaluator {
             this.partial = true;
             continue;
           }
-          key = trimAscii(stripComments(outputText(evaluated)));
+          key = trimAscii(plainText(evaluated, true));
         }
         if (key !== undefined) {
           // 与站点一致：后出现的同名参数覆盖先前的，包括具名覆盖匿名。
@@ -741,7 +744,7 @@ export class Evaluator {
             node,
           );
         }
-        name = trimAscii(stripComments(outputText(evaluated)));
+        name = trimAscii(plainText(evaluated, true));
       } else {
         name = trimAscii(
           stripComments(frame.source.text.slice(nameNode.range[0], nameNode.range[1])),
@@ -890,7 +893,7 @@ export class Evaluator {
       if (condition.unresolved) {
         return dependency();
       }
-      if (isErrorOutput(decodeHTML(plainText(condition)))) {
+      if (isErrorOutput(decodeHTMLStrict(plainText(condition)))) {
         return readValue(params[1]);
       }
       if (params.length >= 3) {
@@ -902,8 +905,8 @@ export class Evaluator {
     if (name === "expr" || name === "ifexpr") {
       const expression = read(params[0]);
       if (expression.unresolved) return dependency();
-      const text = trimAscii(stripComments(outputText(expression)));
-      const value = evaluateExpression(decodeHTML(text));
+      const text = trimAscii(plainText(expression, true));
+      const value = evaluateExpression(decodeHTMLStrict(text));
       if (value === undefined) {
         this.partial = true;
         this.diagnose("EXPRESSION_ERROR", `Expression could not be evaluated: ${text}`, anchor, {

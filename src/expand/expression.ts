@@ -1,13 +1,6 @@
-import { expr } from "wikiparser-node/dist/vendor/expr.js";
-
-function numericValue(text: string): number | undefined {
-  const value = expr(text);
-  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
-}
-
 /** PHP round 先消除浮点运算在第 15 位有效数字以后的误差，再按指定位数向远离零的方向舍入中点。 */
 function round(value: number, precision: number): number {
-  if (value === 0) return 0;
+  if (value === 0) return value;
   const places = Math.trunc(precision);
   const magnitude = Math.abs(value);
   const guard = 14 - Math.floor(Math.log10(magnitude));
@@ -22,46 +15,127 @@ function round(value: number, precision: number): number {
   return Number.isFinite(rounded) ? Math.sign(value) * rounded : value;
 }
 
-// round 的优先级介于加减和比较之间。同级运算从左到右，其余运算仍由上游求值。
-function evaluateLevel(text: string): number | undefined {
-  const parts = text.split(/([<>=!]+|(?<![a-z])(?:and|or)(?![a-z]))/iu);
-  for (let i = 0; i < parts.length; i += 2) {
-    const operands = parts[i]!.split(/(?<![a-z])round(?![a-z])/iu);
-    if (operands.length < 2) continue;
-    let value = numericValue(operands[0]!);
-    if (value === undefined) return undefined;
-    for (let j = 1; j < operands.length; j++) {
-      const precision = numericValue(operands[j]!);
-      if (precision === undefined) return undefined;
-      value = round(value, precision);
-    }
-    parts[i] = `(${value})`;
-  }
-  return numericValue(parts.join(""));
+// MediaWiki 将字面量读作浮点数。trunc、mod 和逻辑运算产生整数，整数零没有负号。
+// 保留运算结果的数值类型，以区分 -(trunc 1 - trunc 1) 和 -(trunc 1 - 1)。
+type ResultKind = "integer" | "float" | "arithmetic";
+
+function prefix(unary: (value: number) => number, kind: ResultKind = "float", precedence = 8) {
+  return { precedence, unary, kind };
 }
 
-function evaluateRounds(input: string): number | undefined {
-  const parents: string[] = [];
-  let current = "";
-  for (const part of input.split(/([()])/u)) {
-    if (part === "(") {
-      parents.push(current);
-      current = "";
+function infix(
+  precedence: number,
+  binary: (left: number, right: number) => number,
+  kind: ResultKind = "arithmetic",
+) {
+  return { precedence, binary, kind };
+}
+
+type Operator = ReturnType<typeof prefix> | ReturnType<typeof infix> | "(";
+
+// 科学计数运算 e 优先于前缀函数，正负号又优先于 e。
+const PREFIX = new Map([
+  ["+", prefix((value) => value, "arithmetic", 10)],
+  ["-", prefix((value) => -value, "arithmetic", 10)],
+  ["not", prefix((value) => Number(value === 0), "integer")],
+  ["abs", prefix(Math.abs, "arithmetic")],
+  ["floor", prefix(Math.floor)],
+  ["ceil", prefix(Math.ceil)],
+  ["trunc", prefix(Math.trunc, "integer")],
+  ["sqrt", prefix(Math.sqrt)],
+  ["ln", prefix(Math.log)],
+  ["exp", prefix(Math.exp)],
+  ["cos", prefix(Math.cos)],
+  ["sin", prefix(Math.sin)],
+  ["tan", prefix(Math.tan)],
+  ["acos", prefix(Math.acos)],
+  ["asin", prefix(Math.asin)],
+  ["atan", prefix(Math.atan)],
+]);
+
+/** 同级二元运算符均左结合。 */
+const INFIX = new Map([
+  ["or", infix(1, (a, b) => Number(a !== 0 || b !== 0), "integer")],
+  ["and", infix(2, (a, b) => Number(a !== 0 && b !== 0), "integer")],
+  ["=", infix(3, (a, b) => Number(a === b), "integer")],
+  ["!=", infix(3, (a, b) => Number(a !== b), "integer")],
+  ["<>", infix(3, (a, b) => Number(a !== b), "integer")],
+  ["<", infix(3, (a, b) => Number(a < b), "integer")],
+  ["<=", infix(3, (a, b) => Number(a <= b), "integer")],
+  [">", infix(3, (a, b) => Number(a > b), "integer")],
+  [">=", infix(3, (a, b) => Number(a >= b), "integer")],
+  ["round", infix(4, round, "float")],
+  ["+", infix(5, (a, b) => a + b)],
+  ["-", infix(5, (a, b) => a - b)],
+  ["*", infix(6, (a, b) => a * b)],
+  ["/", infix(6, (a, b) => a / b)],
+  ["div", infix(6, (a, b) => a / b)],
+  ["mod", infix(6, (a, b) => Math.trunc(a) % Math.trunc(b), "integer")],
+  ["fmod", infix(6, (a, b) => a % b, "float")],
+  ["^", infix(7, (a, b) => a ** b)],
+  ["e", infix(9, (a, b) => a * 10 ** b)],
+]);
+
+/** 用显式栈处理括号和前缀运算，避免模板生成的长表达式耗尽调用栈。 */
+function numericValue(input: string): number | undefined {
+  const token = /\s+|\d+\.?\d*|\.\d+|[a-zA-Z]+|<=|>=|!=|<>|[()+*/^=<>-]/uy;
+  const values: { value: number; integer: boolean }[] = [];
+  const operators: Operator[] = [];
+  const reduce = (minimum: number): boolean => {
+    while (operators.length > 0) {
+      const op = operators[operators.length - 1]!;
+      if (op === "(" || op.precedence < minimum) break;
+      operators.pop();
+      const right = values.pop()!;
+      let integerInputs = right.integer;
+      let result: number;
+      if ("unary" in op) {
+        result = op.unary(right.value);
+      } else {
+        const left = values.pop()!;
+        integerInputs = left.integer && right.integer;
+        result = op.binary(left.value, right.value);
+      }
+      if (!Number.isFinite(result)) return false;
+      const integer =
+        op.kind === "integer" ||
+        (op.kind === "arithmetic" && integerInputs && Number.isSafeInteger(result));
+      values.push({ value: integer && result === 0 ? 0 : result, integer });
+    }
+    return true;
+  };
+  let needsValue = true;
+  while (token.lastIndex < input.length) {
+    const part = token.exec(input)?.[0].toLowerCase();
+    if (part === undefined) return undefined;
+    if (/^\s/u.test(part)) continue;
+    if (needsValue) {
+      const unary = PREFIX.get(part);
+      if (part === "(" || unary) {
+        operators.push(unary ?? "(");
+        continue;
+      }
+      const value = part === "pi" ? Math.PI : part === "e" ? Math.E : Number(part);
+      if (!Number.isFinite(value)) return undefined;
+      values.push({ value, integer: false });
+      needsValue = false;
     } else if (part === ")") {
-      const parent = parents.pop();
-      if (parent === undefined) return undefined;
-      const value = evaluateLevel(current);
-      if (value === undefined) return undefined;
-      current = `${parent}(${value})`;
+      if (!reduce(0) || operators.pop() !== "(") return undefined;
     } else {
-      current += part;
+      const binary = INFIX.get(part);
+      if (!binary || !reduce(binary.precedence)) return undefined;
+      operators.push(binary);
+      needsValue = true;
     }
   }
-  return parents.length === 0 ? evaluateLevel(current) : undefined;
+  return !needsValue && reduce(0) && operators.length === 0 && values.length === 1
+    ? values[0]!.value
+    : undefined;
 }
 
 /** toPrecision 在中点一律进位。先检查实际浮点值，避免把最短十进制表示末尾的 5 误判为中点。 */
 function formatExpressionNumber(value: number): string {
+  if (value === 0) return Object.is(value, -0) ? "-0" : "0";
   // oxlint-disable-next-line oxc/number-arg-out-of-range -- ES2022 支持 100 位小数，足以区分中点两侧的浮点值。
   const tie = /^(-?\d\.\d{12}[02468])50+(e[+-]\d+)$/u.exec(value.toExponential(100));
   const rounded = Number(tie ? tie[1]! + tie[2]! : value.toPrecision(14));
@@ -78,6 +152,6 @@ function formatExpressionNumber(value: number): string {
 }
 
 export function evaluateExpression(input: string): string | undefined {
-  const value = /round/iu.test(input) ? evaluateRounds(input) : numericValue(input);
+  const value = numericValue(input);
   return value === undefined ? undefined : formatExpressionNumber(value);
 }

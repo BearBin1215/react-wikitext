@@ -1,5 +1,5 @@
 import type { ResolvedParseLimits } from "../ast/limits";
-import type { WikitextParser } from "../parser";
+import type { WikitextParser } from "../parse/types";
 import type { WikitextLruCache } from "./cache";
 import { limitsKey, syntaxLimits } from "./options";
 
@@ -33,9 +33,20 @@ export function createTitleResolver(
         ...syntaxLimits(limits),
         maxSourceLength: Math.max(limits.maxSourceLength, snippet.length),
       });
-      const template = program.syntax.children.find((child) => child.type === "template");
-      const parsed = template?.props.name;
-      title = typeof parsed === "string" && parsed ? parsed : null;
+      // 名称展开出的竖线、修饰符或闭合符不能改变原调用的范围或实参。
+      const [template] = program.syntax.children;
+      const field = template?.children[0];
+      if (
+        program.syntax.children.length === 1 &&
+        template?.type === "template" &&
+        field?.type === "template-name" &&
+        field.range[0] === 2 &&
+        field.range[1] === program.source.length - 2 &&
+        typeof template.props.name === "string" &&
+        template.props.name
+      ) {
+        title = template.props.name;
+      }
     } catch {
       title = null;
     }

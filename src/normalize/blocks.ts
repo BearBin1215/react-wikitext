@@ -30,8 +30,8 @@ import { isPreformattedLine } from "./preformatted";
 import { effectiveLines, isReferencesExtension } from "./lines";
 import { visibleSpans } from "./removed";
 import { SYNTAX_ONLY_TYPES } from "./syntax-types";
-import { childOfType, parseFileData, splitTarget, syntaxTextDecoded } from "./fields";
-import { fileLayoutIsBlock } from "../ast/file-options";
+import { childOfType, splitTarget, syntaxTextDecoded } from "./fields";
+import { isBlockFile } from "./files";
 import { REFERENCE_SPACING, type ReferenceSpacing } from "../shared/referenceSpacing";
 
 function isStandaloneLine(source: string, node: WikitextSyntaxNode): boolean {
@@ -163,8 +163,7 @@ function specialBlock(
     case "redirect":
       return { nodes: [redirectNode(context, node)] };
     case "file": {
-      const data = parseFileData(context, node);
-      if (!fileLayoutIsBlock(data.parameters)) {
+      if (!isBlockFile(context, node)) {
         return undefined;
       }
       const converted = normalizeInlineSyntax(context, [node], { depth, limit })[0];
@@ -299,7 +298,7 @@ function breaksParagraphLine(context: NormalizeContext, node: WikitextSyntaxNode
     return !isReferencesExtension(node) && BLOCK_EXT_TAGS.has(htmlTagName(node));
   }
   if (node.type === "file") {
-    return fileLayoutIsBlock(parseFileData(context, node).parameters);
+    return isBlockFile(context, node);
   }
   return false;
 }

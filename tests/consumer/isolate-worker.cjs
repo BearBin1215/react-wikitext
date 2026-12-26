@@ -1,4 +1,5 @@
 const assert = require("node:assert/strict");
+const { includesParser } = require("./parser-isolation.cjs");
 
 const workerApi = require("react-wikitext/worker");
 assert.equal(typeof workerApi.createWikitextWorkerHandler, "function");
@@ -11,4 +12,5 @@ assert.equal(
   false,
   "worker must not load React",
 );
+assert.equal(includesParser(), false, "worker must not load the default parser");
 console.log("worker isolation passed.");

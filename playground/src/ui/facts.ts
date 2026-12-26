@@ -11,6 +11,7 @@ export interface StatusFacts {
   nodeCount?: number;
   sourceLength: number;
   configKey: ParserConfigKey;
+  parser?: string;
   parserVersion?: string;
   normalized: boolean;
   warningCount: number;
@@ -43,7 +44,7 @@ export function buildStatusFacts({
     ...(doc ? { nodeCount: flattenNodes(doc.ast).length } : {}),
     sourceLength,
     configKey,
-    ...(doc ? { parserVersion: doc.meta.parserVersion } : {}),
+    ...(doc ? { parser: doc.meta.parser, parserVersion: doc.meta.parserVersion } : {}),
     normalized: doc?.meta.sourceNormalized ?? false,
     warningCount: (prepared?.diagnostics ?? doc?.diagnostics ?? []).length,
   };

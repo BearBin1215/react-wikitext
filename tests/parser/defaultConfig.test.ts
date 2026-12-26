@@ -1,6 +1,4 @@
 import { describe, expect, it } from "vitest";
-import parserPackage from "wikiparser-node/package.json";
-import upstreamDefault from "wikiparser-node/config/default.json";
 import { MEDIAWIKI_CONFIG, createMediaWikiConfig } from "@/configs";
 import {
   createWikiparser,
@@ -9,7 +7,6 @@ import {
   type WikitextSyntaxNode,
 } from "@/parse";
 import { MINIMUM_CONFIG } from "../helpers/configs";
-import { PARSER_VERSION } from "@/parse/loadParser";
 
 function flatten(root: WikitextSyntaxNode): WikitextSyntaxNode[] {
   return [root, ...root.children.flatMap((child) => flatten(child))];
@@ -20,14 +17,6 @@ function typesOf(document: { syntax?: WikitextSyntaxNode }): string[] {
 }
 
 describe("default config", () => {
-  it("keeps PARSER_VERSION in sync with the dependency", () => {
-    expect(PARSER_VERSION).toBe(parserPackage.version);
-  });
-
-  it("matches the upstream default.json snapshot", () => {
-    expect(MEDIAWIKI_CONFIG).toEqual(upstreamDefault);
-  });
-
   it("enables ref, gallery, and file parsing by default", () => {
     const ref = parseWikitext('<ref name="r">note</ref>', { retainSyntax: true });
     expect(typesOf(ref)).toContain("ext");
@@ -44,7 +33,7 @@ describe("default config", () => {
     expect(flatten(file.syntax!).some((node) => node.type === "image-parameter")).toBe(true);
   });
 
-  it("degrades ref and gallery with the upstream minimum config", () => {
+  it("degrades ref and gallery with the minimum config", () => {
     const parser = createWikiparser({ config: MINIMUM_CONFIG });
     const ref = parser.parse('<ref name="r">note</ref>', { retainSyntax: true });
     expect(typesOf(ref)).not.toContain("ext");

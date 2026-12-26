@@ -38,41 +38,25 @@ describe("module reference parsing", () => {
 });
 
 describe("layer boundaries", () => {
-  const parserLayers = [
-    "src/parse",
-    "src/ast",
-    "src/normalize",
-    "src/configs",
-    "src/expand",
-  ].flatMap(readSourceFiles);
+  const parserLayers = ["src/parse", "src/ast", "src/normalize", "src/configs", "src/expand"];
 
-  it("does not call Node-only parser APIs at runtime", () => {
-    expect(parserLayers.length).toBeGreaterThan(0);
-    for (const source of parserLayers) {
-      expect(source).not.toMatch(/\btoHtml\s*\(/u);
-      expect(source).not.toMatch(/\bquerySelectorAll\s*\(/u);
-      expect(source).not.toMatch(/\bgetAttr(?:ibute)?\s*\(/u);
-      expect(source).not.toMatch(/\bjson\s*\(/u);
+  it("uses only project modules and HTML entity utilities at runtime", () => {
+    for (const directory of parserLayers) {
+      for (const { file, specifier } of valueReferences(directory)) {
+        expect(specifier, file).toMatch(/^(?:\.\.?\/|entities$)/u);
+      }
     }
   });
 
-  it("does not depend on React, CodeMirror, or DOM globals", () => {
-    for (const source of parserLayers) {
-      expect(source).not.toMatch(/from\s+['"]react['"]/u);
-      expect(source).not.toMatch(/@codemirror/u);
-      expect(source).not.toMatch(/\bwindow\./u);
-      expect(source).not.toMatch(/\bglobalThis\.document\b/u);
+  it("does not use a global parser or DOM globals", () => {
+    for (const { file, code } of parserLayers.flatMap(readSourceEntries)) {
+      expect(code, file).not.toMatch(/\bwindow\.|\bglobalThis\.(?:document|Parser)\b/u);
     }
   });
 
   it("does not let view load the parser", () => {
-    const sources = readSourceFiles("src/view");
-    expect(sources.length).toBeGreaterThan(0);
-    for (const source of sources) {
-      expect(source).not.toMatch(/wikiparser-node/u);
-      expect(source).not.toMatch(/from\s+["'][^"']*loadParser/u);
-      expect(source).not.toMatch(/from\s+["']\.\.\/parse/u);
-      expect(source).not.toMatch(/from\s+["']\.\.\/configs/u);
+    for (const { file, specifier } of valueReferences("src/view")) {
+      expect(specifier, file).not.toMatch(/(?:^|\/)(?:parse|configs)(?:\/|$)/u);
     }
   });
 
@@ -87,7 +71,7 @@ describe("layer boundaries", () => {
   it("keeps HAST value imports away from parser orchestration", () => {
     for (const { file, specifier } of valueReferences("src/hast")) {
       expect(specifier, `${file}: ${specifier}`).not.toMatch(
-        /(?:^|\/)ast\/parser$|(?:^|\/)ast$|(?:^|\/)normalize(?:\/|$)|(?:^|\/)parse(?:\/|$)|(?:^|\/)configs(?:\/|$)/u,
+        /(?:^|\/)ast$|(?:^|\/)normalize(?:\/|$)|(?:^|\/)parse(?:\/|$)|(?:^|\/)configs(?:\/|$)/u,
       );
     }
   });
@@ -97,10 +81,7 @@ describe("layer boundaries", () => {
       for (const { file, specifier } of valueReferences(directory)) {
         expect(specifier, `${file}: ${specifier}`).not.toBe("react");
         expect(specifier, `${file}: ${specifier}`).not.toMatch(/^react(?:-dom)?\//u);
-        expect(specifier, `${file}: ${specifier}`).not.toMatch(/wikiparser-node/u);
-        expect(specifier, `${file}: ${specifier}`).not.toMatch(
-          /(?:^|\/)parse\/loadParser(?:\/|$)|(?:^|\/)configs(?:\/|$)/u,
-        );
+        expect(specifier, file).not.toMatch(/(?:^|\/)(?:parse|configs)(?:\/|$)/u);
       }
     }
   });
@@ -114,7 +95,10 @@ describe("layer boundaries", () => {
       expect(specifier).not.toMatch(/(?:^|\/)(?:expand|devtools)(?:\/|$)/u);
     }
     // 错误类只能依赖类型与自身，不能把解析器带进根入口。
-    expect(readFileSync("src/ast/errors.ts", "utf8")).not.toMatch(/wikiparser-node|loadParser/u);
+    const errors = "src/ast/errors.ts";
+    expect(
+      moduleReferences(errors, readFileSync(errors, "utf8")).filter((ref) => ref.kind === "value"),
+    ).toEqual([]);
   });
 
   it("keeps devtools independent from parser orchestration and the render pipeline", () => {
@@ -122,28 +106,15 @@ describe("layer boundaries", () => {
     expect(sources.length).toBeGreaterThan(0);
     for (const { file, specifier } of valueReferences("src/devtools")) {
       expect(specifier, `${file}: ${specifier}`).not.toMatch(
-        /wikiparser-node|loadParser|(?:^|\/)parse(?:\/|$)|(?:^|\/)configs(?:\/|$)|(?:^|\/)normalize(?:\/|$)|(?:^|\/)hast(?:\/|$)|(?:^|\/)view(?:\/|$)/u,
+        /(?:^|\/)(?:parse|configs|normalize|hast|view)(?:\/|$)/u,
       );
       expect(specifier, `${file}: ${specifier}`).not.toMatch(/^react-dom(?:\/|$)/u);
     }
   });
 
-  it("keeps the expand layer independent from React, HAST and view", () => {
-    const sources = readSourceFiles("src/expand");
-    expect(sources.length).toBeGreaterThan(0);
-    for (const source of sources) {
-      expect(source).not.toMatch(/from\s+["'][^"']*\/hast/u);
-      expect(source).not.toMatch(/from\s+["'][^"']*\/view/u);
-      expect(source).not.toMatch(/hast-util/u);
-      expect(source).not.toMatch(/from\s+["']react(?:\/|["'])/u);
-      expect(source).not.toMatch(/react-dom/u);
-      expect(source).not.toMatch(/from\s+["']unified["']/u);
-      expect(source).not.toMatch(/from\s+["']vfile["']/u);
-    }
+  it("keeps expand independent from the default parser, HAST and view", () => {
     for (const { file, specifier } of valueReferences("src/expand")) {
-      if (specifier.startsWith("wikiparser-node")) {
-        expect(specifier, `${file}: ${specifier}`).toBe("wikiparser-node/dist/vendor/expr.js");
-      }
+      expect(specifier, file).not.toMatch(/(?:^|\/)(?:parse|configs|hast|view|unified)(?:\/|$)/u);
     }
   });
 });

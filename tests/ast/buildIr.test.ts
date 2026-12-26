@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSyntaxTree } from "@/parse/buildSyntax";
-import type { TokenLike } from "@/parse/loadParser";
-import { parseWikitext, WikitextParseError } from "@/parse";
+import { createWikiparser, parseWikitext, WikitextParseError } from "@/parse";
 import { flattenNodes, toPlainText } from "@/ast";
 import { parse } from "../helpers/parse";
 
@@ -67,72 +65,24 @@ describe("semantic AST construction", () => {
   });
 
   it("throws SOURCE_TOO_COMPLEX when syntax nesting is too deep", () => {
-    let token: TokenLike = { type: "leaf", toString: () => "", getRelativeIndex: () => 0 };
-    for (let index = 0; index < 1_500; index++) {
-      const child = token;
-      token = {
-        type: "nested",
-        childNodes: [child],
-        toString: () => "",
-        getRelativeIndex: () => 0,
-      };
-    }
-    const rootToken: TokenLike = {
-      type: "root",
-      childNodes: [token],
-      toString: () => "",
-      getRelativeIndex: () => 0,
-    };
-    expect(() => buildSyntaxTree(rootToken, "")).toThrowError(WikitextParseError);
+    const source = "{{T|".repeat(1_500) + "x" + "}}".repeat(1_500);
+    expect(() => createWikiparser().compile(source)).toThrowError(
+      expect.objectContaining({ code: "SOURCE_TOO_COMPLEX" }),
+    );
   });
 
-  it("applies constructor budgets to the root and stops before later siblings", () => {
-    const leaf: TokenLike = { type: "text", toString: () => "a", getRelativeIndex: () => 0 };
-    const nested: TokenLike = {
-      type: "paragraph",
-      childNodes: [leaf],
-      toString: () => "a",
-      getRelativeIndex: () => 0,
-    };
-    let siblingVisited = false;
-    const sibling: TokenLike = {
-      type: "text",
-      getRelativeIndex: () => 0,
-      toString: () => {
-        siblingVisited = true;
-        return "b";
-      },
-    };
-    const rootToken: TokenLike = {
-      type: "root",
-      childNodes: [nested, sibling],
-      toString: () => "ab",
-      getRelativeIndex: () => 0,
-    };
-    expect(() => buildSyntaxTree(rootToken, "ab", { maxSyntaxNodes: 2 })).toThrowError(
-      WikitextParseError,
-    );
-    expect(siblingVisited).toBe(false);
+  it("counts syntax fields even when they are empty", () => {
+    const parser = createWikiparser();
+    expect(() => parser.compile("{{T|}}", { maxSyntaxNodes: 7 })).toThrowError(WikitextParseError);
+    expect(parser.compile("{{T|}}", { maxSyntaxNodes: 8 }).syntax.children).toHaveLength(1);
   });
 
   it("allows the exact node budget and counts the root at depth zero", () => {
-    const rootToken: TokenLike = {
-      type: "root",
-      childNodes: [
-        { type: "text", toString: () => "a", getRelativeIndex: () => 0 },
-        { type: "text", toString: () => "b", getRelativeIndex: () => 0 },
-      ],
-      toString: () => "ab",
-      getRelativeIndex: () => 0,
-    };
-    expect(buildSyntaxTree(rootToken, "ab", { maxSyntaxNodes: 3 }).children).toHaveLength(2);
-    expect(() => buildSyntaxTree(rootToken, "ab", { maxSyntaxNodes: 2 })).toThrowError(
-      WikitextParseError,
-    );
-    expect(buildSyntaxTree(rootToken, "ab", { maxDepth: 1 }).type).toBe("root");
-    expect(() => buildSyntaxTree(rootToken, "ab", { maxDepth: 0 })).toThrowError(
-      WikitextParseError,
-    );
+    const parser = createWikiparser();
+    expect(parser.compile("a", { maxDepth: 1, maxSyntaxNodes: 2 }).syntax.children).toHaveLength(1);
+    expect(() => parser.compile("a", { maxSyntaxNodes: 1 })).toThrowError(WikitextParseError);
+    expect(() => parser.compile("[[A]]", { maxDepth: 2 })).toThrowError(WikitextParseError);
+    expect(parser.compile("[[A]]", { maxDepth: 3 }).syntax.type).toBe("root");
   });
 
   it("keeps template parameters traversable instead of a scalar dictionary", () => {

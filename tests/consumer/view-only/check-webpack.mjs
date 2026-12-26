@@ -17,7 +17,6 @@ if (cssFiles.length === 0) {
   throw new Error("webpack view-only consumer produced no CSS assets.");
 }
 
-// 解析器隔离由浏览器执行结果验证：页面上的 globalThis.Parser 必须保持未初始化。
 console.log(
   JSON.stringify(
     {

@@ -37,7 +37,8 @@ if (!report.git.commit) {
 const required = {
   "article-20k": [
     "parse",
-    "syntax-convert",
+    "compile",
+    "build",
     "prepare",
     "prepare-clone",
     "prepare-plugin",
@@ -48,10 +49,11 @@ const required = {
     "restore",
     "render",
   ],
-  "dense-lists": ["parse", "syntax-convert"],
-  "syntax-wide-links": ["syntax-convert"],
-  "syntax-empty-parameters": ["syntax-convert"],
-  "syntax-file-parameters": ["syntax-convert"],
+  "dense-lists": ["parse", "compile", "build"],
+  "syntax-wide-links": ["compile", "build"],
+  "syntax-empty-parameters": ["compile", "build"],
+  "syntax-file-aliases": ["compile", "build"],
+  "syntax-file-parameters": ["compile", "build"],
   "tables-references": ["prepare"],
   "provider-table-1k": ["copy"],
   "expand-repeated": [
@@ -96,8 +98,11 @@ for (const [name, stages] of Object.entries(required)) {
   if (!fixture.nodeCounts || Object.keys(fixture.nodeCounts).length === 0) {
     fail(`fixture ${name} has no node counts`);
   }
-  if (stages.includes("syntax-convert") && !(fixture.nodeCounts.syntax > 0)) {
+  if (stages.includes("compile") && !(fixture.nodeCounts.syntax > 0)) {
     fail(`fixture ${name} has no syntax node count`);
+  }
+  if (stages.includes("build") && !(fixture.nodeCounts.semantic > 0)) {
+    fail(`fixture ${name} has no semantic node count`);
   }
 }
 const degraded = byName.get("expand-degraded");

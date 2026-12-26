@@ -1,53 +1,31 @@
 import { describe, expect, it, vi } from "vitest";
 
 describe("entry isolation", () => {
-  it("view entry does not initialize globalThis.Parser", async () => {
-    const original = (globalThis as { Parser?: unknown }).Parser;
-    (globalThis as { Parser?: unknown }).Parser = undefined;
+  it("loads the default scanner through parse only, keeping view, ast and devtools independent", async () => {
+    const loadScanner = vi.fn(() => ({ scanSyntax: vi.fn() }));
     vi.resetModules();
+    vi.doMock("@/parse/native/scan", loadScanner);
     try {
       const view = await import("@/view");
       expect(typeof view.WikitextView).toBe("function");
-      expect((globalThis as { Parser?: unknown }).Parser).toBeUndefined();
-    } finally {
-      vi.resetModules();
-      if (original !== undefined) {
-        (globalThis as { Parser?: unknown }).Parser = original;
-      }
-    }
-  });
+      expect(loadScanner).not.toHaveBeenCalled();
 
-  it("ast entry does not initialize globalThis.Parser", async () => {
-    const original = (globalThis as { Parser?: unknown }).Parser;
-    (globalThis as { Parser?: unknown }).Parser = undefined;
-    vi.resetModules();
-    try {
-      const module = await import("@/ast");
-      expect(typeof module.flattenNodes).toBe("function");
-      expect(typeof module.getSourceText).toBe("function");
-      expect((globalThis as { Parser?: unknown }).Parser).toBeUndefined();
-    } finally {
-      vi.resetModules();
-      if (original !== undefined) {
-        (globalThis as { Parser?: unknown }).Parser = original;
-      }
-    }
-  });
+      const ast = await import("@/ast");
+      expect(typeof ast.flattenNodes).toBe("function");
+      expect(typeof ast.getSourceText).toBe("function");
+      expect(loadScanner).not.toHaveBeenCalled();
 
-  it("devtools entry does not initialize globalThis.Parser", async () => {
-    const original = (globalThis as { Parser?: unknown }).Parser;
-    (globalThis as { Parser?: unknown }).Parser = undefined;
-    vi.resetModules();
-    try {
-      const module = await import("@/devtools");
-      expect(typeof module.AstTree).toBe("function");
-      expect(typeof module.NodeInspector).toBe("function");
-      expect((globalThis as { Parser?: unknown }).Parser).toBeUndefined();
+      const devtools = await import("@/devtools");
+      expect(typeof devtools.AstTree).toBe("function");
+      expect(typeof devtools.snapshotSelection).toBe("function");
+      expect(loadScanner).not.toHaveBeenCalled();
+
+      // 正例保证监测路径与默认解析器实际使用的模块一致。
+      await import("@/parse");
+      expect(loadScanner).toHaveBeenCalledOnce();
     } finally {
+      vi.doUnmock("@/parse/native/scan");
       vi.resetModules();
-      if (original !== undefined) {
-        (globalThis as { Parser?: unknown }).Parser = original;
-      }
     }
   });
 });

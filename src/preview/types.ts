@@ -7,7 +7,7 @@ export interface WikitextPreviewCompileOptions {
   readonly pageName?: string;
   /** 单次编译的展开预算。 */
   readonly budget?: WikitextCompileBudget;
-  /** 是否要求执行端保留上游语法树。 */
+  /** 是否要求执行端保留源码语法树。 */
   readonly retainSyntax?: boolean;
 }
 

@@ -3,6 +3,7 @@ import type { WikitextRenderSnapshot } from "react-wikitext/hast";
 import type { WikitextExpansionInfo } from "@pg/parse/protocol";
 import { DEFAULT_MAX_SOURCE_LENGTH } from "react-wikitext/parse";
 import { SCENE_GROUP_LABELS, SOURCE_GROUPS, type SceneDefinition } from "@pg/catalog";
+import { CONFIG_PRESETS } from "@pg/parse/configs";
 import { buildParseOptions } from "@pg/parse/runParse";
 import type { ParseErrorInfo } from "@pg/parse/protocol";
 import { DEFAULT_MAX_NODES, type PlaygroundOptions } from "@pg/state/options";
@@ -108,25 +109,18 @@ export function buildReproMarkdown(input: ReproInput): string {
 export function buildReproTest(input: ReproInput): string {
   const { options, error, prepareError } = input;
   const imports = ['import { describe, expect, it } from "vitest";'];
-  if (options.parserConfig === "minimum") {
-    imports.push('import type { ParserConfig } from "react-wikitext/configs";');
-    imports.push('import minimum from "wikiparser-node/config/minimum.json";');
-  } else if (options.parserConfig === "zhwiki") {
-    imports.push('import type { ParserConfig } from "react-wikitext/configs";');
-    imports.push('import zhwiki from "wikiparser-node/config/zhwiki.json";');
+  const preset =
+    options.parserConfig === "mediawiki" ? undefined : CONFIG_PRESETS[options.parserConfig];
+  if (preset) {
+    imports.push(
+      'import { createMediaWikiConfig, type ParserConfig } from "react-wikitext/configs";',
+    );
   }
   imports.push('import { createWikiparser } from "react-wikitext/parse";');
   if (!error) {
     imports.push('import { prepareWikitext } from "react-wikitext/hast";');
     imports.push('import { flattenNodes } from "react-wikitext/ast";');
   }
-
-  const parserConfig =
-    options.parserConfig === "minimum"
-      ? "{ config: minimum as unknown as ParserConfig }"
-      : options.parserConfig === "zhwiki"
-        ? "{ config: zhwiki as unknown as ParserConfig }"
-        : "";
 
   const parseOptions = buildParseOptions({
     pageName: options.pageName,
@@ -193,7 +187,12 @@ export function buildReproTest(input: ReproInput): string {
       ? []
       : ["// 该输入源在解析前转换了源码；下面是送入解析器的文本。"]),
     `const source = ${JSON.stringify(input.parseText, null, 2)};`,
-    `const parser = createWikiparser(${parserConfig});`,
+    ...(preset
+      ? [
+          `const preset: Partial<ParserConfig> = ${JSON.stringify(preset, null, 2)};`,
+          "const parser = createWikiparser({ config: { ...createMediaWikiConfig(), ...preset } });",
+        ]
+      : ["const parser = createWikiparser();"]),
     "",
     'describe("wikitext repro", () => {',
     ...body,

@@ -78,9 +78,11 @@ export default function Demo() {
 
 - 缩略图、framed 与带水平对齐的文件用块级 `<figure>`；普通行内文件用 `<span>`，即使单独成行也不会升级为块级。缩略图默认右浮动（RTL 左浮动），`mw-halign-*` 可覆盖。
 - 行内文件不显示说明文字；块级始终输出 `figcaption`（可为空）。说明文字来自真实子树，内部链接与模板占位会递归渲染。
-- 没有可用 `link=` 时，`resolveLink` 命中 `File:{name}` 会把图片包在 `a.mw-file-description` 中。
+- `[[File:…]]` 省略 `link=` 时，若 `resolveLink` 返回 `File:{name}` 的地址，图片会包在 `a.mw-file-description` 中。显式留空 `link=` 可关闭已授权图片的链接。
 - `resolveImage` 返回的 `src` 通过校验后，文件才会显示为 `<img loading="lazy" decoding="async">`。默认允许 `http:` 和 `https:`，相对地址需要启用 `allowRelativeImages`。宽高限制在 1–4096。
 - 库不访问 `upload.wikimedia.org` 或任何图片地址。
+
+`<gallery>` 使用本库的画廊布局。每个文件输出一个 `<figure>`，默认显示文件名，图片获准后显示 `<img>`。`<figcaption>` 保留图注中的内链和文字格式。非文件页面在段落中显示内链和说明。详见[画廊与图注](./links-and-images.mdx#画廊与图注)。
 
 ## 参考文献
 

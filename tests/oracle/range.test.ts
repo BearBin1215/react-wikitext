@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { WikitextSyntaxNode } from "@/parse";
 import { MINIMUM_CONFIG, ZH_CONFIG } from "../helpers/configs";
-import { compareRanges, parse } from "../helpers/parse";
+import { compareRanges } from "../helpers/ranges";
+import { parse } from "../helpers/parse";
 
 describe.each([
   { name: "default", config: undefined },
   { name: "minimum", config: MINIMUM_CONFIG },
   { name: "zhwiki", config: ZH_CONFIG },
-])("range reconstruction ($name) against Node json() oracle", ({ config }) => {
+])("syntax ranges ($name) against recorded offsets", ({ config }) => {
+  const fileSize = "[[File:X.png|x{{#if:{{#expr:7>=6}}|373|323}}px]]";
   const cases = [
     { name: "empty source", source: "" },
     { name: "plain text with paragraphs", source: "first line\nsecond line\n\nsecond paragraph" },
@@ -74,7 +76,7 @@ describe.each([
     },
     {
       name: "file sizes containing parser functions",
-      source: "[[File:X.png|x{{#if:{{#expr:7>=6}}|373|323}}px]]",
+      source: fileSize,
     },
     {
       name: "extension contents matching opening tag delimiters",
@@ -95,6 +97,19 @@ describe.each([
   ];
 
   it.each(cases)("$name", ({ source }) => {
+    if (source === fileSize && config === MINIMUM_CONFIG) {
+      // 录制样本把未注册函数的两个竖线当成了文件选项。完整调用只占一个字段。
+      const nodes = syntaxNodes(parse(source, { config }).syntax!);
+      expect(nodes.map(({ id, type, range }) => [id, type, range[0], range[1]])).toEqual([
+        ["0", "root", 0, 48],
+        ["0.0", "file", 0, 48],
+        ["0.0.0", "link-target", 2, 12],
+        ["0.0.0.0", "text", 2, 12],
+        ["0.0.1", "image-parameter", 13, 46],
+        ["0.0.1.0", "text", 13, 46],
+      ]);
+      return;
+    }
     expect(compareRanges(source, config)).toEqual([]);
   });
 });
@@ -116,6 +131,18 @@ describe("source range regressions", () => {
     expect(node.position.start).toEqual({ line: 1, column: range[0]! + 1, offset: range[0] });
     expect(node.position.end).toEqual(node.position.start);
   });
+
+  it.each([
+    ["[[A||]]", "link-text", 4, 5],
+    ["=====", "heading-title", 2, 3],
+  ] as const)(
+    "keeps repeated delimiters at their actual position in %s",
+    (source, type, start, end) => {
+      const field = syntaxNodes(parse(source).syntax!).find((node) => node.type === type);
+      expect(field?.range).toEqual([start, end]);
+      expect(field?.children[0]?.props.data).toBe(source.slice(start, end));
+    },
+  );
 
   it("locates include content after the opening tag", () => {
     const source = "a<noinclude>n</noinclude>b<includeonly>i</includeonly>c";
@@ -181,7 +208,7 @@ describe("source range regressions", () => {
     ]);
   });
 
-  it("keeps an empty link target at its browser token offset", () => {
+  it("keeps an empty link target at its source offset", () => {
     const source = "[[|x]]";
     const link = parse(source).syntax!.children[0]!;
     expect(link.type).toBe("link");

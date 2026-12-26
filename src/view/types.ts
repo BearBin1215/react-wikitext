@@ -120,7 +120,7 @@ export interface WikitextExtensionComponentProps extends WikitextSemanticCompone
 
 /** 未知节点语义组件的属性。 */
 export interface WikitextUnknownComponentProps extends WikitextSemanticComponentProps<WikitextUnknown> {
-  /** 上游 token 类型；即语义节点 `WikitextUnknown.parserType` 的值。 */
+  /** 语法节点类型；即语义节点 `WikitextUnknown.parserType` 的值。 */
   readonly parsedType: string;
   /** 是否按块级展示。 */
   readonly block: boolean;

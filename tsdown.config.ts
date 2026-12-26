@@ -111,7 +111,7 @@ export default defineConfig({
     },
   },
   deps: {
-    neverBundle: ["react", "react-dom", /^react\//, /^wikiparser-node(\/|$)/],
+    neverBundle: ["react", "react-dom", /^react\//],
     // unified/hast 工具仅提供 ESM，需要内联才能支持 CJS 产物。
     alwaysBundle: [
       "entities",

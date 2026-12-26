@@ -14,11 +14,7 @@ import {
   restoreWikitextRenderSnapshot,
   serializeWikitextRenderSnapshot,
 } from "@/hast";
-import { createWikiparser } from "@/parse";
-import { buildSyntaxTree } from "@/parse/buildSyntax";
-import { getBrowserParser, PARSE_MAX_STAGE } from "@/parse/loadParser";
-import type { ParserConfig } from "@/configs";
-import { normalizeConfig } from "@/configs/config";
+import { createWikiparser, type WikitextParser } from "@/parse";
 import { WikitextView } from "@/view";
 import { compileWikitext } from "../helpers/expand";
 import { buildFixture } from "../helpers/fixtures";
@@ -123,27 +119,20 @@ function countTreeNodes(node: unknown): number {
   );
 }
 
-/** 每次转换使用新 token 树；解析和配置复制不计入转换耗时。 */
-function measureSyntax(source: string, config: ParserConfig = ZH_CONFIG) {
-  const samples: number[] = [];
-  let nodes = 0;
-  for (let index = 0; index < WARMUP + SAMPLES; index++) {
-    const token = getBrowserParser().parse(
-      source,
-      false,
-      PARSE_MAX_STAGE,
-      normalizeConfig(config),
-      "Bench syntax",
-    );
-    const started = performance.now();
-    const syntax = buildSyntaxTree(token, source);
-    const elapsed = performance.now() - started;
-    if (index >= WARMUP) {
-      samples.push(elapsed);
-    }
-    nodes = countTreeNodes(syntax);
-  }
-  return { nodes, result: summarize(samples) };
+/** 编译从原始文本开始，语义构建复用固定的语法程序。节点统计在计时外完成。 */
+async function measureParserStages(instance: WikitextParser, source: string, pageName: string) {
+  const options = { pageName };
+  const program = instance.compile(source, options);
+  return {
+    nodeCounts: {
+      syntax: countTreeNodes(program.syntax),
+      semantic: flattenNodes(instance.build(program)).length,
+    },
+    stages: {
+      compile: await measure(() => instance.compile(source, options)),
+      build: await measure(() => instance.build(program)),
+    },
+  };
 }
 
 function git(args: readonly string[]): string | null {
@@ -212,7 +201,7 @@ async function main(): Promise<void> {
     return prepared;
   });
   const serializedArticle = serializeWikitextRenderSnapshot(articlePrepared);
-  const articleSyntax = measureSyntax(articleSource);
+  const articleStages = await measureParserStages(parser, articleSource, "Bench article");
   fixtures.push({
     name: "article-20k",
     kind: "regular",
@@ -220,13 +209,12 @@ async function main(): Promise<void> {
     sourceChars: articleSource.length,
     sourceSummary: "headings, links, lists, tables, templates, refs and HTML blocks",
     nodeCounts: {
-      semantic: flattenNodes(article.ast).length,
+      ...articleStages.nodeCounts,
       hast: countTreeNodes(articlePrepared.hast),
-      syntax: articleSyntax.nodes,
     },
     stages: {
       parse: await measure(() => parser.parse(articleSource, { pageName: "Bench article" })),
-      "syntax-convert": articleSyntax.result,
+      ...articleStages.stages,
       prepare: articlePrepare.total,
       ...articlePrepare.phases,
       serialize: await measure(() => serializeWikitextRenderSnapshot(articlePrepared)),
@@ -247,21 +235,24 @@ async function main(): Promise<void> {
     },
   });
 
-  const dense = parser.parse(denseSource, { pageName: "Bench lists" });
-  const denseSyntax = measureSyntax(denseSource);
+  const denseStages = await measureParserStages(parser, denseSource, "Bench lists");
   fixtures.push({
     name: "dense-lists",
     kind: "dense-list",
     degraded: false,
     sourceChars: denseSource.length,
     sourceSummary: "2400 independent list items",
-    nodeCounts: { semantic: flattenNodes(dense.ast).length, syntax: denseSyntax.nodes },
+    nodeCounts: denseStages.nodeCounts,
     stages: {
       parse: await measure(() => parser.parse(denseSource, { pageName: "Bench lists" })),
-      "syntax-convert": denseSyntax.result,
+      ...denseStages.stages,
     },
   });
 
+  const files = Array.from(
+    { length: 600 },
+    (_, index) => "[[File:X.png|1px|alt=Test|link=https://example.com/" + index + "]]",
+  ).join(" ");
   for (const fixture of [
     {
       name: "syntax-wide-links",
@@ -277,23 +268,25 @@ async function main(): Promise<void> {
     },
     {
       name: "syntax-file-parameters",
-      source: Array.from(
-        { length: 600 },
-        (_, index) => `[[File:X.png|1px|alt=Test|link=https://example.com/${index}]]`,
-      ).join(" "),
+      source: files,
       summary: "600 files with size, alt and external link parameters (minimum config)",
       config: MINIMUM_CONFIG,
     },
+    {
+      name: "syntax-file-aliases",
+      source: files,
+      summary: "600 files with configured size, alt and external link parameters",
+      config: ZH_CONFIG,
+    },
   ]) {
-    const syntax = measureSyntax(fixture.source, fixture.config);
+    const instance = createWikiparser({ config: fixture.config });
     fixtures.push({
       name: fixture.name,
       kind: "syntax",
       degraded: false,
       sourceChars: fixture.source.length,
       sourceSummary: fixture.summary,
-      nodeCounts: { syntax: syntax.nodes },
-      stages: { "syntax-convert": syntax.result },
+      ...(await measureParserStages(instance, fixture.source, "Bench syntax")),
     });
   }
 
@@ -450,15 +443,15 @@ async function main(): Promise<void> {
     `Node: ${report.environment.node}; parser: ${report.parser.name}@${report.parser.version}`,
     `Commit: ${report.git.commit ?? "unknown"}${report.git.dirty ? " (dirty)" : ""}`,
     "",
-    "syntax-convert measures conversion of a fresh token tree; upstream parsing is excluded.",
+    "The `compile` stage starts from source text. The `build` stage reuses a compiled syntax program. The `parse` stage measures the complete snapshot, including its source graph.",
     "",
-    "| Fixture | Syntax nodes | Stage | Samples | Median (ms) | IQR (ms) |",
-    "| --- | --- | --- | --- | --- | --- |",
+    "| Fixture | Syntax nodes | Semantic nodes | Stage | Samples | Median (ms) | IQR (ms) |",
+    "| --- | --- | --- | --- | --- | --- | --- |",
   ];
   for (const fixture of fixtures) {
     for (const [stage, result] of Object.entries(fixture.stages)) {
       lines.push(
-        `| ${fixture.name}${fixture.degraded ? " (degraded)" : ""} | ${fixture.nodeCounts.syntax ?? "—"} | ${stage} | ${result.samples.length} | ${result.median.toFixed(2)} | ${result.p25.toFixed(2)}–${result.p75.toFixed(2)} |`,
+        `| ${fixture.name}${fixture.degraded ? " (degraded)" : ""} | ${fixture.nodeCounts.syntax ?? "—"} | ${fixture.nodeCounts.semantic ?? "—"} | ${stage} | ${result.samples.length} | ${result.median.toFixed(2)} | ${result.p25.toFixed(2)}–${result.p75.toFixed(2)} |`,
       );
     }
   }
@@ -467,5 +460,9 @@ async function main(): Promise<void> {
 }
 
 describe("performance report", () => {
-  it("measures parse, prepare, render and expand and writes a report", main, 600_000);
+  it(
+    "measures compile, build, parse, prepare, render and expand and writes a report",
+    main,
+    600_000,
+  );
 });

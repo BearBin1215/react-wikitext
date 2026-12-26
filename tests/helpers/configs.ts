@@ -1,13 +1,14 @@
-import minimum from "wikiparser-node/config/minimum.json";
-import zhwiki from "wikiparser-node/config/zhwiki.json";
-import type { ParserConfig } from "@/configs";
+import { createMediaWikiConfig, type ParserConfig } from "@/configs";
+import { CONFIG_PRESETS } from "../fixtures/parser-configs";
 
-export const MINIMUM_CONFIG = minimum as unknown as ParserConfig;
-export const ZH_CONFIG = zhwiki as unknown as ParserConfig;
+export const MINIMUM_CONFIG = {
+  ...createMediaWikiConfig(),
+  ...structuredClone(CONFIG_PRESETS.minimum),
+};
+export const ZH_CONFIG = { ...createMediaWikiConfig(), ...structuredClone(CONFIG_PRESETS.zhwiki) };
 
 export function configWithHtmlTags(tags: readonly string[]): ParserConfig {
   const config = structuredClone(MINIMUM_CONFIG);
-  const html = config.html as string[][];
-  html[0]!.push(...tags);
+  config.html[0].push(...tags);
   return config;
 }

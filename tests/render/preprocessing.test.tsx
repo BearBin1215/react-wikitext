@@ -18,6 +18,8 @@ describe("language conversion protection", () => {
     ["-{}-", ""],
     ["软-{}-件、-{软件}-、-{R|软件}-", "软件、软件、软件"],
     ["-{ R |a&amp;b|c}-", "a&b|c"],
+    ["-{R|&amp;}-", "&"],
+    ["-{R|&#59;}-", ";"],
     ["-{外-{R|层}-与-{}-内}-", "外层与内"],
     ["<nowiki>软-{}-件 -{R|软件}-</nowiki>", "软-{}-件 -{R|软件}-"],
   ])("renders %s without a fallback", (source, expected) => {

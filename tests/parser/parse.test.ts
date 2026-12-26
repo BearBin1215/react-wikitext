@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import parserPackage from "wikiparser-node/package.json" with { type: "json" };
+import parserPackage from "../../package.json" with { type: "json" };
 import {
   DEFAULT_MAX_SOURCE_LENGTH,
   createWikiparser,
@@ -67,7 +67,7 @@ describe("parseWikitext", () => {
     expect(doc.source).toBe("a\nb");
     expect(doc.meta).toMatchObject({
       astSchemaVersion: AST_SCHEMA_VERSION,
-      parser: "wikiparser-node",
+      parser: "react-wikitext",
       parserVersion: parserPackage.version,
       pageName: "Page",
       sourceNormalized: true,
@@ -99,6 +99,25 @@ describe("parseWikitext", () => {
       maxSemanticNodes: 20,
       maxDepth: 10,
     });
+  });
+
+  it("snapshots defaults and validates against limits independent of adapter changes", () => {
+    const defaults = { maxSyntaxNodes: 2, pageName: "Before" };
+    const parser = createWikitextParser(
+      {
+        name: "test",
+        version: "1",
+        parse(source, context) {
+          Object.assign(context.limits!, { maxSyntaxNodes: 100 });
+          return syntaxWithChildren(source, 2);
+        },
+      },
+      { defaults },
+    );
+    defaults.maxSyntaxNodes = 100;
+    defaults.pageName = "After";
+    expect(parser.resolveOptions()).toMatchObject({ maxSyntaxNodes: 2, pageName: "Before" });
+    expect(parseError(() => parser.parse("test")).code).toBe("SOURCE_TOO_COMPLEX");
   });
 
   it("uses an injected adapter with normalized source and page context", () => {
@@ -182,7 +201,7 @@ describe("parseWikitext", () => {
       countSyntax(document.syntax!);
       expect(syntaxCount).toBeGreaterThan(50_000);
       expect(flattenNodes(document.ast).length).toBeGreaterThan(30_000);
-      expect(document.meta.parser).toBe("wikiparser-node");
+      expect(document.meta.parser).toBe("react-wikitext");
     },
   );
 
@@ -331,7 +350,7 @@ describe("parseWikitext", () => {
     }
   });
 
-  it("uses Unicode noncharacters when the source occupies the private-use area", () => {
+  it("preserves NUL after the entire private-use area", () => {
     const privateUse = Array.from({ length: 0x1900 }, (_, index) =>
       String.fromCharCode(0xe000 + index),
     ).join("");
@@ -348,7 +367,7 @@ describe("parseWikitext", () => {
     ).toBe(true);
   });
 
-  it("allocates only the marker needed for the controls present", () => {
+  it("preserves noncharacters next to controls", () => {
     const occupied = [
       ...Array.from({ length: 0x1900 }, (_, index) => 0xe000 + index),
       ...Array.from({ length: 0x20 }, (_, index) => 0xfdd0 + index),
@@ -364,7 +383,7 @@ describe("parseWikitext", () => {
     expect(textNodes.at(-1)?.value.endsWith("b")).toBe(true);
   });
 
-  it("shields and restores NUL and DEL together", () => {
+  it("preserves NUL and DEL together", () => {
     const nul = String.fromCharCode(0);
     const del = String.fromCharCode(0x7f);
     const source = "a" + nul + "b" + del + "c";
@@ -377,7 +396,7 @@ describe("parseWikitext", () => {
     expect(textNodes.map((node) => node.value).join("")).toBe(source);
   });
 
-  it("rejects control characters when the source occupies every marker code unit", () => {
+  it("requires no reserved code units for parsing control characters", () => {
     const markers = [
       ...Array.from({ length: 0x1900 }, (_, index) => 0xe000 + index),
       ...Array.from({ length: 0x20 }, (_, index) => 0xfdd0 + index),
@@ -386,11 +405,10 @@ describe("parseWikitext", () => {
     ]
       .map((code) => String.fromCharCode(code))
       .join("");
-    const source = markers + String.fromCharCode(0);
-    const error = parseError(() => parseWikitext(source));
-
-    expect(error.code).toBe("PARSE_FAILED");
-    expect(error.message).toContain("every available single-unit marker");
+    const source = markers + String.fromCharCode(0, 127);
+    const doc = parseWikitext(source, { retainSyntax: true });
+    expect(doc.syntax!.children[0]?.props.data).toBe(source);
+    expect(restoreWikitextSnapshot(serializeWikitextSnapshot(doc)).source).toBe(source);
   });
 });
 

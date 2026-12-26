@@ -13,25 +13,25 @@ description: 将现有 wikitext 解析器接入语义处理、准备与 React �
 import { createWikitextParser, type WikitextParserAdapter } from "react-wikitext/ast";
 ```
 
-`/ast` 提供不加载 React 和默认解析器的自定义 parser 工厂。`/parse` 也导出同一个工厂，但导入 `/parse` 会初始化默认 IIFE；只使用自定义 adapter 时，应从 `/ast` 导入。
+`/ast` 提供不加载 React 和默认解析器的自定义 parser 工厂。`/parse` 也导出同一个工厂，并提供内置解析器。只使用自定义适配器时，可直接从 `/ast` 导入工厂。
 
 adapter 负责将源码转换为源码语法树；源码归一化、预算合并、语义 AST 构建、诊断和 `meta` 由工厂处理。`context.limits` 提供合并后的 `maxSyntaxNodes` 与 `maxDepth`，adapter 可据此提前停止解析。
 
 ## 语法树格式
 
-返回值的根节点是 `WikitextSyntaxRoot`，每个节点包含：
+适配器返回 `WikitextSyntaxRoot`。每个节点（包括根节点）都必须提供下表中的全部字段。
 
-| 字段         | 要求                                                                             |
-| ------------ | -------------------------------------------------------------------------------- |
-| `type`       | 字符串；语义阶段按类型识别，未识别的类型会降级为源码卡片                         |
-| `id`         | 快照内唯一的字符串，子节点 id 通常由父 id 加点号组成                             |
-| `range`      | `[start, end]`，基于 **LF 归一化后**源码的 **UTF-16** 偏移；`start <= end`       |
-| `position`   | 必需；`start`/`end` 为 1 基行列 + 0 基 offset，且 offset 必须与 `range` 完全一致 |
-| `props`      | 普通对象；文本节点用 `data` 保存文本，标题用 `level`，扩展标签用 `name` 等       |
-| `attributes` | `{ name, value, range }[]`；没有属性时写空数组                                   |
-| `children`   | 子节点数组；没有子节点时写空数组                                                 |
+| 字段         | 要求                                                                                                                 |
+| ------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `type`       | 字符串。根节点的类型必须是 `"root"`，未识别的类型会降级为源码卡片。                                                  |
+| `id`         | 在整棵语法树中唯一的字符串。                                                                                         |
+| `range`      | 基于 LF 归一化后源码的 UTF-16 半开区间 `[start, end)`。两个端点必须是源码范围内的安全整数，允许空区间。              |
+| `position`   | `start` 和 `end` 的行、列（从 1 开始）与偏移量（从 0 开始）都必须与 `range` 两个端点在源码中的位置一致。             |
+| `props`      | 对象，值可以是字符串、有限数或布尔值。例如文本节点用 `data` 保存文本，标题用 `level` 表示级别。无属性时填 `{}`。     |
+| `attributes` | `{ name, value, range }` 数组。`name` 为字符串，`value` 为字符串或 `null`，区间必须位于所属节点内。无属性时填 `[]`。 |
+| `children`   | 子节点按源码顺序排列，区间必须位于父节点内，兄弟节点间不得重叠。无子节点时填 `[]`。                                  |
 
-工厂会校验根节点、range 有限性、position 一致性、节点数和深度预算。adapter 返回非法树时会抛出 `WikitextParseError`；adapter 自身抛出的异常会包装为 `PARSE_FAILED`，并保留在 `cause` 中。
+工厂会校验上述结构以及节点数和深度。结构错误会抛出错误码为 `PARSE_FAILED` 的 `WikitextParseError`，节点数或深度超出预算时错误码为 `SOURCE_TOO_COMPLEX`。适配器直接抛出的 `WikitextParseError` 会保留原错误码，其他异常会包装为 `PARSE_FAILED`，原异常保存在 `cause` 中。
 
 语义阶段直接复用默认适配器的 token 词汇，例如：
 
@@ -50,6 +50,7 @@ import {
   createWikitextParser,
   type WikitextParserAdapter,
   type WikitextPoint,
+  type WikitextPrimitive,
   type WikitextSyntaxNode,
   type WikitextSyntaxRoot,
 } from "react-wikitext/ast";
@@ -70,7 +71,7 @@ function createLimitedAdapter(): WikitextParserAdapter {
     start: number,
     end: number,
     children: WikitextSyntaxNode[] = [],
-    props: Record<string, unknown> = {},
+    props: Record<string, WikitextPrimitive> = {},
   ): WikitextSyntaxNode => ({
     id: String(nextId++),
     type,
@@ -99,22 +100,16 @@ function createLimitedAdapter(): WikitextParserAdapter {
       const targetEnd = targetStart + match[1]!.length;
       const textStart = targetEnd + 1;
       output.push(
-        node(
-          "link",
-          linkStart,
-          linkStart + match[0].length,
-          [
-            node("link-target", targetStart, targetEnd, [text(targetStart, targetEnd)]),
-            ...(match[2] === undefined
-              ? []
-              : [
-                  node("link-text", textStart, textStart + match[2].length, [
-                    text(textStart, textStart + match[2].length),
-                  ]),
+        node("link", linkStart, linkStart + match[0].length, [
+          node("link-target", targetStart, targetEnd, [text(targetStart, targetEnd)]),
+          ...(match[2] === undefined
+            ? []
+            : [
+                node("link-text", textStart, textStart + match[2].length, [
+                  text(textStart, textStart + match[2].length),
                 ]),
-          ],
-          { target: match[1] },
-        ),
+              ]),
+        ]),
       );
       cursor = match.index + match[0].length;
     }
@@ -142,27 +137,23 @@ function createLimitedAdapter(): WikitextParserAdapter {
       for (const line of source.split("\n")) {
         const lineStart = offset;
         const lineEnd = offset + line.length;
-        const heading = /^(={1,6})\s*(.*?)\s*\1\s*$/u.exec(line);
+        const heading = /^(={1,6})(\s*)(.*?)\s*\1\s*$/u.exec(line);
         if (heading) {
           flushParagraph(lineStart);
-          const titleStart = lineStart + heading[1]!.length;
-          const title = heading[2] ?? "";
+          const start = lineStart + heading[1]!.length + heading[2]!.length;
+          const end = start + heading[3]!.length;
           children.push(
             node(
               "heading",
               lineStart,
               lineEnd,
-              [
-                node("heading-title", titleStart, titleStart + title.length, [
-                  text(titleStart, titleStart + title.length),
-                ]),
-              ],
+              [node("heading-title", start, end, [text(start, end)])],
               { level: heading[1]!.length },
             ),
           );
         } else if (line.trim() === "") {
-          // 段落 token 覆盖末尾空行，让归一化按 "\n\n" 切分段落。
-          flushParagraph(lineEnd + 1);
+          // 保留空行分隔符。最后一行可能没有换行符。
+          flushParagraph(Math.min(lineEnd + 1, source.length));
         } else if (paragraphStart < 0) {
           paragraphStart = lineStart;
         }

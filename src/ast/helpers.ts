@@ -19,7 +19,7 @@ import {
 export interface WikitextParameter {
   /** 对应的语义参数节点。 */
   readonly node: WikitextTemplateParameter;
-  /** 参数名；匿名参数为上游给出的名称（通常为空）。 */
+  /** 参数名；匿名参数使用解析器给出的序号。 */
   readonly name: string;
   /** 是否为匿名参数。 */
   readonly anonymous: boolean;
@@ -82,39 +82,48 @@ export interface WikitextFileInfo {
 /** 从语义 file 节点派生渲染信息，不重复保存说明文字子树。 */
 export function getFileParameters(file: WikitextFile): WikitextFileInfo {
   const parameters = file.parameters;
-  const find = (name: string): WikitextFileParameter | undefined => {
-    for (let index = parameters.length - 1; index >= 0; index--) {
-      if (parameters[index]!.name === name) {
-        return parameters[index];
-      }
+  let size: ReturnType<typeof parseFileSize>;
+  let upright: number | undefined;
+  let alt: string | undefined;
+  let link: string | undefined;
+  let lang: string | undefined;
+  let page: string | undefined;
+  let className: string | undefined;
+  let format: string | undefined;
+  let alignment: string | undefined;
+  let verticalAlignment: string | undefined;
+  let border = false;
+  // 从前到后覆盖同组参数，显式空值也参与覆盖。
+  for (const { name, value } of parameters) {
+    switch (name) {
+      case "width":
+        size = parseFileSize(value);
+        break;
+      case "upright":
+        upright = Number.parseFloat(value);
+        break;
+      case "alt":
+        alt = value;
+        break;
+      case "link":
+        link = value;
+        break;
+      case "lang":
+        lang = value;
+        break;
+      case "page":
+        page = value;
+        break;
+      case "class":
+        className = value;
+        break;
+      default:
+        if (FILE_FORMAT_NAMES.has(name)) format = name;
+        else if (FILE_ALIGNMENT_NAMES.has(name)) alignment = name;
+        else if (FILE_VERTICAL_ALIGNMENT_NAMES.has(name)) verticalAlignment = name;
+        else if (FILE_FLAG_NAMES.has(name)) border = true;
     }
-    return undefined;
-  };
-  const names = parameters.map((parameter) => parameter.name);
-  // 与具名参数一致：后写的同义关键字覆盖先写的。
-  const lastMatch = (candidates: ReadonlySet<string>): string | undefined => {
-    for (let index = names.length - 1; index >= 0; index--) {
-      const name = names[index]!;
-      if (candidates.has(name)) {
-        return name;
-      }
-    }
-    return undefined;
-  };
-
-  const size = parseFileSize(find("width")?.value ?? "");
-  const width = size?.width;
-  const height = size?.height;
-  const uprightValue = find("upright")?.value ?? "";
-  const upright = uprightValue ? Number.parseFloat(uprightValue) : undefined;
-  const alt = find("alt");
-  const link = find("link");
-  const lang = find("lang");
-  const page = find("page");
-  const className = find("class");
-  const format = lastMatch(FILE_FORMAT_NAMES);
-  const alignment = lastMatch(FILE_ALIGNMENT_NAMES);
-  const verticalAlignment = lastMatch(FILE_VERTICAL_ALIGNMENT_NAMES);
+  }
   const caption =
     file.captionKind === "none"
       ? undefined
@@ -126,17 +135,16 @@ export function getFileParameters(file: WikitextFile): WikitextFileInfo {
     parameters,
     ...(caption === undefined ? {} : { caption }),
     captionNodes: file.children,
-    ...(alt ? { alt: alt.value } : {}),
-    ...(link ? { link: link.value } : {}),
-    ...(lang ? { lang: lang.value } : {}),
-    ...(page ? { page: page.value } : {}),
-    ...(className ? { className: className.value } : {}),
+    ...(alt === undefined ? {} : { alt }),
+    ...(link === undefined ? {} : { link }),
+    ...(lang === undefined ? {} : { lang }),
+    ...(page === undefined ? {} : { page }),
+    ...(className === undefined ? {} : { className }),
     ...(upright !== undefined && Number.isFinite(upright) ? { upright } : {}),
-    ...(width === undefined ? {} : { width }),
-    ...(height === undefined ? {} : { height }),
+    ...size,
     ...(format ? { format } : {}),
     ...(alignment ? { alignment } : {}),
     ...(verticalAlignment ? { verticalAlignment } : {}),
-    border: names.some((name) => FILE_FLAG_NAMES.has(name)),
+    border,
   };
 }

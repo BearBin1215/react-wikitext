@@ -1,4 +1,5 @@
 import { createElement } from "react";
+import { createMediaWikiConfig, type ParserConfig } from "react-wikitext/configs";
 import { createWikitextWorkerExecutor } from "react-wikitext/preview";
 import {
   attachWikitextWorker,
@@ -47,6 +48,14 @@ import {
   type WikitextTable,
   type WikitextViewProps,
 } from "react-wikitext";
+
+export const site: ParserConfig = createMediaWikiConfig({
+  capitalLinks: false,
+  articlePath: "/wiki/$1",
+  server: "https://example.org",
+  redirects: [["A", "B"]],
+  conversionTable: [["A", "B"]],
+});
 
 const rootParseOptions: WikitextParseOptions = { retainSyntax: true };
 const rootPrepareOptions: WikitextPrepareOptions = { toc: { minHeadings: 2, columns: 2 } };

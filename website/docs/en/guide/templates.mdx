@@ -45,7 +45,9 @@ The compiler has already reparsed the expanded source into an ordinary parse sna
 
 ## Supply offline content with a template table
 
-Template-table keys must match the parser-normalized requested title exactly. With the default config, `{{Box}}` requests `Template:Box`; keys with different casing do not match automatically. For other namespaces or custom parser configs, use the actual requested title.
+Template-table keys must match the normalized request title exactly, including case. With the default configuration, `{{Box}}` and `{{Box#Section}}` both request `Template:Box`, and `{{A B}}` requests `Template:A_B`. For other namespaces or custom configurations, use the actual requested title.
+
+Write template names without URL encoding. `{{A%20B}}` and `{{A%23B}}` remain literal text and trigger no template requests. Dynamic names are validated as a whole after evaluation. A `|` in the result cannot introduce an argument.
 
 The provider validates and copies the table when created. To update template data, create a provider with a new revision rather than mutating the existing table. An empty string is a valid template and expands to nothing.
 
@@ -87,21 +89,26 @@ const provider: WikitextTemplateProvider = {
 
 ## Check supported syntax and fallback behavior
 
-Expansion supports anonymous and named parameters, defaults, dynamic parameter names, and include tags: `noinclude` content is hidden, `includeonly` content is kept, and paired `onlyinclude` tags restrict inclusion to their contents. Supported pure wikitext functions include:
+Expansion supports anonymous and named parameters, defaults, dynamic parameter names, and include tags. It hides `noinclude` content and keeps `includeonly` content. When `<onlyinclude>` and `</onlyinclude>` appear as a pair in that order, only the selected sections are included. Write both tags exactly as shown, with no changes in case, extra whitespace, or attributes.
+
+When passing an external link or ordinary HTML attribute containing an equals sign as a positional argument, supply the argument number explicitly, as in `{{Box|1=[https://example.org/?a=b label]}}`. Without `1=`, the equals sign in the URL separates a parameter name from its value. Equals signs inside internal links, `<ref>`, and `<nowiki>` do not split the outer argument.
+
+Expansion supports the following pure wikitext functions.
 
 - Conditions and expressions: `#if`, `#ifeq`, `#switch`, `#iferror`, `#expr`, `#ifexpr`.
 - Strings and titles: `#len`, `#sub`, `#replace`, `#titleparts`, `#padleft`, `#padright`, `#lc`, `#uc`, `#lcfirst`, `#ucfirst`, `#trim`.
 - URLs and tags: `#urlencode`, `#urldecode`, `#tag`, `{{!}}`, and `{{=}}`.
 
 `#invoke`, Lua, `subst`, and functions that depend on site state or external runtime data, such as `#ifexist` and `#time`, are not evaluated.
-With the default `failureMode: "preserve"`, unsupported calls stay unchanged in expanded source and compilation has `partial` status. Recoverable fetch failures and expression errors also retain diagnostics. With `failureMode: "throw"`, recoverable failures throw.
+With the default `failureMode: "preserve"`, recognized calls that cannot be evaluated stay unchanged in expanded source and compilation has `partial` status. Recoverable fetch failures and expression errors also retain diagnostics. With `failureMode: "throw"`, recoverable failures throw.
 
 ### Syntax boundaries
 
 - `#if` ignores comments and trims ordinary ASCII whitespace, but treats full-width spaces as content, so a condition containing only a full-width space is true. Even when empty, `<nowiki/>` and `<pre></pre>` make the condition true.
 - `#ifeq` and `#switch` distinguish independently written opaque source fragments, so `{{#ifeq:<nowiki/>|<nowiki/>|equal|different}}` returns “different”.
 - Conditions and selected branches trim leading and trailing ordinary spaces, tabs, and newlines, while preserving full-width spaces (U+3000) and non-breaking spaces (U+00A0).
-- `#expr` / `#ifexpr` follow MediaWiki operator precedence. `div` aliases `/`; `%` is unsupported. The `round` operator rounds midpoint values away from zero: `2.5 round 0` returns `3`. Result formatting keeps at most 14 significant digits and uses ties-to-even at formatting midpoints: `12345678901234.5` formats as `12345678901234`. An effective decimal exponent below `-4` or at least `14` uses uppercase `E` notation. Calculation errors produce `EXPRESSION_ERROR`.
+- `#expr` and `#ifexpr` follow MediaWiki operator precedence. `div` aliases `/` and `%` is unsupported. An empty expression, a malformed number such as `1.2.3`, or a non-finite value during evaluation produces an `EXPRESSION_ERROR` diagnostic.
+- The `round` operator rounds midpoint values away from zero. For example, `2.5 round 0` returns `3`. Result formatting keeps at most 14 significant digits and rounds ties to even, so `12345678901234.5` formats as `12345678901234`. An effective decimal exponent below `-4` or at least `14` uses uppercase `E` notation.
 - `#ifexpr` evaluates the condition and then expands only the selected branch. Templates in the other branch are not fetched.
 - Template and function output retains implicit newlines. String lengths and slicing use Unicode code points; source offsets still use UTF-16.
 

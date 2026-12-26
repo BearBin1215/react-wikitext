@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createWikitextParser,
   createWikiparser,
@@ -11,6 +11,12 @@ import { MINIMUM_CONFIG } from "../helpers/configs";
 import { normalizeConfig } from "@/configs/config";
 import { createPositionIndex } from "@/ast/position";
 import type { ParserConfig } from "@/configs";
+import { converter } from "@/parse/native/inline";
+import { scanLink } from "@/parse/native/links";
+import { createPairs } from "@/parse/native/pairs";
+import { scanSyntax } from "@/parse/native/scan";
+import { scanTable } from "@/parse/native/tables";
+import { scanTag } from "@/parse/native/tags";
 
 function emptyRoot(source: string): WikitextSyntaxRoot {
   return {
@@ -53,8 +59,98 @@ describe("parse budgets", () => {
 
   it("enforces construction budgets for many empty template parameters", () => {
     const parser = createWikiparser();
-    const source = `{{T${"|".repeat(2_400)}}}`;
+    const source = `{{T${"|".repeat(90_000)}}}`;
     expect(parseError(() => parser.compile(source, { maxSyntaxNodes: 30 })).code).toBe(
+      "SOURCE_TOO_COMPLEX",
+    );
+  });
+
+  it("reserves pending fields across siblings before scanning subsequent calls", () => {
+    const config = normalizeConfig();
+    const calls = vi.spyOn(config.functionHook, "includes");
+    const source = "{{#if:1|yes|no}}".repeat(10);
+    // 每个调用及其字段占 15 个节点。根与两个调用恰好用完预算，第三个调用应立即停止扫描。
+    const limits = { maxSyntaxNodes: 31, maxDepth: 20 };
+    expect(
+      parseError(() => scanSyntax(config, { source, limits }, createPositionIndex(source))).code,
+    ).toBe("SOURCE_TOO_COMPLEX");
+    expect(calls).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not reserve discarded HTML attributes inside a references list", () => {
+    const config = normalizeConfig();
+    config.ext = ["references"];
+    config.html[0].push("ref");
+    const source = '<references><ref class="x" title="y">hidden</ref></references>';
+    const parser = createWikiparser({ config });
+    const list = parser.compile(source, { maxSyntaxNodes: 6 }).syntax.children[0]!;
+    expect(list.children[1]!.children[0]?.type).toBe("noinclude");
+  });
+
+  it.each([
+    ["table cells", scanTable, "{|\n|" + "data ||".repeat(100) + "end\n|}"],
+    ["table rows", scanTable, "{|\n" + "|-\n".repeat(100) + "|}"],
+    ["attributes across cells", scanTable, "{|\n| class=a | A || class=b | B\n|}"],
+    ["file options", scanLink, "[[File:A.svg" + "|alt=logo".repeat(100) + "]]"],
+    ["gallery lines", scanTag, "<gallery>" + "A.jpg\n".repeat(100) + "</gallery>"],
+    ["attributes", scanTag, "<span" + " class=box".repeat(100) + ">"],
+    ["converter flags", converter, "-{" + "A;".repeat(100) + "R|x}-"],
+    ["converter rules", converter, "-{" + "zh-cn:a;".repeat(100) + "zh-tw:b}-"],
+  ])(
+    "checks the budget while constructing %s before returning the parent token",
+    (_, scan, source) => {
+      const config = normalizeConfig();
+      const context = {
+        source,
+        config,
+        ...createPairs({ source, config }),
+        requireNodes(minimum: number) {
+          if (minimum > 20) throw new WikitextParseError("SOURCE_TOO_COMPLEX", "Over budget");
+        },
+      };
+      expect(parseError(() => scan(context, 0, source.length)).code).toBe("SOURCE_TOO_COMPLEX");
+    },
+  );
+
+  it.each([
+    ["", 2],
+    ["{{T|}}", 8],
+    ["{{T|{{U|}}}}", 14],
+    ["<ref></ref>", 5],
+    ["{|\n| A || B\n|-\n| C\n|}", 29],
+    ["<gallery>\nA.png|alt=Text\nB.png\n</gallery>", 14],
+    ['<span title="Caption" hidden>', 16],
+    ["[[File:A.pdf|page 3|upright|thumb]]", 8],
+    ["<references>[[File:A.pdf|page 3|upright|thumb]]</references>", 6],
+    ["-{}-", 6],
+    ["-{A;;;;;;;;;;;;;;;;;;;;B}-", 6],
+    ["-{R;H;|x=>zh-cn:a;zh-tw:b;}-", 24],
+  ])("accepts the exact syntax budget for %s", (source, maxSyntaxNodes) => {
+    const parser = createWikiparser();
+    expect(parser.compile(source, { maxSyntaxNodes }).syntax.children).toHaveLength(1);
+    expect(
+      parseError(() => parser.compile(source, { maxSyntaxNodes: maxSyntaxNodes - 1 })).code,
+    ).toBe("SOURCE_TOO_COMPLEX");
+  });
+
+  it("replaces reservations just once for nested calls alongside pending siblings", () => {
+    const source = "{{T|{{A|}}}}{{B|}}";
+    const parser = createWikiparser();
+    expect(parser.compile(source, { maxSyntaxNodes: 21 }).syntax.children).toHaveLength(2);
+    expect(parseError(() => parser.compile(source, { maxSyntaxNodes: 20 })).code).toBe(
+      "SOURCE_TOO_COMPLEX",
+    );
+  });
+
+  it("validates deeply nested programs against the requested depth and rechecks a lower limit", () => {
+    const parser = createWikiparser();
+    const source = "{{T|".repeat(3_000) + "x" + "}}".repeat(3_000);
+    const program = parser.compile(source, { maxDepth: 9_001, maxSyntaxNodes: 18_002 });
+    expect(program.syntax.children[0]?.type).toBe("template");
+    expect(
+      parseError(() => parser.compile(source, { maxDepth: 9_001, maxSyntaxNodes: 18_001 })).code,
+    ).toBe("SOURCE_TOO_COMPLEX");
+    expect(parseError(() => parser.build(program, { maxDepth: 9_000 })).code).toBe(
       "SOURCE_TOO_COMPLEX",
     );
   });

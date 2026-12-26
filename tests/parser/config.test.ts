@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { MEDIAWIKI_CONFIG, type ParserConfig } from "@/configs";
+import { createMediaWikiConfig, MEDIAWIKI_CONFIG, type ParserConfig } from "@/configs";
 import { MINIMUM_CONFIG } from "../helpers/configs";
 import { normalizeConfig } from "@/configs/config";
-import { WikitextParseError } from "@/parse";
+import { createWikiparser, WikitextParseError } from "@/parse";
 
 describe("normalizeConfig", () => {
   it("defaults to the MediaWiki config", () => {
@@ -33,6 +33,20 @@ describe("normalizeConfig", () => {
     expect(normalizeConfig(input).excludes).toEqual(["heading"]);
   });
 
+  it("preserves optional site settings and snapshots their nested pairs", () => {
+    const settings = {
+      capitalLinks: false,
+      articlePath: "/wiki/$1",
+      server: "https://example.org",
+      conversionTable: [["書", "书"]],
+      redirects: [["Alias", "Target"]],
+    } satisfies Partial<ParserConfig>;
+    const config = createMediaWikiConfig(settings);
+    expect(config).toMatchObject(settings);
+    expect(config.conversionTable?.[0]).not.toBe(settings.conversionTable[0]);
+    expect(config.redirects?.[0]).not.toBe(settings.redirects[0]);
+  });
+
   it("expands doubleUnderscore maps into parser arrays", () => {
     const config = normalizeConfig();
     expect(config.doubleUnderscore[0]).toContain("toc");
@@ -44,21 +58,102 @@ describe("normalizeConfig", () => {
     expect(() => normalizeConfig([] as never)).toThrowError(WikitextParseError);
   });
 
+  const sparseList: string[] = [];
+  sparseList.length = 1;
   it.each([
     ["html", { html: [[]] }],
     ["parserFunction", { parserFunction: [] }],
+    ["parserFunction", { parserFunction: [{ uc: 1 }, {}, [], []] }],
+    ["parserFunction", { parserFunction: [{}, { PAGENAME: false }, [], []] }],
     ["doubleUnderscore", { doubleUnderscore: [[]] }],
+    ["doubleUnderscore", { doubleUnderscore: [[], [], { toc: null }, {}] }],
+    ["doubleUnderscore", { doubleUnderscore: [[], [], {}, { INDEX: 0 }] }],
     ["namespaces", { namespaces: [] }],
+    ["namespaces", { namespaces: { 6: 12 } }],
+    ["namespaces", { namespaces: { invalid: "Test" } }],
     ["nsid", { nsid: null }],
+    ["nsid", { nsid: { file: "6" } }],
+    ["nsid", { nsid: { file: Number.NaN } }],
     ["ext", { ext: null }],
     ["img", { img: [] }],
-  ])("rejects a malformed %s", (_field, override) => {
-    const input = { ...structuredClone(MINIMUM_CONFIG), ...override } as never;
-    expect(() => normalizeConfig(input)).toThrowError(WikitextParseError);
-    try {
-      normalizeConfig(input);
-    } catch (error) {
-      expect((error as WikitextParseError).code).toBe("INVALID_CONFIG");
+    ["img", { img: { thumb: false } }],
+    ["img", { img: new Map() }],
+    ["protocol", { protocol: ["https://"] }],
+    ["redirection", { redirection: sparseList }],
+    ["variable", { variable: [null] }],
+    ["functionHook", { functionHook: [true] }],
+    ["variants", { variants: undefined }],
+    ["interwiki", { interwiki: [123] }],
+    ["excludes", { excludes: null }],
+    ["excludes", { excludes: [false] }],
+    ["capitalLinks", { capitalLinks: "false" }],
+    ["articlePath", { articlePath: false }],
+    ["server", { server: null }],
+    ["conversionTable", { conversionTable: { a: "b" } }],
+    ["conversionTable", { conversionTable: [["a"]] }],
+    ["conversionTable", { conversionTable: [[1, "b"]] }],
+    ["redirects", { redirects: sparseList }],
+    ["redirects", { redirects: ["ab"] }],
+    ["redirects", { redirects: [["a", "b", "c"]] }],
+    [
+      "redirects",
+      {
+        redirects: [
+          ["a", "b"],
+          ["c", null],
+        ],
+      },
+    ],
+  ])("rejects a malformed %s", (field, override) => {
+    const config = { ...MINIMUM_CONFIG, ...override } as never;
+    expect(() => createWikiparser({ config })).toThrowError(
+      expect.objectContaining({ code: "INVALID_CONFIG", message: expect.stringContaining(field) }),
+    );
+  });
+
+  it("validates the merged configuration and keeps explicit empty tables", () => {
+    expect(() => createMediaWikiConfig({ img: { thumb: true } } as never)).toThrowError(
+      expect.objectContaining({ code: "INVALID_CONFIG" }),
+    );
+    const empty = { ext: [], excludes: [], variants: [], conversionTable: [], redirects: [] };
+    expect(createMediaWikiConfig(empty)).toMatchObject(empty);
+  });
+});
+
+describe("effective parser configuration", () => {
+  it("does not re-enable absent or disabled functions", () => {
+    for (const config of [
+      MINIMUM_CONFIG,
+      createMediaWikiConfig({ functionHook: [] }),
+      createMediaWikiConfig({ parserFunction: [{}, {}, [], []] }),
+    ]) {
+      const syntax = createWikiparser({ config }).compile("{{#uc:abc}}").syntax;
+      expect(syntax.children[0]).toMatchObject({ type: "text", props: { data: "{{#uc:abc}}" } });
     }
+  });
+
+  it("uses the effective alias table for the parser key and snapshots it at creation", () => {
+    const config = createMediaWikiConfig();
+    const automatic = createWikiparser({ config });
+    expect(config.parserFunction[0]["#uc"]).toBeUndefined();
+    config.parserFunction[0]["#uc"] = "uc";
+    expect(createWikiparser({ config }).key).toBe(automatic.key);
+    config.parserFunction[0]["#uc"] = "lc";
+    const explicit = createWikiparser({ config });
+    expect(explicit.key).not.toBe(automatic.key);
+    expect(automatic.compile("{{#uc:a}}").syntax.children[0]?.props.name).toBe("uc");
+    expect(explicit.compile("{{#uc:a}}").syntax.children[0]?.props.name).toBe("lc");
+    expect(explicit.compile("{{#UC:a}}").syntax.children[0]?.props.name).toBe("lc");
+  });
+
+  it("preserves case-sensitive aliases without adding case-insensitive alternatives", () => {
+    const config = createMediaWikiConfig({
+      parserFunction: [{ uc: "uc" }, { "#uc": "lc", padleft: "padleft" }, [], []],
+    });
+    const parser = createWikiparser({ config });
+    expect(parser.compile("{{#uc:a}}").syntax.children[0]?.props.name).toBe("lc");
+    expect(parser.compile("{{#UC:a}}").syntax.children[0]?.type).toBe("text");
+    expect(parser.compile("{{#padleft:a}}").syntax.children[0]?.props.name).toBe("padleft");
+    expect(parser.compile("{{#PADLEFT:a}}").syntax.children[0]?.type).toBe("text");
   });
 });

@@ -2,10 +2,10 @@ import { useEffect, useMemo, type ReactElement, type ReactNode } from "react";
 import { WikitextError, WikitextParseError, WikitextPrepareError } from "./ast/errors";
 import { resolveWikitextLabels } from "./ast/labels";
 import type { WikitextRenderSnapshot, WikitextParsedSnapshot } from "./ast/model";
-import type { WikitextParseOptions, WikitextParser } from "./parser";
+import type { WikitextParseOptions, WikitextParser } from "./parse/types";
 import { prepareWikitext } from "./hast/prepare";
 import type { WikitextPrepareOptions } from "./hast/types";
-import { parseWikitext } from "./parse/adapter";
+import { parseWikitext } from "./parse/default";
 import { WikitextView } from "./view/WikitextView";
 import type { WikitextViewProps } from "./view/types";
 

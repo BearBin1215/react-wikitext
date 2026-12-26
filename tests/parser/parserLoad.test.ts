@@ -1,31 +1,21 @@
 import { describe, expect, it, vi } from "vitest";
-import { getBrowserParser } from "@/parse/loadParser";
 
-describe("parser loading", () => {
-  it("captures the browser parser after the IIFE runs", () => {
-    const parser = getBrowserParser();
-    expect(typeof parser.parse).toBe("function");
-  });
-
-  it("throws PARSER_UNAVAILABLE when the IIFE did not initialize", async () => {
-    const original = (globalThis as { Parser?: unknown }).Parser;
-    (globalThis as { Parser?: unknown }).Parser = undefined;
-    vi.resetModules();
-    vi.doMock("wikiparser-node/bundle/bundle.min.js", () => ({}));
+describe("parser isolation", () => {
+  it("loads and parses without reading or replacing a global parser", async () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, "Parser");
+    const read = vi.fn(() => {
+      throw new Error("Unexpected global parser access");
+    });
+    Object.defineProperty(globalThis, "Parser", { configurable: true, get: read });
     try {
-      const module = await import("@/parse/loadParser");
-      expect(() => module.getBrowserParser()).toThrow(/Parser/u);
-      try {
-        module.getBrowserParser();
-      } catch (error) {
-        expect((error as { code?: string }).code).toBe("PARSER_UNAVAILABLE");
-      }
-    } finally {
-      vi.doUnmock("wikiparser-node/bundle/bundle.min.js");
       vi.resetModules();
-      if (original !== undefined) {
-        (globalThis as { Parser?: unknown }).Parser = original;
-      }
+      const { createWikiparser } = await import("@/parse");
+      expect(createWikiparser().parse("[[A]]").meta.parser).toBe("react-wikitext");
+      expect(read).not.toHaveBeenCalled();
+      expect(Object.getOwnPropertyDescriptor(globalThis, "Parser")?.get).toBe(read);
+    } finally {
+      if (original) Object.defineProperty(globalThis, "Parser", original);
+      else Reflect.deleteProperty(globalThis, "Parser");
     }
   });
 });

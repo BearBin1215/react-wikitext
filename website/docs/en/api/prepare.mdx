@@ -28,10 +28,10 @@ const prepared = prepareWikitext(document, {
   resolveLink: (request) => {
     if (request.kind !== "internal") return undefined;
     if (request.page === undefined && request.fragment !== undefined) return undefined;
-    const page = request.page ?? request.target.replace(/^:/u, "");
-    return {
-      href: `/wiki/${encodeURIComponent(page)}${request.fragment ? `#${request.fragment}` : ""}`,
-    };
+    const page = (request.page ?? request.target).replace(/^:/u, "");
+    const path = encodeURIComponent(page).replace(/%25(?=[0-9a-f]{2})/giu, "%");
+    const fragment = request.fragment ? `#${request.fragment}` : "";
+    return { href: `/wiki/${path}${fragment}` };
   },
   headingIdStrategy: "instance",
   labels: { toc: "Contents" },
@@ -133,7 +133,9 @@ interface WikitextResolvedLink {
 | `{ target }`        | Override the window target                                    |
 | `{ exists: false }` | Add the MediaWiki red-link `new` class and missing-page title |
 
-For a page-less fragment such as `[[#H|jump]]`, the request omits `page` and sets `fragment` to the heading target. Returning `undefined` creates a local in-view fragment link; an object with `href` can provide custom routing, and `null` explicitly disables navigation. Local fragments remain safe and are retained even when `policy.allowRelativeLinks` is disabled.
+Double-bracket internal links and redirect targets split at the first `#` or `%23`. For `[[A%20B%23C%20D]]`, the request has `target` set to `A%20B%23C%20D`, `page` to `A%20B`, and `fragment` to `C%20D`. Empty fields are omitted. Internal targets in a file’s `link=` option are percent-decoded once before reaching the resolver.
+
+For a page-less fragment such as `[[#H|jump]]` or `[[%23H|jump]]`, the request omits `page` and sets `fragment` to the heading target. Returning `undefined` creates a local in-view fragment link; an object with `href` can provide custom routing, and `null` explicitly disables navigation. Local fragments remain safe and are retained even when `policy.allowRelativeLinks` is disabled.
 
 Besides ordinary internal links, `resolveLink` is also called for image description pages (`File:{name}`), file `link=` parameters, the category footer (category targets and `Special:Categories`) and redirect targets. Description pages, categories and redirects only use the returned `href`; file `link=` also honors the returned `target`.
 
@@ -144,6 +146,15 @@ type WikitextImageResolver = (
   request: WikitextImageRequest,
   context: WikitextResolverContext<WikitextFile>,
 ) => WikitextResolvedImage | null | undefined;
+
+interface WikitextImageRequest {
+  readonly name: string;
+  readonly parameters: readonly WikitextFileParameter[];
+  readonly width?: number;
+  readonly height?: number;
+  readonly alt?: string;
+  readonly caption?: string;
+}
 
 interface WikitextResolvedImage {
   src: string;
@@ -156,7 +167,9 @@ interface WikitextResolvedImage {
 - `null` and `undefined` both keep the placeholder; returning an object authorizes the resource. `resolveLink` and `resolveImage` share one nullability rule: `undefined` means no opinion and falls back to built-in behavior; `null` means explicitly nothing.
 - `src` allows only `http:` / `https:`; relative images are disabled by default.
 - Dimensions are clamped to 1–4096 and the final `<img>` always has `loading="lazy"`.
-- `context.document` is the original parse snapshot; `context.ast` and `context.node` belong to the working tree.
+- `context.document` is the original parse snapshot. `context.node` is the `file` node in the current working tree, `context.ast`.
+- Only file entries in a gallery trigger `resolveImage`. `request.name` omits the file namespace prefix, `parameters` contains the file options, and `caption` is optional plain text. Read `context.node.children` for caption links and formatting.
+- `handlers.file` also handles files in a gallery. Returning `undefined` uses the default conversion. Returning `null` skips the entry. A handler returning custom HAST controls both the image and the caption.
 
 Resolvers return plain data, not React elements. To take over appearance, use the view's [`semanticComponents`](./view.mdx#semantic-components).
 

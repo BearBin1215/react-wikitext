@@ -53,8 +53,8 @@ class WikitextExpandError extends WikitextError {
 | `SOURCE_TOO_LONG`           | 解析      | 归一化后的源码超过长度预算                       |
 | `SOURCE_TOO_COMPLEX`        | 解析      | 语法树或语义树超过节点/深度预算                  |
 | `INVALID_CONFIG`            | 解析      | 站点配置或预算字段非法                           |
-| `PARSE_FAILED`              | 解析      | 上游解析或语义构建失败                           |
-| `PARSER_UNAVAILABLE`        | 解析      | 默认浏览器包未初始化全局解析器                   |
+| `PARSE_FAILED`              | 解析      | 语法解析或语义构建失败                           |
+| `PARSER_UNAVAILABLE`        | 解析      | 自定义适配器报告解析器不可用                     |
 | `PREPARE_FAILED`            | 准备      | 选项、插件、转换函数或预算校验失败               |
 | `ASYNC_PLUGIN_IN_SYNC_PATH` | 准备      | 同步入口遇到异步插件                             |
 | `INVALID_DOCUMENT`          | 恢复/准备 | 快照结构、版本、根节点或预算不合法               |

@@ -95,6 +95,8 @@ declare module "react-wikitext/ast" {
 
 扩展标签使用 `extension` 节点，其 `raw` 保存标签内部的解码文本。`<references>` 的 `children` 包含标签内的 `reference` 定义。
 
+`<gallery>` 的 `children` 按源码顺序保存条目。文件对应 `file` 节点，各有独立的 `id` 和 `origin`。文件参数保存在 `parameters` 中，图注及其中的链接、格式标记保存在 `children` 中。普通页面对应 `paragraph` 节点，其中的 `link` 与后续说明文字并列。插件应编辑这些子节点，单独修改 `raw` 不会改变默认输出。
+
 `table.children` 除表题与数据行外，也可能包含源码中位于单元格以外的内容。这些内容在渲染时显示在表格之前；读取数据行时应筛选 `type === "tableRow"`。
 
 自定义节点需要扩展 `WikitextNodeMap`；转换函数流程与降级规则见[定制指南](../guide/customization.mdx#自定义语义节点)。
@@ -106,7 +108,7 @@ declare module "react-wikitext/ast" {
 ```ts
 interface WikitextSyntaxNode {
   id: string; // 路径式 id，例如 "0.0.1"
-  type: string; // 上游 token 类型
+  type: string; // 语法节点类型
   range: WikitextRange; // [start, end)
   position: WikitextPosition;
   props: Readonly<Record<string, WikitextPrimitive>>;
@@ -115,7 +117,7 @@ interface WikitextSyntaxNode {
 }
 ```
 
-源码语法树是上游 token 的调试视图，不决定渲染结构；语义 AST 才是渲染输入。
+源码语法树记录解析器识别的标记和区间，便于调试。准备阶段从语义 AST 生成 HAST。
 
 - 语义节点的 `origin`、`getSourceText` 与 `findNodeAtOffset` 不依赖它。
 - `/expand` 的 `retainSyntax` 只控制语法树是否公开。
@@ -180,12 +182,12 @@ getFileParameters(file): WikitextFileInfo
 
 `getFileParameters` 派生：
 
-- `name`、`parameters`、`caption`、`captionNodes`。
+- `name`、`parameters`、纯文本说明 `caption` 和说明子树 `captionNodes`。
 - `alt`、`link`、`lang`、`page`、`className`、`upright`。
 - `width` / `height`（支持 `200px`、`200x100px` 与仅高度 `x100px`，可带本地化 px 后缀；0 维度被丢弃，完全无效的尺寸按说明文字处理，最终显示时限制在 1–4096）。
 - `format`、`alignment`、`verticalAlignment`、`border`。
 
-说明文字优先取显式 `caption=`，否则取未命名说明；键名不会进入说明文本。
+`[[File:…]]` 优先采用显式 `caption=` 的值，其次采用未命名说明。画廊使用最后一个未识别为选项的字段作为图注，`caption=` 会保留在文字中。详见[画廊与图注](../guide/links-and-images.mdx#画廊与图注)。
 
 ## 源码归一化
 
@@ -222,18 +224,16 @@ import {
 } from "react-wikitext/hast";
 ```
 
-恢复函数会校验结构版本、源码字符串、根节点、meta（含 `limits`）、`headings`、`diagnostics` 与 policy/labels 的完整结构，以及固定节点预算；渲染快照还会重新执行最终清洗与整理。
+两个恢复函数都会检查结构版本、源码与当前来源的一致性、根节点、`meta` 和 `diagnostics`。校验失败时抛出 `WikitextError("INVALID_DOCUMENT")`，错误对象不含 `stage` 字段。
 
-快照内的 policy、labels 与 `authorizedImages` 属于可信边界，重新清洗只用于重建派生结构。不合法时抛：
-
-- 解析快照：`WikitextError("INVALID_DOCUMENT")`。
-- 渲染快照：`WikitextError("INVALID_DOCUMENT")`（与解析快照同一基类，不含 `stage` 字段）。
+- 恢复解析快照时会检查语义树和节点来源。若保留了 `syntax`，还会根据源码及 `meta.limits` 校验[语法树格式](../guide/custom-parser.mdx#语法树格式)、节点数和深度。
+- 恢复渲染快照时会检查 `headings`、渲染策略、界面文案和 HAST 预算，并重新清洗和整理 HAST。请只恢复可信来源的渲染快照。重新清洗仍会使用快照中的 `policy`、`labels` 和 `authorizedImages`。
 
 ## 版本常量
 
 | 常量                         | 当前值 | 适用       |
 | ---------------------------- | ------ | ---------- |
-| `AST_SCHEMA_VERSION`         | `3`    | 语义 AST   |
+| `AST_SCHEMA_VERSION`         | `4`    | 语义 AST   |
 | `SYNTAX_SCHEMA_VERSION`      | `2`    | 源码语法树 |
 | `RENDER_SCHEMA_VERSION`      | `5`    | 渲染快照   |
 | `COMPILATION_SCHEMA_VERSION` | `1`    | 编译结果   |

@@ -86,7 +86,7 @@ The defaults target untrusted source. Expanding `extraTags` or reducing `stripTa
 - This model protects DOM output and URL handling; it does not prevent users from following legitimate external links.
 - Generated structures use library-generated IDs rather than source IDs. Use distinct instance prefixes when mounting multiple views.
 - Custom components can return arbitrary React output and belong to the host's trust boundary.
-- The default parser is pinned to `wikiparser-node@2.2.2`; review rendering and security behavior again after upgrading it.
+- Review rendering and security behavior after upgrading the library or changing parsers.
 - The library does not audit the final page or collect CSP reports. Add those integrations in the host if needed.
 
 ## Checklist

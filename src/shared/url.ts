@@ -26,9 +26,11 @@ export function decodeLinkTarget(value: string): string {
   if (!value.includes("%")) {
     return value;
   }
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
+  return value.replace(/(?:%[\da-f]{2})+/giu, (encoded) => {
+    try {
+      return decodeURIComponent(encoded);
+    } catch {
+      return encoded;
+    }
+  });
 }

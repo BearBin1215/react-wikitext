@@ -12,6 +12,6 @@
 
 ## 验证结果
 
-在仓库根目录运行 `pnpm test tests/samples`。[区间测试](../../samples/corpus.test.ts)在默认、精简和中文维基配置下对照上游语法树。[渲染测试](../../samples/render.test.tsx)使用中文维基配置检查服务端输出和 DOM。需要验证与站点的具体显示差异时，另加 [MediaWiki 对照用例](../mediawiki/README.md)。
+在仓库根目录运行 `pnpm test tests/samples`。[区间测试](../../samples/corpus.test.ts)在默认、精简和中文维基配置下对照[录制语法样本](../oracle/README.md)。[渲染测试](../../samples/render.test.tsx)使用中文维基配置检查服务端输出和 DOM。需要验证与站点的具体显示差异时，另加 [MediaWiki 对照用例](../mediawiki/README.md)。
 
 新增或重命名样本后，在 `pnpm play` 启动的验收台中确认样本可选、标题正确且能加载正文。无需另存一份验收台专用的源码。

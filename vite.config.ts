@@ -1,30 +1,13 @@
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath, URL } from "node:url";
 import react from "@vitejs/plugin-react";
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig } from "vite";
 
 const repoRoot = fileURLToPath(new URL(".", import.meta.url));
 const playgroundSrc = resolve(repoRoot, "playground/src");
 
 const librarySource = (path: string) => resolve(repoRoot, "src", path);
 const libraryDist = (path: string) => resolve(repoRoot, "dist", path);
-
-// 上游解析器未发布 bundle 的 source map，移除失效引用。
-function stripMissingSourceMap(): Plugin {
-  return {
-    name: "strip-missing-source-map",
-    enforce: "pre",
-    load(id) {
-      const [file] = id.split("?");
-      if (!file || !file.replace(/\\/g, "/").endsWith("/wikiparser-node/bundle/bundle.min.js")) {
-        return;
-      }
-      const code = readFileSync(file, "utf8").replace(/\n?\/\/# sourceMappingURL=.*\s*$/, "");
-      return { code, map: null };
-    },
-  };
-}
 
 const sourceAliases = [
   { find: /^react-wikitext$/u, replacement: librarySource("index.ts") },
@@ -73,15 +56,11 @@ export default defineConfig(({ mode }) => ({
       allow: [repoRoot],
     },
   },
-  plugins: [stripMissingSourceMap(), react()],
+  plugins: [react()],
   resolve: {
     alias: [
       ...(mode === "dist" ? distAliases : sourceAliases),
       { find: /^@pg\//u, replacement: `${playgroundSrc}/` },
     ],
-  },
-  optimizeDeps: {
-    // 浏览器包没有 ESM 导出；预打包会合成不存在的 default，导致命名空间导入报错。
-    exclude: ["wikiparser-node/bundle/bundle.min.js"],
   },
 }));

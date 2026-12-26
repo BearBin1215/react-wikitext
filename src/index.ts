@@ -12,7 +12,7 @@ export type {
   WikitextParser,
   WikitextResolvedParseOptions,
   WikitextSyntaxProgram,
-} from "./parser";
+} from "./parse/types";
 export {
   WikitextError,
   WikitextExpandError,

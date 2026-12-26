@@ -5,15 +5,17 @@ English | [简体中文](https://github.com/BearBin1215/react-wikitext/blob/main
 React components for rendering wikitext.
 
 ```text
-parser → source syntax tree (optional) → typed wiki AST → HAST → React
+parser → source syntax tree → typed wiki AST → HAST → React
 ```
+
+Set `retainSyntax: true` to keep the source syntax tree in the parse snapshot for debugging.
 
 ## Features
 
 - **Typed core data**: parse snapshots, semantic ASTs, HAST, and render snapshots have explicit types and separate entry points. They can be inspected, serialized, and composed independently.
 - **Safe by default**: source-derived output uses React elements, never `dangerouslySetInnerHTML`; final sanitization runs after all plugins.
 - **No external services**: no dependency on Wikimedia, font CDNs, or any external API at runtime.
-- **Pluggable parser**: uses `wikiparser-node` by default; inject your own implementation with `createWikitextParser` from `react-wikitext/ast`.
+- **Pluggable parser**: use the built-in TypeScript parser or supply your own with `createWikitextParser` from `react-wikitext/ast`.
 - **Optional template expansion**: expand supported templates and pure wikitext functions with `createWikitextCompiler` and a host-provided template provider before parsing.
 - **Debug panels**: inspect parse or render snapshots with `AstTree` and `NodeInspector` from the optional `/devtools` entry.
 - **Load only what you need**: ESM and CJS builds, type declarations, and subpath entry points.
@@ -42,12 +44,14 @@ The `Wikitext` component from the root entry handles parsing, preparation, and r
 import { Wikitext } from "react-wikitext";
 import "react-wikitext/styles.css";
 
+const source = "== Example ==\nSee [[Help|the guide]].";
+
 export function Article() {
-  return <Wikitext className="wikitext-theme" source={source} parseOptions={{ pageName: "Example" }} lang="zh-CN" />;
+  return <Wikitext className="wikitext-theme" source={source} lang="en" />;
 }
 ```
 
-Internal links are non-navigable text by default; pass `resolveLink` to connect your router. Templates and files render as placeholders until resolvers are provided. See [Quick Start](https://react-wikitext.pages.dev/guide/quick-start) and [Syntax support](https://react-wikitext.pages.dev/guide/syntax-support) for the default output of each construct.
+Internal links are plain text by default. Use `prepareOptions.resolveLink` for navigation and `prepareOptions.resolveImage` for file URLs. To expand templates, use the optional [template compiler](#template-expansion). See [Quick Start](https://react-wikitext.pages.dev/guide/quick-start) and [Syntax support](https://react-wikitext.pages.dev/guide/syntax-support) for the default output of each construct.
 
 ## Explicit pipeline
 
@@ -59,12 +63,13 @@ import { prepareWikitext } from "react-wikitext/hast";
 import { WikitextView } from "react-wikitext/view";
 import "react-wikitext/styles.css";
 
+const source = "== Example ==\nSee [[Help|the guide]].";
 const parser = createWikiparser();
 const parsed = parser.parse(source, { pageName: "Example" });
 const prepared = prepareWikitext(parsed);
 
 export function Article() {
-  return <WikitextView className="wikitext-theme" snapshot={prepared} lang="zh-CN" />;
+  return <WikitextView className="wikitext-theme" snapshot={prepared} lang="en" />;
 }
 ```
 

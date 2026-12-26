@@ -1,6 +1,6 @@
 import type { WikitextCompilation } from "../ast/model";
 import type { WikitextStageSink } from "../instrumentation";
-import type { WikitextParseOptions, WikitextParser } from "../parser";
+import type { WikitextParseOptions, WikitextParser } from "../parse/types";
 import type { WikitextCacheStats } from "./cache";
 import type { WikitextTemplateProvider } from "./provider";
 
@@ -37,7 +37,7 @@ export interface WikitextCompileCallOptions {
    * `preserve` 保留原文并记录诊断（默认），`throw` 直接抛出带来源的错误。
    */
   readonly failureMode?: "preserve" | "throw";
-  /** 是否把上游语法树放进快照，默认关闭。 */
+  /** 是否把源码语法树放进快照，默认关闭。 */
   readonly retainSyntax?: boolean;
   /** 解析预算与其他解析选项；`pageName` 由本层提供。 */
   readonly parseOptions?: Omit<WikitextParseOptions, "pageName">;

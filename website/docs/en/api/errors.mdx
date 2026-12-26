@@ -51,8 +51,8 @@ All four classes are the same definitions, so `instanceof` works across entries;
 | `SOURCE_TOO_LONG`           | Parse           | Normalized source exceeds the length budget                         |
 | `SOURCE_TOO_COMPLEX`        | Parse           | Syntax or semantic tree exceeds node/depth budgets                  |
 | `INVALID_CONFIG`            | Parse           | Site config or budget fields are invalid                            |
-| `PARSE_FAILED`              | Parse           | Upstream parse or semantic build failed                             |
-| `PARSER_UNAVAILABLE`        | Parse           | The browser bundle did not initialize the global parser             |
+| `PARSE_FAILED`              | Parse           | Syntax parsing or semantic construction failed                      |
+| `PARSER_UNAVAILABLE`        | Parse           | A custom adapter reported an unavailable parser                     |
 | `PREPARE_FAILED`            | Prepare         | Options, plugins, handlers, or budgets fail validation              |
 | `ASYNC_PLUGIN_IN_SYNC_PATH` | Prepare         | A synchronous entry encountered an async plugin                     |
 | `INVALID_DOCUMENT`          | Restore/Prepare | Snapshot structure, version, root, or budgets are invalid           |

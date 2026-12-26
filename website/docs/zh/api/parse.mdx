@@ -14,13 +14,15 @@ import {
   WikitextParseError,
   DEFAULT_MAX_SOURCE_LENGTH,
 } from "react-wikitext/parse";
+import { MEDIAWIKI_CONFIG } from "react-wikitext/configs";
 ```
 
-`/parse` 在模块加载时执行 `wikiparser-node@2.2.2` 浏览器包并捕获全局解析器，不加载 React。默认解析器实例在首次解析时才创建。解析是同步的。
+`/parse` 提供内置的 TypeScript 解析器，同步执行，无需 React 或全局脚本。`parseWikitext` 在首次解析时创建共享实例。默认快照的 `meta.parser` 为 `react-wikitext`，`meta.parserVersion` 与本库版本一致。
 
 ## parseWikitext
 
 ```ts
+const source = "== Example ==\n[[Help]]";
 const document = parseWikitext(source, {
   pageName: "Example",
   retainSyntax: false,
@@ -37,14 +39,13 @@ const parser = createWikiparser({
   defaults: { pageName: "Example" },
 });
 
-const document = parser.parse(source, { maxSourceLength: 50_000 });
+const snapshot = parser.parse(source, { maxSourceLength: 50_000 });
 const effective = parser.resolveOptions({ maxSourceLength: 50_000 });
 ```
 
-- 默认配置为 `MEDIAWIKI_CONFIG`，来源是 `wikiparser-node@2.2.2` 的站点配置快照；该常量已深冻结。
+- 默认配置为 `MEDIAWIKI_CONFIG`，该常量已深冻结。
 - 配置在工厂创建时深拷贝并归一化；之后修改原对象不会影响解析器。
 - 更换配置需要创建新的解析器；需要局部覆盖时用 `/configs` 的 `createMediaWikiConfig`。
-- 库不导出最小配置；需要自定义时以默认配置为基础复制并调整字段。
 
 ## 解析选项
 
@@ -59,26 +60,37 @@ interface WikitextParseOptions {
 }
 ```
 
-| 选项               | 说明                                                   |
-| ------------------ | ------------------------------------------------------ |
-| `pageName`         | 页面上下文（例如模板或魔术字中的页面名）；库不自动生成 |
-| `maxSourceLength`  | LF 归一化后的源码长度上限                              |
-| `maxSyntaxNodes`   | 源码语法树节点上限                                     |
-| `maxSemanticNodes` | 语义 AST 节点上限                                      |
-| `maxDepth`         | 语法树与语义树的深度上限                               |
-| `retainSyntax`     | 是否在文档中保留上游 token 语法树（调试用）            |
+| 选项               | 说明                                         |
+| ------------------ | -------------------------------------------- |
+| `pageName`         | 页面上下文，用于解析相对标题，如 `[[/子页]]` |
+| `maxSourceLength`  | LF 归一化后的源码长度上限，按 UTF-16 码元计  |
+| `maxSyntaxNodes`   | 源码语法树节点上限                           |
+| `maxSemanticNodes` | 语义 AST 节点上限                            |
+| `maxDepth`         | 语法树与语义树的深度上限                     |
+| `retainSyntax`     | 是否在文档中保留源码语法树（调试用）         |
 
-有效预算按优先级合并：单次解析选项覆盖创建时 `defaults`，`defaults` 覆盖共享默认值。解析前统一把 CRLF / CR 归一化为 LF，预算在归一化后检查。预算必须是正整数；`0`、负数、小数、`NaN` 与 `Infinity` 都会抛 `INVALID_CONFIG`。
+有效预算按优先级合并：单次解析选项覆盖创建时 `defaults`，`defaults` 覆盖共享默认值。解析前统一把 CRLF / CR 归一化为 LF，预算在归一化后检查。预算必须是大于零的安全整数。`0`、负数、小数、`NaN` 与 `Infinity` 都会抛 `INVALID_CONFIG`。
 
-`retainSyntax` 只决定上游 token 语法树是否放进公共快照，会显著增加内存与构建成本。源码文本、语义节点的 `origin`（`sourceId` + `[start, end)`）始终存在，行列由 `getSourcePosition` 按需计算；查询函数也不读取语法树。只有需要检查上游 token 时才开启。
+解析器在构建语义 AST 时使用源码语法树。仅在调试语法节点时启用 `retainSyntax`，以便在快照的 `syntax` 字段中查看这棵树。默认快照保留源码。有源码对应的语义节点通过 `origin` 记录 `sourceId` 与 `[start, end)`，可用 `getSourcePosition` 按需查询行列。自动生成的节点可能没有 `origin`。
 
 ### resolveOptions
 
 ```ts
-parser.resolveOptions(options?): WikitextResolvedParseOptions
+const options = parser.resolveOptions({ retainSyntax: true });
 ```
 
-返回本次解析实际生效的预算、`pageName` 与 `retainSyntax`，不会解析源码。缓存键需要覆盖这些字段时直接使用它的结果，不要自行复刻合并规则。`parse()` 生成的 `meta.limits` 与它是同一份值。
+`resolveOptions()` 计算生效的预算、`pageName` 与 `retainSyntax`，无需解析源码。`parse()` 将四项预算写入 `meta.limits`，另外两项分别写入 `meta.pageName` 与 `meta.retainSyntax`。缓存解析快照时，应同时区分源码、`parser.key` 和生效选项。
+
+## 分步编译与构建
+
+需要检查语法树或复用同一份语法分析结果时，可将解析分成两步。
+
+```ts
+const program = parser.compile(source, { pageName: "Example" });
+const ast = parser.build(program, { maxSemanticNodes: 20_000 });
+```
+
+`compile()` 返回 `WikitextSyntaxProgram`，包含归一化的源码、语法树、文本源标识和预算。`build()` 从该结果构建语义树，返回 `WikitextRoot`。站点配置、解析器或页面名改变后，请重新编译。需要完整解析快照及来源图时，直接使用 `parse()`。
 
 ## 返回的文档
 
@@ -108,7 +120,7 @@ interface WikitextParsedSnapshot {
 
 ## 自定义适配器
 
-接入其他解析器时从 [`/ast`](./ast.mdx) 导入 `createWikitextParser`：该入口不加载默认 IIFE，也不加载 React；导入 `/parse` 则会执行上游 IIFE。适配器形状、语法树要求与完整示例见[自定义解析器](../guide/custom-parser.mdx)；源码归一化、预算、校验、语义 AST、诊断与 `meta` 由工厂处理。
+接入其他解析器时从 [`/ast`](./ast.mdx) 导入 `createWikitextParser`。该入口无需加载内置解析器或 React。适配器形状、语法树要求与完整示例见[自定义解析器](../guide/custom-parser.mdx)；源码归一化、预算、校验、语义 AST、诊断与 `meta` 由工厂处理。
 
 手写 `WikitextParser` 还需实现 `resolveOptions()`；由 `createWikitextParser` 创建的对象自动提供。
 
@@ -124,14 +136,14 @@ class WikitextParseError extends WikitextError {
       | "PARSE_FAILED"
       | "PARSER_UNAVAILABLE",
     message: string,
-    options?: { cause?: unknown },
+    options?: { cause?: unknown; location?: WikitextSourceSpan },
   );
 }
 ```
 
 错误码含义与处理建议见[错误与诊断](./errors.mdx#错误码)。
 
-节点数与深度上限见[性能与预算](../guide/performance.mdx)；触发错误时 `error.message` 会给出实际生效值。
+节点数与深度上限见[性能与预算](../guide/performance.mdx)。将本次解析的选项传给 `parser.resolveOptions(options)` 即可查询实际生效的上限。
 
 ## 相关
 

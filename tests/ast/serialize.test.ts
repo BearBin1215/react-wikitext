@@ -72,6 +72,40 @@ describe("document serialization", () => {
     }
   });
 
+  it("rejects invalid origins and cyclic or duplicate semantic nodes", () => {
+    const serialized = serializeWikitextSnapshot(parse("abc"));
+    const root = serialized.ast;
+    const circular = { ...root, children: [] as unknown[] };
+    circular.children.push(circular);
+    for (const ast of [
+      circular,
+      { ...root, children: [...root.children, ...root.children] },
+      { ...root, origin: null },
+    ]) {
+      expect(restoreError({ ...serialized, ast }).code).toBe("INVALID_DOCUMENT");
+    }
+  });
+
+  it("checks syntax positions, containment, node IDs, and attribute shapes when restoring", () => {
+    const serialized = serializeWikitextSnapshot(parse("a\n[[B|label]]"));
+    const syntax = serialized.syntax!;
+    const [text, link] = syntax.children;
+    for (const bad of [
+      { ...link, id: text!.id },
+      { ...link, children: [text] },
+      { ...link, props: { number: NaN } },
+      { ...link, attributes: [{ name: "a", value: 42, range: link!.range }] },
+      { ...link, position: { ...link!.position, start: { ...link!.position.start, line: 1 } } },
+      { ...link, children: undefined },
+      { ...link, attributes: undefined },
+      { ...text, id: "other" },
+    ]) {
+      expect(
+        restoreError({ ...serialized, syntax: { ...syntax, children: [text, bad] } }).code,
+      ).toBe("INVALID_DOCUMENT");
+    }
+  });
+
   it("returns a detached copy from serialize", () => {
     const document = parse("text");
     const originalLength = document.ast.children.length;

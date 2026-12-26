@@ -31,7 +31,9 @@ export function StatusBar({ parsing, facts, error, expansion }: StatusBarProps) 
         </span>
       ) : null}
       {facts.parserVersion ? (
-        <span className="pg-status__item">wikiparser-node {facts.parserVersion}</span>
+        <span className="pg-status__item">
+          {facts.parser} {facts.parserVersion}
+        </span>
       ) : null}
       {facts.normalized ? <span className="pg-status__item">已归一化 CRLF</span> : null}
       {facts.warningCount > 0 ? (

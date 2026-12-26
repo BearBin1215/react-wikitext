@@ -45,7 +45,7 @@ Results pass between stages through snapshots. An application can use the core r
 Field definitions are in [Parsing `/parse`](../api/parse.mdx).
 
 - `ast` is the normalized semantic tree; preparation never mutates it.
-- `syntax` exists only with `retainSyntax: true` and is a debugging view of upstream tokens; semantic node `origin`, source positions, and query helpers do not depend on it.
+- With `retainSyntax: true`, the snapshot keeps the syntax tree in `syntax` for debugging. Semantic node `origin`, source positions, and query helpers work with either setting.
 - The same source with a different site config or `pageName` can produce a different AST.
 
 ### Render snapshot `WikitextRenderSnapshot`
@@ -71,7 +71,7 @@ Preparation is not an optional "touch-up" step. It determines the final HAST con
 
 ## Semantic normalization
 
-The upstream parser returns a syntax tree, which the library normalizes into the semantic AST.
+The parser returns a syntax tree, which the library normalizes into the semantic AST.
 
 Structures that cannot be represented safely or correctly degrade to a source card and a diagnostic; the library does not guess. Templates, parser functions, arguments, and files render explicit placeholders, so "not evaluated" is never mistaken for "evaluated".
 

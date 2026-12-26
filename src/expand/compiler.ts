@@ -14,7 +14,7 @@ import {
   type WikitextRoot,
   type WikitextSyntaxRoot,
 } from "../ast/model";
-import type { WikitextParser, WikitextSyntaxProgram } from "../parser";
+import type { WikitextParser, WikitextSyntaxProgram } from "../parse/types";
 import {
   bindSegmentSources,
   createSourceGraphBuilder,
@@ -56,7 +56,6 @@ import {
   throwIfAborted,
   type SharedFetchTasks,
 } from "./scheduler";
-import { scanProtectedRegions } from "./syntax";
 import type {
   WikitextCompileCallOptions,
   WikitextCompiler,
@@ -305,10 +304,7 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
       baseId = normalizedId;
     }
 
-    const filtered = filterTransclusionSource(
-      normalized.text,
-      scanProtectedRegions(normalized.text),
-    );
+    const filtered = filterTransclusionSource(normalized.text);
     const kept = [...filtered.kept];
     let effective = filtered.text;
     if (effective.endsWith("\n")) {

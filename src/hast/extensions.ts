@@ -1,11 +1,10 @@
 import type { Element, ElementContent, Text } from "hast";
-import type { WikitextExtension, WikitextFile, WikitextOrigin } from "../ast/model";
+import type { WikitextExtension, WikitextOrigin } from "../ast/model";
 import { BLOCK_HTML_TAGS } from "../shared/html-tags";
-import { sanitizeImageUrl } from "./sanitize";
+import { galleryMedia } from "./image";
 import {
   classNames,
   element,
-  mark,
   preElement,
   reportDegrade,
   sourceOf,
@@ -15,8 +14,6 @@ import {
   type BuildContext,
 } from "./primitives";
 import type { WikitextHastData } from "./types";
-
-const GALLERY_COMMENT = /<!--[\s\S]*?-->/gu;
 
 /**
  * 诗内的块级标签：块级 HTML 词表加上库生成的块级输出（`hr` 与降级卡片）。
@@ -154,78 +151,30 @@ export function extensionElement(
         node,
       );
     case "gallery": {
-      const items = raw
-        .split("\n")
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .flatMap((line) => {
-          const [file = "", ...rest] = line.split("|");
-          // 文件名段含注释或以 # 开头（gallery 注释行）的行整行跳过；其余无效文件名仍显示占位。
-          if (file.includes("<!--") || file.startsWith("#")) {
-            return [];
-          }
-          return [{ file, caption: rest.join("|").replace(GALLERY_COMMENT, "").trim() }];
-        });
       return element(
         "div",
         { className: ["wikitext-gallery"], dataNodeId: node.id },
-        items.map(({ file, caption }) => {
-          const name = file.replace(/^(?:File|Image):/iu, "").trim();
-          // gallery 行不是独立的 file 节点；给 resolver 一个等价的最小文件节点。
-          const fileNode: WikitextFile = {
-            type: "file",
-            id: node.id,
-            name,
-            parameters: [],
-            captionKind: "none",
-            attributes: [],
-            children: [],
-            ...(node.origin ? { origin: node.origin } : {}),
-          };
-          const resolved = context.resolveImage?.(
-            { name, parameters: [], caption },
-            { document: context.document, ast: context.ast, node: fileNode },
-          );
-          const src = resolved?.src
-            ? sanitizeImageUrl(resolved.src, { allowRelative: context.policy.allowRelativeImages })
-            : null;
-          if (src) {
-            context.authorizedImages.add(src);
-          }
-          let media: ElementContent;
-          if (src) {
-            const image = element(
-              "img",
-              {
-                className: ["wikitext-gallery__image"],
-                src,
-                alt: resolved?.alt ?? (caption || name),
-              },
-              [],
-            );
-            image.data = { wikitext: { ...mark(node).wikitext, imageSource: "resolver" } };
-            media = image;
-          } else {
-            media = element("span", { className: ["wikitext-gallery__label"] }, [textNode(name)]);
-          }
+        node.children.flatMap((item) => {
+          if (item.type !== "file") return context.convert(item) ?? [];
+          const custom = context.handlers?.file?.(item, context);
+          if (custom !== undefined) return custom ?? [];
+          const { media, resolved } = galleryMedia(context, item);
+          const caption = context.convertChildren(item.children);
           return element(
             "figure",
             {
               className: [
                 "wikitext-gallery__item",
-                src ? "wikitext-gallery__item--media" : "wikitext-gallery__item--placeholder",
+                resolved ? "wikitext-gallery__item--media" : "wikitext-gallery__item--placeholder",
               ],
             },
             [
               media,
-              ...(caption
-                ? [
-                    element("figcaption", { className: ["wikitext-gallery__caption"] }, [
-                      textNode(caption),
-                    ]),
-                  ]
+              ...(caption.length
+                ? [element("figcaption", { className: ["wikitext-gallery__caption"] }, caption)]
                 : []),
             ],
+            item,
           );
         }),
         node,

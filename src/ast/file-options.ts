@@ -57,7 +57,7 @@ interface FileSizeValue {
  * 单个尺寸参数值的解析：`200`、`200px`、`200x100px`、`x100px`（px 可省略）；
  * 本地化后缀与 `mediawiki.json` 的 img_width 别名保持一致。
  */
-const FILE_SIZE_VALUE = /^(\d*)(?:x(\d*))?\s*(?:px|像素|ピクセル)?\s*$/u;
+const FILE_SIZE_VALUE = /^(\d*)(?:x(\d*))?(?:\s*(?:px|像素|ピクセル))?$/u;
 
 /** 解析尺寸参数；没有任何大于 0 的维度时返回 `undefined`。 */
 export function parseFileSize(value: string): FileSizeValue | undefined {
@@ -91,8 +91,6 @@ const BLOCK_LAYOUT_FORMATS: ReadonlySet<string> = new Set([
  * MediaWiki 新媒体 DOM 下文件是否使用块级 `figure` 包装。
  * 缩略图、framed 与任何显式水平对齐都是块级；frameless 只有带对齐时才是。
  */
-export function fileLayoutIsBlock(parameters: readonly { readonly name: string }[]): boolean {
-  return parameters.some(
-    ({ name }) => BLOCK_LAYOUT_FORMATS.has(name) || FILE_ALIGNMENT_NAMES.has(name),
-  );
+export function isBlockFileOption(name: string): boolean {
+  return BLOCK_LAYOUT_FORMATS.has(name) || FILE_ALIGNMENT_NAMES.has(name);
 }

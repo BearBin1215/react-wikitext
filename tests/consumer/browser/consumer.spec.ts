@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import packageJson from "../../../package.json" with { type: "json" };
 
 interface ConsumerResult {
   readonly type?: string;
@@ -48,8 +49,8 @@ async function readResult(page: Page): Promise<ConsumerResult> {
 }
 
 function expectParseResult(result: ConsumerResult): void {
-  expect(result.parser).toBe("wikiparser-node");
-  expect(result.parserVersion).toBe("2.2.2");
+  expect(result.parser).toBe(packageJson.name);
+  expect(result.parserVersion).toBe(packageJson.version);
   expect(result.sourceLength).toBeGreaterThan(0);
   expect(result.nodes).toBeGreaterThan(0);
   expect(result.heading).toBe("Head");
@@ -60,7 +61,7 @@ function expectParseResult(result: ConsumerResult): void {
 
 function expectWorkerResult(result: ConsumerResult): void {
   expect(result.type).toBe("result");
-  expect(result.parser).toBe("wikiparser-node");
+  expect(result.parser).toBe(packageJson.name);
   expect(result.recordCount).toBeGreaterThan(0);
   expect(result.heading).toBe("Worker");
   expect(result.paragraph).toContain("Hello Ada!");
@@ -125,7 +126,7 @@ async function expectTableCaptions(page: Page): Promise<void> {
   ]);
 }
 
-function parserInitialized(page: Page): Promise<boolean> {
+function hasGlobalParser(page: Page): Promise<boolean> {
   return page.evaluate(() => typeof (globalThis as { Parser?: unknown }).Parser !== "undefined");
 }
 
@@ -134,7 +135,7 @@ test.describe("@consumer vite", () => {
     const errors = collectErrors(page);
     await page.goto("/vite/parse.html");
     expectParseResult(await readResult(page));
-    expect(await parserInitialized(page)).toBe(true);
+    expect(await hasGlobalParser(page)).toBe(false);
     await expect(page.locator("#root")).toHaveCount(0);
     expect(errors).toEqual([]);
   });
@@ -143,7 +144,7 @@ test.describe("@consumer vite", () => {
     const errors = collectErrors(page);
     await page.goto("/vite/index.html");
     await expectRootDom(page);
-    expect(await parserInitialized(page)).toBe(true);
+    expect(await hasGlobalParser(page)).toBe(false);
     expect(errors).toEqual([]);
   });
 
@@ -153,7 +154,7 @@ test.describe("@consumer vite", () => {
     const errors = collectErrors(page);
     await page.goto("/vite/worker.html");
     expectWorkerResult(await readResult(page));
-    expect(await parserInitialized(page)).toBe(false);
+    expect(await hasGlobalParser(page)).toBe(false);
     expect(errors).toEqual([]);
   });
 });
@@ -163,7 +164,7 @@ test.describe("@consumer webpack", () => {
     const errors = collectErrors(page);
     await page.goto("/webpack/parse.html");
     expectParseResult(await readResult(page));
-    expect(await parserInitialized(page)).toBe(true);
+    expect(await hasGlobalParser(page)).toBe(false);
     await expect(page.locator("#root")).toHaveCount(0);
     expect(errors).toEqual([]);
   });
@@ -172,7 +173,7 @@ test.describe("@consumer webpack", () => {
     const errors = collectErrors(page);
     await page.goto("/webpack/index.html");
     await expectRootDom(page);
-    expect(await parserInitialized(page)).toBe(true);
+    expect(await hasGlobalParser(page)).toBe(false);
     expect(errors).toEqual([]);
   });
 
@@ -180,7 +181,7 @@ test.describe("@consumer webpack", () => {
     const errors = collectErrors(page);
     await page.goto("/webpack/worker-page.html");
     expectWorkerResult(await readResult(page));
-    expect(await parserInitialized(page)).toBe(false);
+    expect(await hasGlobalParser(page)).toBe(false);
     expect(errors).toEqual([]);
   });
 });
@@ -196,7 +197,7 @@ test.describe("@consumer view", () => {
     await expectOptionalHtml(page);
     await expectTableCaptions(page);
     await expectReferenceSpacing(page);
-    expect(await parserInitialized(page)).toBe(false);
+    expect(await hasGlobalParser(page)).toBe(false);
     expect(errors).toEqual([]);
   });
 
@@ -208,7 +209,7 @@ test.describe("@consumer view", () => {
     await expectOptionalHtml(page);
     await expectTableCaptions(page);
     await expectReferenceSpacing(page);
-    expect(await parserInitialized(page)).toBe(false);
+    expect(await hasGlobalParser(page)).toBe(false);
     expect(errors).toEqual([]);
   });
 });

@@ -248,6 +248,36 @@ describe("files", () => {
     expect(html).not.toContain("lang=zh");
   });
 
+  it.each([
+    ["alt=[[Page|Label]] <b>and</b> <!--c-->text {{T|x}}", "Label and text {{T|x}}"],
+    ["alt=''abc''", "abc"],
+    ["alt=x&amp;amp;y<!--c-->", "x&amp;y"],
+    ["alt=", ""],
+  ])("uses visible text for %s in file and gallery requests and images", (option, expected) => {
+    const seen: (string | undefined)[] = [];
+    const item = "A.png|" + option + "|Caption";
+    const root = document.createElement("div");
+    root.innerHTML = render("[[File:" + item + "]]\n<gallery>" + item + "</gallery>", (request) => {
+      seen.push(request.alt);
+      return { src: "https://example.com/x.png" };
+    });
+    expect(seen).toEqual([expected, expected]);
+    expect(Array.from(root.querySelectorAll("img"), (image) => image.alt)).toEqual(seen);
+  });
+
+  it("derives image alt and inline tooltip from the same caption as the resolver", () => {
+    const seen: (string | undefined)[] = [];
+    const item = "A.png|A <math>a</math> B";
+    const root = document.createElement("div");
+    root.innerHTML = render("[[File:" + item + "]]\n<gallery>" + item + "</gallery>", (request) => {
+      seen.push(request.caption);
+      return { src: "https://example.com/x.png" };
+    });
+    expect(seen).toEqual(["A a B", "A a B"]);
+    expect(Array.from(root.querySelectorAll("img"), (image) => image.alt)).toEqual(seen);
+    expect(root.querySelector("img")?.parentElement?.title).toBe("A a B");
+  });
+
   it("strips the caption= key from explicit captions", () => {
     const html = render("[[File:X.png|thumb|Unnamed|caption=Cap text]]", () => ({
       src: "https://example.com/x.png",
