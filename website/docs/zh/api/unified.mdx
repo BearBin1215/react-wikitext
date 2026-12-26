@@ -46,7 +46,7 @@ const prepared = processor.runSync(source);
 const asyncPrepared = await processor.run(source);
 ```
 
-返回值与 `prepareWikitext` 相同，是已完成清洗与最终整理的 `WikitextRenderSnapshot`，不是处理后的 `VFile`。每次 `run` / `runSync` 都创建新的 VFile，运行之间不共享状态。
+`run` 和 `runSync` 返回与 `prepareWikitext` 相同的 `WikitextRenderSnapshot`，其中的内容已经清洗并完成最终整理。每次运行创建一个新的 `VFile`，由语义树和 HAST 两个阶段共用。`file.value` 初始值为解析快照的 `source`。解析快照包含 `meta.pageName` 时，`file.path` 初始值为该页名。
 
 ## 选项
 
@@ -83,7 +83,9 @@ processor.useWikitext(pluginForSemanticTree).useHast(pluginForHastTree);
 - `useWikitext`：在语义树转换为 HAST 之前运行，可以增删语义节点。
 - `useHast`：在 HAST 转换之后、清洗与最终整理之前运行。
 
-两个方法都返回处理器本身，便于链式注册；可以在多次运行之间继续追加。
+两个方法都返回处理器本身，支持链式调用。每次运行开始时确定两个阶段的插件列表。运行期间追加的插件从下一次调用起生效。
+
+同一插件工厂可以在两个阶段分别注册，两个阶段各自使用对应的选项。在同一阶段重复注册同一工厂时，unified 会更新已有注册的选项，插件只执行一次。
 
 ## 运行与错误
 
@@ -108,7 +110,7 @@ processor.useWikitext(() => (tree, file) => {
 ```
 
 - `getWikitextSnapshot(file)` 返回本次运行的解析快照。
-- `getWikitextRenderSnapshot(file)` 返回渲染快照；它在最终阶段才写入，HAST 插件阶段读不到。
+- `getWikitextRenderSnapshot(file)` 在两个插件阶段均返回 `undefined`。若插件保留了本次运行的 `file`，在运行成功完成后，可用它读取与返回值相同的渲染快照。
 
 ## 与 prepareWikitext 的关系
 

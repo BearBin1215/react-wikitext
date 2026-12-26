@@ -1,33 +1,12 @@
 import type { Root } from "hast";
-import { unified } from "unified";
-import { VFile } from "vfile";
-import type {
-  WikitextDiagnostic,
-  WikitextParsedSnapshot,
-  WikitextRenderSnapshot,
-  WikitextRoot,
-} from "../ast/model";
+import type { VFile } from "vfile";
+import type { WikitextParsedSnapshot, WikitextRenderSnapshot, WikitextRoot } from "../ast/model";
 import { WikitextPrepareError } from "../ast/errors";
 import type { WikitextParseOptions, WikitextParser } from "../parse/types";
-import {
-  assertPreparableDocument,
-  cloneWorkingAst,
-  convertWorkingAst,
-  createRenderDocument,
-  finishPreparedHast,
-  wrapPrepareError,
-} from "../hast/stages";
-import type { ResolvedPrepareSettings } from "../hast/settings";
+import { prepareWikitext, prepareWikitextAsync } from "../hast/prepare";
+import { wrapPrepareError } from "../hast/stages";
 import { resolvePrepareSettings } from "../hast/settings";
-import type { WikitextPrepareOptions, WikitextTocMode } from "../hast/types";
-import { takeDiagnostics } from "../hast/vfile";
-import { validateWorkingAst } from "../hast/workingAst";
-
-type WikitextTransformer = (tree: unknown, file: unknown) => unknown | Promise<unknown> | undefined;
-
-function emptyRoot(): WikitextRoot {
-  return { type: "root", children: [] } as unknown as WikitextRoot;
-}
+import type { WikitextPrepareOptions } from "../hast/types";
 
 /** 读取处理器写入的解析快照；供插件与消费方类型化访问。 */
 export function getWikitextSnapshot(file: unknown): WikitextParsedSnapshot | undefined {
@@ -94,109 +73,8 @@ export interface WikitextProcessor {
   runSync(source: string): WikitextRenderSnapshot;
 }
 
-/** 阶段间传递的内部状态；放在 WeakMap 中，不进入公共 VFile data。 */
-interface PreparedState {
-  readonly document: WikitextParsedSnapshot;
-  readonly ast: WikitextRoot;
-  readonly settings: ResolvedPrepareSettings;
-  readonly authorizedImages: ReadonlySet<string>;
-  readonly diagnostics: WikitextDiagnostic[];
-  readonly toc: WikitextTocMode;
-}
-
-const preparedStates = new WeakMap<object, PreparedState>();
-
-function asFile(file: unknown): VFile {
-  return file as VFile;
-}
-
-function asPlugin(plugin: WikitextTransformer): never {
-  return (() => plugin) as never;
-}
-
 function invalidProcessor(message: string): never {
   throw new WikitextPrepareError("PREPARE_FAILED", message, { stage: "prepare" });
-}
-
-function parsePlugin(
-  parser: WikitextParser,
-  parseOptions?: WikitextParseOptions,
-): WikitextTransformer {
-  return (_tree, file) => {
-    const vfile = asFile(file);
-    delete vfile.data.wikitextDocument;
-    delete vfile.data.wikitextRenderDocument;
-    preparedStates.delete(vfile);
-    const document = parser.parse(String(vfile.value ?? ""), parseOptions);
-    assertPreparableDocument(document);
-    const workingAst = cloneWorkingAst(document);
-    vfile.data.wikitextDocument = document;
-    return workingAst;
-  };
-}
-
-function rehypePlugin(
-  options: Omit<WikitextPrepareOptions, "wikitextPlugins" | "rehypePlugins">,
-): WikitextTransformer {
-  const settings = resolvePrepareSettings(options);
-  return (tree, file) => {
-    const vfile = asFile(file);
-    const document = vfile.data.wikitextDocument;
-    if (!document) {
-      invalidProcessor("The processor requires a parsed snapshot; the parse stage did not run.");
-    }
-    assertPreparableDocument(document);
-    const diagnostics = takeDiagnostics(vfile, "wikitext", document.activeSourceId);
-    validateWorkingAst(tree);
-    const converted = convertWorkingAst(document, tree as WikitextRoot, settings, diagnostics);
-    preparedStates.set(vfile, {
-      document,
-      ast: tree as WikitextRoot,
-      settings,
-      authorizedImages: converted.authorizedImages,
-      diagnostics,
-      toc: converted.toc,
-    });
-    return converted.hast as Root;
-  };
-}
-
-function finalizePlugin(): WikitextTransformer {
-  return (tree, file) => {
-    const vfile = asFile(file);
-    const prepare = preparedStates.get(vfile);
-    if (!prepare) {
-      invalidProcessor("The processor requires a converted HAST; the rehype stage did not run.");
-    }
-    const diagnostics = [
-      ...prepare.diagnostics,
-      ...takeDiagnostics(vfile, "rehype", prepare.document.activeSourceId),
-    ];
-    const finalized = finishPreparedHast(
-      tree as Root,
-      prepare.settings,
-      prepare.authorizedImages,
-      diagnostics,
-      prepare.toc,
-    );
-    vfile.data.wikitextRenderDocument = createRenderDocument(
-      prepare.document,
-      prepare.ast,
-      finalized,
-      prepare.settings,
-      prepare.authorizedImages,
-      diagnostics,
-    );
-    return finalized.hast;
-  };
-}
-
-function readRenderDocument(file: VFile): WikitextRenderSnapshot {
-  const document = file.data.wikitextRenderDocument;
-  if (!document) {
-    invalidProcessor("The processor completed without producing a render snapshot.");
-  }
-  return document;
 }
 
 /**
@@ -219,16 +97,15 @@ export function createWikitextProcessor(options: WikitextProcessorOptions): Wiki
   // 提前校验设置，避免等到每次运行才失败。
   resolvePrepareSettings(prepareOptions);
 
-  const wikiStage: unknown[] = [...(wikitextPlugins ?? [])];
-  const hastStage: unknown[] = [...(rehypePlugins ?? [])];
+  const wikiStage = [...(wikitextPlugins ?? [])];
+  const hastStage = [...(rehypePlugins ?? [])];
 
-  const build = () =>
-    unified()
-      .use(asPlugin(parsePlugin(parser, parseOptions)))
-      .use(wikiStage as never)
-      .use(asPlugin(rehypePlugin(prepareOptions)))
-      .use(hastStage as never)
-      .use(asPlugin(finalizePlugin()));
+  // 在解析前固定两个阶段的注册列表，运行期间追加的插件从下一次调用起生效。
+  const optionsForRun = (): WikitextPrepareOptions => ({
+    ...prepareOptions,
+    wikitextPlugins: [...wikiStage],
+    rehypePlugins: [...hastStage],
+  });
 
   const processor: WikitextProcessor = {
     useWikitext(...plugins) {
@@ -240,22 +117,20 @@ export function createWikitextProcessor(options: WikitextProcessorOptions): Wiki
       return processor;
     },
     async run(source) {
-      const file = new VFile({ value: source });
+      const settings = optionsForRun();
       try {
-        await build().run(emptyRoot(), file);
+        return await prepareWikitextAsync(parser.parse(source, parseOptions), settings);
       } catch (error) {
-        wrapPrepareError("run", error, "Wikitext processor failed during");
+        return wrapPrepareError("run", error, "Wikitext processor failed during");
       }
-      return readRenderDocument(file);
     },
     runSync(source) {
-      const file = new VFile({ value: source });
+      const settings = optionsForRun();
       try {
-        build().runSync(emptyRoot(), file);
+        return prepareWikitext(parser.parse(source, parseOptions), settings);
       } catch (error) {
-        wrapPrepareError("runSync", error, "Wikitext processor failed during");
+        return wrapPrepareError("runSync", error, "Wikitext processor failed during");
       }
-      return readRenderDocument(file);
     },
   };
   return processor;

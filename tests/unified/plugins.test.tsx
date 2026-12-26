@@ -242,6 +242,54 @@ describe("wikitext processor", () => {
     expect(rendered).toBeUndefined();
   });
 
+  it("uses the plugin list from the start of each run", async () => {
+    const processor = createWikitextProcessor({ parser });
+    processor.useWikitext(() => async () => {
+      await Promise.resolve();
+    });
+    const pending = processor.run("first");
+    processor.useHast(() => (_tree, file: VFile) => {
+      file.message("added later");
+    });
+    expect((await pending).diagnostics).toEqual([]);
+    expect((await processor.run("second")).diagnostics).toMatchObject([
+      { stage: "rehype", message: "added later" },
+    ]);
+  });
+
+  it("keeps unified's option merging within a single stage", () => {
+    const processor = createWikitextProcessor({ parser });
+    const calls: unknown[] = [];
+    function report(options: unknown) {
+      return () => {
+        calls.push(options);
+      };
+    }
+    processor.useHast([report, { label: "first" }], [report, { value: "second" }]);
+    processor.runSync("text");
+    expect(calls).toEqual([{ label: "first", value: "second" }]);
+  });
+
+  it("does not publish a snapshot if the final profiling callback fails", async () => {
+    const files: VFile[] = [];
+    const processor = createWikitextProcessor({
+      parser,
+      profile(stage) {
+        if (stage === "prepare-assemble") {
+          throw new Error("profile failed");
+        }
+      },
+    });
+    processor.useHast(() => (_tree, file: VFile) => {
+      files.push(file);
+    });
+    expect(() => processor.runSync("text")).toThrow("profile failed");
+    await expect(processor.run("text")).rejects.toThrow("profile failed");
+    expect(files).toHaveLength(2);
+    expect(files[0]).not.toBe(files[1]);
+    expect(files.map(getWikitextRenderSnapshot)).toEqual([undefined, undefined]);
+  });
+
   it("supports async plugins and rejects them on the sync path", async () => {
     const processor = createWikitextProcessor({ parser });
     processor.useHast(() => async (tree: Root) => {

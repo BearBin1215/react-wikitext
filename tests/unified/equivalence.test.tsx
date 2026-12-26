@@ -4,7 +4,11 @@ import { describe, expect, it } from "vitest";
 import type { WikitextNode, WikitextRoot } from "@/ast";
 import { prepareWikitext, prepareWikitextAsync, type WikitextPrepareOptions } from "@/hast";
 import { createWikiparser } from "@/parse";
-import { createWikitextProcessor, type WikitextProcessorOptions } from "@/unified";
+import {
+  createWikitextProcessor,
+  getWikitextRenderSnapshot,
+  type WikitextProcessorOptions,
+} from "@/unified";
 import { countFillers, sparseTableSource } from "../helpers/sparseTables";
 
 const parser = createWikiparser();
@@ -80,6 +84,56 @@ describe("pipeline equivalence", () => {
     }
     expect(JSON.parse(JSON.stringify(document))).toEqual(original);
   });
+
+  it.each(["prepareWikitext", "prepareWikitextAsync", "runSync", "run"] as const)(
+    "%s registers the same plugin independently in each stage and shares one file",
+    async (entry) => {
+      const input = "text\r\n== H ==";
+      const parseOptions = { pageName: "Demo" };
+      const files: VFile[] = [];
+      const stages: string[] = [];
+      const semanticOptions = { phase: "semantic" };
+      function inspect({ phase }: { phase: string }) {
+        return (tree: WikitextRoot | Root, file: VFile) => {
+          files.push(file);
+          file.message(phase, { ruleId: tree.children[0]?.type });
+        };
+      }
+      const options: WikitextProcessorOptions = {
+        parser,
+        parseOptions,
+        wikitextPlugins: [[inspect, semanticOptions]],
+        rehypePlugins: [[inspect, { phase: "hast" }]],
+        profile: (stage) => stages.push(stage),
+      };
+      const run = {
+        prepareWikitext: () => prepareWikitext(parser.parse(input, parseOptions), options),
+        prepareWikitextAsync: () =>
+          prepareWikitextAsync(parser.parse(input, parseOptions), options),
+        runSync: () => createWikitextProcessor(options).runSync(input),
+        run: () => createWikitextProcessor(options).run(input),
+      };
+      const result = await run[entry]();
+
+      expect(result.diagnostics).toMatchObject([
+        { stage: "wikitext", code: "paragraph", message: "semantic" },
+        { stage: "rehype", code: "element", message: "hast" },
+      ]);
+      expect(semanticOptions.phase).toBe("semantic");
+      expect(files).toHaveLength(2);
+      expect(files[0]).toBe(files[1]);
+      expect(files[0]?.value).toBe("text\n== H ==");
+      expect(files[0]?.path).toBe("Demo");
+      expect(getWikitextRenderSnapshot(files[0])).toBe(result);
+      expect(stages).toEqual([
+        "prepare-clone",
+        "prepare-plugin",
+        "prepare-convert",
+        "prepare-rehype",
+        "prepare-assemble",
+      ]);
+    },
+  );
 
   it("applies filler fallback identically through every entry", { tags: ["slow"] }, async () => {
     const document = parser.parse(sparseTableSource());

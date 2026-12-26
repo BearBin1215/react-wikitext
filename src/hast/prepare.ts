@@ -109,9 +109,11 @@ function prepareSync(
       () => runPluginsSync(converted.hast, file, options.rehypePlugins, "rehype") as Root,
     );
     diagnostics.push(...takeDiagnostics(file, "rehype", document.activeSourceId));
-    return measureSync("prepare-assemble", profile, () =>
+    const result = measureSync("prepare-assemble", profile, () =>
       assembleRenderDocument(document, processed, pluginTree, settings, converted, diagnostics),
     );
+    file.data.wikitextRenderDocument = result;
+    return result;
   } catch (error) {
     return wrapPrepareError("prepare", error);
   }
@@ -142,9 +144,11 @@ async function prepareAsync(
         (await runPluginsAsync(converted.hast, file, options.rehypePlugins, "rehype")) as Root,
     );
     diagnostics.push(...takeDiagnostics(file, "rehype", document.activeSourceId));
-    return measureSync("prepare-assemble", profile, () =>
+    const result = measureSync("prepare-assemble", profile, () =>
       assembleRenderDocument(document, processed, pluginTree, settings, converted, diagnostics),
     );
+    file.data.wikitextRenderDocument = result;
+    return result;
   } catch (error) {
     return wrapPrepareError("prepare", error);
   }

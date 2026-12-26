@@ -46,7 +46,7 @@ const prepared = processor.runSync(source);
 const asyncPrepared = await processor.run(source);
 ```
 
-The return value is the same `WikitextRenderSnapshot` produced by `prepareWikitext`, sanitized and finalized. It is not a processed `VFile`. Each `run` / `runSync` creates a fresh VFile; runs share no state.
+Both `run` and `runSync` return a sanitized and finalized `WikitextRenderSnapshot`, just like `prepareWikitext`. Each run creates a fresh `VFile` shared by the semantic and HAST stages. The file starts with `file.value` set to the parse snapshot’s `source` and `file.path` set to `meta.pageName` when present.
 
 ## Options
 
@@ -83,7 +83,9 @@ processor.useWikitext(pluginForSemanticTree).useHast(pluginForHastTree);
 - `useWikitext`: runs on the semantic tree before HAST conversion; may add or remove semantic nodes.
 - `useHast`: runs after HAST conversion but before sanitization and finalization.
 
-Both return the processor for chaining; you can keep adding plugins between runs.
+Both methods return the processor for chaining. Each run uses the plugin lists registered when the run starts. Plugins added during a run take effect on the next call.
+
+You can register the same plugin factory in both stages with separate options. If you register it more than once within a stage, unified updates the existing registration’s options and runs the plugin once.
 
 ## Running and errors
 
@@ -108,7 +110,7 @@ processor.useWikitext(() => (tree, file) => {
 ```
 
 - `getWikitextSnapshot(file)` returns the parse snapshot for the current run.
-- `getWikitextRenderSnapshot(file)` returns the render snapshot; it is written only in the final stage, so HAST plugins cannot read it yet.
+- `getWikitextRenderSnapshot(file)` returns `undefined` during both plugin stages. If a plugin retains the `file`, you can use it after the run succeeds to read the same render snapshot that the run returned.
 
 ## Relation to prepareWikitext
 
