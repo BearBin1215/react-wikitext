@@ -1,43 +1,59 @@
 import { isRecord } from "../shared/guards";
 import { isSpanShape } from "./sourceGraph/span";
+import type { WikitextSourceGraph } from "./sourceGraph/types";
 import { WIKITEXT_DIAGNOSTIC_SEVERITIES, WIKITEXT_STAGES, type WikitextDiagnostic } from "./model";
 
 const DIAGNOSTIC_STAGES: ReadonlySet<string> = new Set(WIKITEXT_STAGES);
 const DIAGNOSTIC_SEVERITIES: ReadonlySet<string> = new Set(WIKITEXT_DIAGNOSTIC_SEVERITIES);
 
-/**
- * 判断一个值是否具备诊断的最小形状；两个序列化入口共用同一套校验，
- * 避免恢复逻辑对阶段或级别的接受范围发生分叉。
- */
-export function isWikitextDiagnostic(value: unknown): value is WikitextDiagnostic {
-  if (!isRecord(value)) {
-    return false;
+function isStage(value: unknown): boolean {
+  return typeof value === "string" && DIAGNOSTIC_STAGES.has(value);
+}
+
+/** 回退诊断可指向未采用的展开文本，主位置和相关位置均按各自的文本源校验。 */
+export function isDiagnosticList(
+  value: unknown,
+  graph: WikitextSourceGraph,
+): value is readonly WikitextDiagnostic[] {
+  if (!Array.isArray(value)) return false;
+  let lengths: Map<string, number> | undefined;
+  let invocations: Set<string> | undefined;
+  function hasLocation(span: unknown): boolean {
+    if (!isSpanShape(span)) return false;
+    lengths ??= new Map(graph.sources.map((source) => [source.id, source.text.length]));
+    return span.end <= (lengths.get(span.sourceId) ?? -1);
   }
-  if (
-    typeof value.code !== "string" ||
-    typeof value.message !== "string" ||
-    typeof value.stage !== "string" ||
-    !DIAGNOSTIC_STAGES.has(value.stage) ||
-    typeof value.severity !== "string" ||
-    !DIAGNOSTIC_SEVERITIES.has(value.severity)
-  ) {
-    return false;
-  }
-  if (value.location !== undefined && !isSpanShape(value.location)) {
-    return false;
-  }
-  if (value.related !== undefined) {
-    if (!Array.isArray(value.related)) {
+  for (const item of value as unknown[]) {
+    if (
+      !isRecord(item) ||
+      typeof item.code !== "string" ||
+      typeof item.message !== "string" ||
+      !isStage(item.stage) ||
+      typeof item.severity !== "string" ||
+      !DIAGNOSTIC_SEVERITIES.has(item.severity) ||
+      (item.location !== undefined && !hasLocation(item.location)) ||
+      (item.rule !== undefined && typeof item.rule !== "string") ||
+      (item.templateTitle !== undefined && typeof item.templateTitle !== "string") ||
+      (item.count !== undefined &&
+        (typeof item.count !== "number" || !Number.isSafeInteger(item.count) || item.count < 0))
+    )
       return false;
-    }
-    for (const entry of value.related) {
-      if (!isRecord(entry) || !isSpanShape(entry.location) || typeof entry.message !== "string") {
+    if (item.invocationId !== undefined) {
+      invocations ??= new Set(graph.invocations.map((call) => call.id));
+      if (typeof item.invocationId !== "string" || !invocations.has(item.invocationId))
         return false;
-      }
     }
-  }
-  if (value.count !== undefined && !Number.isSafeInteger(value.count)) {
-    return false;
+    if (item.related === undefined) continue;
+    if (!Array.isArray(item.related)) return false;
+    for (const entry of item.related as unknown[]) {
+      if (
+        !isRecord(entry) ||
+        !hasLocation(entry.location) ||
+        typeof entry.message !== "string" ||
+        (entry.stage !== undefined && !isStage(entry.stage))
+      )
+        return false;
+    }
   }
   return true;
 }

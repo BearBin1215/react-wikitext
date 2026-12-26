@@ -134,6 +134,27 @@ const SOURCE = [
   "Second paragraph.",
 ].join("\n");
 
+it("accepts the adapter's root capitalization rule without retaining syntax", () => {
+  const adapter = createLimitedAdapter();
+  const parser = createWikitextParser({
+    ...adapter,
+    parse(source, context) {
+      const syntax = adapter.parse(source, context);
+      return { ...syntax, props: { ...syntax.props, capitalLinks: false } };
+    },
+  });
+  const requests: string[] = [];
+  const parsed = parser.parse("[[Demo]] [[demo]]", { pageName: "Demo" });
+  expect(parsed.ast.capitalLinks).toBe(false);
+  prepareWikitext(parsed, {
+    resolveLink({ target }) {
+      requests.push(target);
+      return null;
+    },
+  });
+  expect(requests).toEqual(["demo"]);
+});
+
 describe("custom adapter integration", () => {
   it("runs parse → prepare → view through /ast", () => {
     const parser = createWikitextParser(createLimitedAdapter());
@@ -151,6 +172,39 @@ describe("custom adapter integration", () => {
     expect(html).toContain("Demo");
     expect(html).toContain('class="wikitext-link"');
     expect(html).toContain("label");
+  });
+
+  it("preserves a call delimited by the adapter's title ranges inside a text token", () => {
+    const source = "[[Page{{#custom:x}}%23Section]]";
+    const adapter = createLimitedAdapter();
+    const root = adapter.parse(source, { source });
+    const link = root.children[0]!;
+    const target = link.children[0]!;
+    const parser = createWikitextParser({
+      ...adapter,
+      parse: () => ({
+        ...root,
+        children: [
+          {
+            ...link,
+            props: { dynamic: true },
+            children: [
+              { ...target, nameParts: ["Page", [source.indexOf("{{"), source.indexOf("%23")]] },
+            ],
+          },
+        ],
+      }),
+    });
+    const { ast } = parser.parse(source);
+    expect(ast.children[0]).toMatchObject({
+      children: [
+        {
+          target: "Page{{#custom:x}}%23Section",
+          page: "Page{{#custom:x}}",
+          fragment: "Section",
+        },
+      ],
+    });
   });
 
   it("keeps the trimmed title and trailing newline within the normalized source", () => {

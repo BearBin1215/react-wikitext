@@ -23,14 +23,22 @@ export interface PositionIndex extends LineIndex {
 export function createLineIndex(source: string): LineIndex {
   const lineStarts: number[] = [0];
   for (let index = 0; index < source.length; index++) {
-    if (source[index] === "\n") {
+    if (source[index] === "\n" || (source[index] === "\r" && source[index + 1] !== "\n")) {
       lineStarts.push(index + 1);
     }
   }
 
+  // 多数查询停留在当前行或按源码顺序前进一行。跨行跳转仍用二分查找。
+  const max = lineStarts.length - 1;
+  let last = 0;
   const lineAt = (offset: number): number => {
+    if (max === 0) return 0;
+    if (offset >= lineStarts[last]!) {
+      if (last === max || offset < lineStarts[last + 1]!) return last;
+      if (last + 1 === max || offset < lineStarts[last + 2]!) return ++last;
+    }
     let low = 0;
-    let high = lineStarts.length - 1;
+    let high = max;
     while (low < high) {
       const middle = Math.ceil((low + high) / 2);
       if (lineStarts[middle]! <= offset) {
@@ -39,6 +47,7 @@ export function createLineIndex(source: string): LineIndex {
         high = middle - 1;
       }
     }
+    last = low;
     return low;
   };
 
@@ -46,8 +55,11 @@ export function createLineIndex(source: string): LineIndex {
     lineCount: lineStarts.length,
     lineAt,
     lineRange(line) {
-      const start = lineStarts[line] ?? source.length;
-      const end = line + 1 < lineStarts.length ? lineStarts[line + 1]! - 1 : source.length;
+      const start = lineStarts[line];
+      if (start === undefined) return [source.length, source.length];
+      const next = lineStarts[line + 1];
+      if (next === undefined) return [start, source.length];
+      const end = source[next - 1] === "\n" && source[next - 2] === "\r" ? next - 2 : next - 1;
       return [start, end];
     },
     point(offset) {

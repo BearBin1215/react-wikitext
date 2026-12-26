@@ -69,12 +69,7 @@ function buildCell(ctx: ScanContext, cell: Cell, end: number): Token {
     [
       syntax(ctx, start, markerEnd),
       token,
-      node(
-        "td-inner",
-        inner,
-        end,
-        inner === end ? [text(ctx.source, end, end)] : content(inner, end, "cell"),
-      ),
+      node("td-inner", inner, end, content(inner, end, "cell")),
     ],
     { subtype: kind },
     attributes,

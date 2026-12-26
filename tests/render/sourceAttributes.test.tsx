@@ -21,7 +21,7 @@ describe("source attributes", () => {
       createElement(WikitextView, { snapshot, sourceAttributes: "block" }),
     );
     expect(attributeOf(html, "h2", "data-wikitext-snapshot")).toBe(snapshot.id);
-    expect(attributeOf(html, "h2", "data-wikitext-node")).toBeTruthy();
+    expect(attributeOf(html, "h2", "data-wikitext-node")).toBe(snapshot.headings[0]!.nodeId);
     expect(attributeOf(html, "h2", "data-wikitext-source")).toBe(snapshot.activeSourceId);
     expect(attributeOf(html, "h2", "data-wikitext-start")).toBe("0");
     // 标题范围包含 token 的尾部换行；断言它来自真实来源而不是固定长度。
@@ -79,6 +79,8 @@ describe("source attributes", () => {
     );
     expect(attributeOf(first, "h2", "data-wikitext-snapshot")).toBe(snapshot.id);
     expect(attributeOf(second, "h2", "data-wikitext-snapshot")).toBe(snapshot.id);
+    expect(attributeOf(first, "h2", "data-wikitext-node")).toBe(snapshot.headings[0]!.nodeId);
+    expect(attributeOf(second, "h2", "data-wikitext-node")).toBe(snapshot.headings[0]!.nodeId);
     expect(first).toContain('id="one-A"');
     expect(second).toContain('id="two-A"');
   });

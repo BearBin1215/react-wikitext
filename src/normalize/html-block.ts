@@ -1,6 +1,6 @@
-import type { WikitextNode, WikitextSyntaxNode } from "../ast/model";
+import type { WikitextNode, SyntaxRecord } from "../ast/model";
 import type { NormalizeBlockBuilder, NormalizeContext } from "./context";
-import { nodeLocation } from "./context";
+import { assertBlockDepth, nodeLocation } from "./context";
 import { RAW_TEXT_BLOCK_TAGS } from "../shared/html-tags";
 import { classifyHtmlTag, htmlTagName, isSelfClosingHtml } from "./html";
 import { findHtmlBoundary } from "./html-pairing";
@@ -23,7 +23,7 @@ interface HtmlBlockResult {
 }
 
 function piecesWithin(
-  nodes: readonly WikitextSyntaxNode[],
+  nodes: readonly SyntaxRecord[],
   source: string,
   limit: number,
 ): InlinePiece[] {
@@ -52,12 +52,16 @@ function terminalHtmlWhitespace(
   end: number,
   preserveSpaces: boolean,
 ): WikitextNode[] {
-  const raw = context.source.slice(start, end);
-  const match = /\n(?:[ \t]*\n)*[ \t]*$/u.exec(raw);
-  if (!match || match.index === undefined) return [];
-
-  const newlineStart = start + match.index;
-  const spaces = preserveSpaces ? (/[ \t]*$/u.exec(match[0])?.[0] ?? "") : "";
+  let newlineStart = -1;
+  let spaces = "";
+  for (let i = end - 1; i >= start; i--) {
+    const char = context.source[i];
+    if (char === " " || char === "\t") continue;
+    if (char !== "\n") break;
+    if (preserveSpaces && newlineStart === -1) spaces = context.source.slice(i + 1, end);
+    newlineStart = i;
+  }
+  if (newlineStart === -1) return [];
   return [
     {
       type: "text",
@@ -101,10 +105,32 @@ function appendContainerWhitespace(
   ];
 }
 
+/** 直接子项全是配对的块级标签时，没有需要按行分段的正文，只遍历本层开标签。 */
+function blockChildren(
+  context: NormalizeContext,
+  nodes: readonly SyntaxRecord[],
+  start: number,
+  end: number,
+): number[] | undefined {
+  if (start === end) return undefined;
+  const children: number[] = [];
+  for (let i = start; i < end;) {
+    const open = nodes[i]!;
+    const pair = context.htmlBoundaries.get(open);
+    if (!pair || pair.kind !== "explicit" || classifyHtmlTag(htmlTagName(open)) !== "block")
+      return undefined;
+    const close = i + pair.distance;
+    if (close >= end) return undefined;
+    children.push(i);
+    i = close + 1;
+  }
+  return children;
+}
+
 /** 从 `index` 处的开标签开始配对并归一化；`limit` 限定当前容器或列表行的源码上界。 */
 export function normalizeHtmlBlock(
   context: NormalizeContext,
-  nodes: readonly WikitextSyntaxNode[],
+  nodes: readonly SyntaxRecord[],
   index: number,
   depth: number,
   buildBlocks: NormalizeBlockBuilder,
@@ -116,13 +142,13 @@ export function normalizeHtmlBlock(
   const kind = classifyHtmlTag(tag);
   const selfClosing = isSelfClosingHtml(open);
   const source = context.source;
-  let inner: readonly WikitextSyntaxNode[] = [];
-  let close: WikitextSyntaxNode | undefined;
+  let end = index + 1;
+  let close: SyntaxRecord | undefined;
   let implicitEnd: number | undefined;
 
   if (!selfClosing && kind !== "void") {
-    const boundary = findHtmlBoundary(nodes, index, limit);
-    inner = nodes.slice(index + 1, boundary.index);
+    const boundary = findHtmlBoundary(context.htmlBoundaries, nodes, index, limit);
+    end = boundary.index;
     if (boundary.kind === "implicit") {
       implicitEnd = nodes[boundary.index]!.range[0];
     } else if (boundary.kind === "explicit") {
@@ -137,8 +163,8 @@ export function normalizeHtmlBlock(
     implicitEnd ??
     (close
       ? close.range[1]
-      : inner.length > 0
-        ? Math.min(inner[inner.length - 1]!.range[1], limit)
+      : end > index + 1
+        ? Math.min(nodes[end - 1]!.range[1], limit)
         : open.range[1]);
   const contentLimit = close ? close.range[0] : endOffset;
 
@@ -162,7 +188,12 @@ export function normalizeHtmlBlock(
     };
   }
 
-  const blockContent = needsBlockNormalization(inner);
+  const blocks =
+    kind === "block" && tag !== "p" && !RAW_TEXT_BLOCK_TAGS.has(tag)
+      ? blockChildren(context, nodes, index + 1, end)
+      : undefined;
+  const inner = blocks ? [] : nodes.slice(index + 1, end);
+  const blockContent = !!blocks || needsBlockNormalization(inner);
   if (
     PARAGRAPH_CONTAINERS.has(tag) &&
     tag !== "td" &&
@@ -197,7 +228,18 @@ export function normalizeHtmlBlock(
 
   // 调用方只会在 `isBlockHtmlStart` 成立后进入本函数，因此这里是块级、禁止或 void 标签。
   let children: WikitextNode[];
-  if (RAW_TEXT_BLOCK_TAGS.has(tag)) {
+  if (blocks) {
+    assertBlockDepth(context, depth + 1);
+    const build: NormalizeBlockBuilder =
+      tag === "blockquote"
+        ? (group, max, level, options) =>
+            buildBlocks(group, max, level, { disablePreformatted: true, ...options })
+        : buildBlocks;
+    children = [];
+    for (const child of blocks) {
+      children.push(normalizeHtmlBlock(context, nodes, child, depth + 1, build, contentLimit).node);
+    }
+  } else if (RAW_TEXT_BLOCK_TAGS.has(tag)) {
     const start = open.range[1];
     const raw = decodeRawText(source.slice(start, contentLimit));
     children = [

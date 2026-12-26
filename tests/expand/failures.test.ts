@@ -151,6 +151,17 @@ describe("source and resolver failures", () => {
 });
 
 describe("unsupported calls and loops", () => {
+  it("handles malformed UTF-16 in urlencode through the configured failure mode", async () => {
+    const source = "{{urlencode:" + String.fromCharCode(0xd800) + "}}";
+    const result = await compileWikitext(source);
+    expect(result.snapshot.source).toBe(source);
+    expect(result.snapshot.diagnostics).toMatchObject([{ code: "UNSUPPORTED_CALL" }]);
+    await expect(compileWikitext(source, { failureMode: "throw" })).rejects.toMatchObject({
+      code: "UNSUPPORTED_CALL",
+      location: { start: 0, end: source.length },
+    });
+  });
+
   it("preserves unsupported parser functions, magic words and modifiers", async () => {
     const sources = ["{{#time:x}}", "{{PAGENAME}}", "{{ns:1}}"];
     const results = await Promise.all(sources.map((source) => compileWikitext(source)));
@@ -278,6 +289,61 @@ describe("budgets", () => {
       { budget: { maxExpandedLength: 5 } },
     );
     expect(thrown.code).toBe("EXPANSION_TOO_LARGE");
+  });
+
+  it.each(["{{padleft:x|256|y}}", "{{#replace:aaaa|a|" + "b".repeat(32) + "}}"])(
+    "preserves or rejects %s when the generated result exceeds its budget",
+    async (source) => {
+      const budget = { maxExpandedLength: 64 };
+      const result = await compileWikitext(source, { budget });
+      expect(result.status).toBe("partial");
+      expect(result.snapshot.source).toBe(source);
+      const [call] = result.snapshot.graph.invocations;
+      expect(call).toMatchObject({ status: "preserved", reason: "LENGTH_BUDGET_EXCEEDED" });
+      const location = { sourceId: call!.sourceId, start: 0, end: source.length };
+      expect(result.snapshot.diagnostics).toMatchObject([
+        { code: "LENGTH_BUDGET_EXCEEDED", invocationId: call!.id, location },
+      ]);
+      expect(
+        result.snapshot.graph.segments.find((part) => part.invocationId === call!.id),
+      ).toMatchObject({ precision: "exact", from: location });
+      await expect(compileWikitext(source, { failureMode: "throw", budget })).rejects.toMatchObject(
+        {
+          code: "EXPANSION_BUDGET_EXCEEDED",
+          location,
+        },
+      );
+    },
+  );
+
+  it("charges nested arguments and earlier calls before generating text", async () => {
+    const pad = "{{padright:x|62|{{#lc:A}}}}";
+    const source = "{{#uc:a}}" + pad;
+    const exact = await compileWikitext(source, { budget: { maxExpandedLength: 64 } });
+    expect(exact.snapshot.source).toBe("Ax" + "a".repeat(61));
+    const over = await compileWikitext(source + "{{!}}", { budget: { maxExpandedLength: 63 } });
+    expect(over.snapshot.source).toBe("A" + pad + "{{!}}");
+    expect(over.snapshot.graph.invocations).toMatchObject([
+      { status: "expanded" },
+      { status: "preserved", reason: "LENGTH_BUDGET_EXCEEDED" },
+      { status: "expanded" },
+      { status: "preserved", reason: "LENGTH_BUDGET_EXCEEDED" },
+    ]);
+    expect(over.snapshot.diagnostics).toHaveLength(1);
+  });
+
+  it("counts implicit newlines and skips unevaluated branches", async () => {
+    const source = "{{!}}{{padleft:x|32|*}}";
+    const exact = await compileWikitext(source, { budget: { maxExpandedLength: 34 } });
+    expect(exact.snapshot.source).toBe("|\n" + "*".repeat(31) + "x");
+    const over = await compileWikitext(source, { budget: { maxExpandedLength: 33 } });
+    expect(over.snapshot.source).toBe("|{{padleft:x|32|*}}");
+    const lazy = await compileWikitext("{{#if:1|ok|{{padleft:x|256|y}}}}", {
+      failureMode: "throw",
+      budget: { maxExpandedLength: 2 },
+    });
+    expect(lazy.snapshot.source).toBe("ok");
+    expect(lazy.snapshot.graph.invocations).toHaveLength(1);
   });
 
   it("validates budget options before parsing", async () => {

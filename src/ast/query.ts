@@ -7,62 +7,13 @@ import {
   type WikitextRoot,
   type WikitextSnapshotBase,
 } from "./model";
+import { flattenNodes } from "./nodeIndex";
 import { getSpanText } from "./sourceGraph/query";
 
 /** 只需要语义树与来源图的快照结构，便于复用查询函数。 */
 export interface SourceSnapshotLike extends Pick<WikitextSnapshotBase, "graph" | "activeSourceId"> {
   readonly source: string;
   readonly ast: WikitextRoot;
-}
-
-const indexCache = new WeakMap<object, Map<string, WikitextNode>>();
-const flatCache = new WeakMap<object, readonly WikitextNode[]>();
-
-/**
- * 清除该根节点的查询缓存；仅在工作树结构或 id 改变后由库内部调用。
- * @param root 需要失效的语义树根节点。
- */
-export function clearQueryCache(root: WikitextRoot): void {
-  flatCache.delete(root);
-  indexCache.delete(root);
-}
-
-/** 按先序展开语义树，并缓存结果。 */
-export function flattenNodes(root: WikitextRoot): readonly WikitextNode[] {
-  const cached = flatCache.get(root);
-  if (cached) {
-    return cached;
-  }
-  const result: WikitextNode[] = [];
-  const visit = (node: WikitextNode): void => {
-    result.push(node);
-    if (isWikitextParentNode(node)) {
-      for (const child of node.children) {
-        visit(child);
-      }
-    }
-  };
-  visit(root);
-  flatCache.set(root, result);
-  return result;
-}
-
-function getNodeIndex(root: WikitextRoot): Map<string, WikitextNode> {
-  const cached = indexCache.get(root);
-  if (cached) {
-    return cached;
-  }
-  const index = new Map<string, WikitextNode>();
-  for (const node of flattenNodes(root)) {
-    index.set(node.id, node);
-  }
-  indexCache.set(root, index);
-  return index;
-}
-
-/** 按 id 查找语义节点。 */
-export function findNodeById(root: WikitextRoot, id: string): WikitextNode | undefined {
-  return getNodeIndex(root).get(id);
 }
 
 /** 读取节点对应的来源源码；生成内容没有来源时返回空字符串。 */

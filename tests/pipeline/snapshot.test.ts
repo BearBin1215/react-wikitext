@@ -7,9 +7,17 @@ import {
   WikitextError,
   WikitextPrepareError,
 } from "@/hast";
-import { RENDER_SCHEMA_VERSION, type WikitextRoot } from "@/ast";
+import {
+  findNodeById,
+  flattenNodes,
+  RENDER_SCHEMA_VERSION,
+  type WikitextNode,
+  type WikitextRoot,
+} from "@/ast";
+import { PREPARE_MAX_DEPTH } from "@/ast/limits";
 import { hastNodeCount, RENDER_HAST_BUDGET } from "@/hast/budget";
 import { parseWikitext } from "@/parse";
+import { compileWikitext, parserThrowingOn } from "../helpers/expand";
 import { prepare } from "../helpers/parse";
 import { countFillers, sparseTableSource } from "../helpers/sparseTables";
 
@@ -88,6 +96,77 @@ describe("render snapshot roundtrip", () => {
     expect(restored.diagnostics).toHaveLength(prepared.diagnostics.length);
   });
 
+  it("clones deep semantic and HAST trees without losing shared plugin data", () => {
+    const nestedHtml = "<span>".repeat(900) + "x" + "</span>".repeat(900);
+    const parsed = parseWikitext(nestedHtml);
+    const first = parsed.ast.children[0]!;
+    const references = new Map([["first", first]]);
+    const ast = { ...parsed.ast, data: { references } };
+    const prepared = prepareWikitext({ ...parsed, ast });
+    const restored = restoreWikitextRenderSnapshot(serializeWikitextRenderSnapshot(prepared));
+    for (const result of [prepared, restored]) {
+      const copy = result.ast.data!.references as typeof references;
+      expect(copy).not.toBe(references);
+      expect(copy.get("first")).toBe(result.ast.children[0]);
+      expect(result.ast.children[0]).not.toBe(first);
+    }
+    expect(restored.ast.data!.references).not.toBe(prepared.ast.data!.references);
+    expect(restored.hast.children[0]).not.toBe(prepared.hast.children[0]);
+    expect(JSON.stringify(restored.hast)).toBe(JSON.stringify(prepared.hast));
+  });
+
+  it("keeps the fixed preparation budget separate from the original parse limits", () => {
+    const parsed = parseWikitext("x", { maxSemanticNodes: 3, maxDepth: 2 });
+    const prepared = prepareWikitext(parsed, {
+      wikitextPlugins: [
+        () => (tree: WikitextRoot) => ({
+          ...tree,
+          children: [...tree.children, { type: "text", id: "extra", value: "y" }],
+        }),
+      ],
+    });
+    const serialized = serializeWikitextRenderSnapshot(prepared);
+    expect(restoreWikitextRenderSnapshot(serialized).ast).toEqual(prepared.ast);
+    let node: WikitextNode = serialized.ast.children[0]!;
+    for (let i = 0; i < PREPARE_MAX_DEPTH; i++) {
+      node = { type: "strong", id: "nested-" + i, children: [node] };
+    }
+    const ast = { ...serialized.ast, children: [node] };
+    expect(
+      invalidDocument(() => restoreWikitextRenderSnapshot({ ...serialized, ast })).message,
+    ).toContain("Semantic nesting depth");
+  });
+
+  it("restores path-based node ids without changing heading anchors", () => {
+    const serialized = serializeWikitextRenderSnapshot(prepare("== H =="));
+    const paths = ["0", "0.0", "0.0.0"];
+    const ids = new Map(flattenNodes(serialized.ast).map((node, i) => [node.id, paths[i]!]));
+    const json = JSON.stringify(serialized, (key, value: unknown) =>
+      (key === "id" || key === "nodeId") && typeof value === "string"
+        ? (ids.get(value) ?? value)
+        : value,
+    );
+    const restored = restoreWikitextRenderSnapshot(JSON.parse(json));
+    expect(restored.headings[0]).toMatchObject({ id: "H", nodeId: "0.0" });
+    expect(findNodeById(restored.ast, "0.0")).toBe(restored.ast.children[0]);
+  });
+
+  it("rejects duplicate semantic ids, cycles, and invalid origins on restore", () => {
+    const serialized = serializeWikitextRenderSnapshot(prepare("x"));
+    const root = serialized.ast;
+    const cyclic = { ...root, children: [] as unknown[] };
+    cyclic.children.push(cyclic);
+    for (const ast of [
+      { ...root, children: [{ ...root.children[0], id: root.id }] },
+      cyclic,
+      { ...root, origin: { sourceId: serialized.activeSourceId, start: 0, end: 2 } },
+    ]) {
+      expect(
+        invalidDocument(() => restoreWikitextRenderSnapshot({ ...serialized, ast })).code,
+      ).toBe("INVALID_DOCUMENT");
+    }
+  });
+
   it("restores missing table row groups within the HAST budget", () => {
     const prepared = prepare("<table><tr><td>a</td></tr></table>");
     const serialized = serializeWikitextRenderSnapshot(prepared);
@@ -117,6 +196,10 @@ describe("render snapshot roundtrip", () => {
       "INVALID_DOCUMENT",
     );
     const withoutPolicy = { ...value, meta: { ...(value.meta as object), policy: undefined } };
+    const badLength = { ...value, meta: { ...(value.meta as object), originalLength: -1 } };
+    expect(invalidDocument(() => restoreWikitextRenderSnapshot(badLength)).code).toBe(
+      "INVALID_DOCUMENT",
+    );
     expect(invalidDocument(() => restoreWikitextRenderSnapshot(withoutPolicy)).message).toContain(
       "policy",
     );
@@ -133,6 +216,35 @@ describe("render snapshot roundtrip", () => {
     expect(invalidDocument(() => restoreWikitextRenderSnapshot(missingTagsField)).code).toBe(
       "INVALID_DOCUMENT",
     );
+  });
+
+  it("checks the active length and cross-source diagnostics when restoring rendered fallbacks", async () => {
+    const { snapshot: parsed } = await compileWikitext("{{A}}{{B}}", {
+      templates: { "Template:A": "longer", "Template:B": "output" },
+      parser: parserThrowingOn("longeroutput"),
+    });
+    const value = serializeWikitextRenderSnapshot(prepareWikitext(parsed));
+    expect(restoreWikitextRenderSnapshot(value).diagnostics).toEqual(parsed.diagnostics);
+    const fallback = parsed.diagnostics[0]!;
+    const related = fallback.related![0]!;
+    const limits = { ...value.meta.limits, maxSourceLength: value.source.length - 1 };
+    for (const change of [
+      { meta: { ...value.meta, limits } },
+      { diagnostics: [{ ...fallback, location: { ...fallback.location, end: 13 } }] },
+      { diagnostics: [{ ...fallback, related: [{ ...related, stage: false }] }] },
+      {
+        diagnostics: [
+          {
+            ...fallback,
+            related: [{ ...related, location: { ...related.location, sourceId: "absent" } }],
+          },
+        ],
+      },
+    ]) {
+      expect(
+        invalidDocument(() => restoreWikitextRenderSnapshot({ ...value, ...change })).code,
+      ).toBe("INVALID_DOCUMENT");
+    }
   });
 
   it("rejects snapshots with malformed labels, headings or diagnostics", () => {

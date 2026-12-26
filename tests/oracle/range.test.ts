@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { WikitextSyntaxNode } from "@/parse";
 import { MINIMUM_CONFIG, ZH_CONFIG } from "../helpers/configs";
-import { compareRanges } from "../helpers/ranges";
+import { compareRanges, flattenSyntax } from "../helpers/ranges";
 import { parse } from "../helpers/parse";
 
 describe.each([
@@ -99,8 +99,10 @@ describe.each([
   it.each(cases)("$name", ({ source }) => {
     if (source === fileSize && config === MINIMUM_CONFIG) {
       // 录制样本把未注册函数的两个竖线当成了文件选项。完整调用只占一个字段。
-      const nodes = syntaxNodes(parse(source, { config }).syntax!);
-      expect(nodes.map(({ id, type, range }) => [id, type, range[0], range[1]])).toEqual([
+      const nodes = flattenSyntax(parse(source, { config }).syntax!);
+      expect(
+        nodes.map(({ path, node: { type, range } }) => [path, type, range[0], range[1]]),
+      ).toEqual([
         ["0", "root", 0, 48],
         ["0.0", "file", 0, 48],
         ["0.0.0", "link-target", 2, 12],
@@ -115,7 +117,7 @@ describe.each([
 });
 
 function syntaxNodes(node: WikitextSyntaxNode): WikitextSyntaxNode[] {
-  return [node, ...node.children.flatMap(syntaxNodes)];
+  return flattenSyntax(node).map((entry) => entry.node);
 }
 
 describe("source range regressions", () => {

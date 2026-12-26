@@ -91,6 +91,8 @@ const provider: WikitextTemplateProvider = {
 
 Expansion supports anonymous and named parameters, defaults, dynamic parameter names, and include tags. It hides `noinclude` content and keeps `includeonly` content. When `<onlyinclude>` and `</onlyinclude>` appear as a pair in that order, only the selected sections are included. Write both tags exactly as shown, with no changes in case, extra whitespace, or attributes.
 
+Leading and trailing ordinary spaces are trimmed from parameter names. Ideographic spaces, nonbreaking spaces, and form feeds are preserved. Use plain text for parameter names. Two independently written `<nowiki>` tags in a name will not match, even if their contents are identical.
+
 When passing an external link or ordinary HTML attribute containing an equals sign as a positional argument, supply the argument number explicitly, as in `{{Box|1=[https://example.org/?a=b label]}}`. Without `1=`, the equals sign in the URL separates a parameter name from its value. Equals signs inside internal links, `<ref>`, and `<nowiki>` do not split the outer argument.
 
 Expansion supports the following pure wikitext functions.
@@ -114,7 +116,7 @@ With the default `failureMode: "preserve"`, recognized calls that cannot be eval
 
 See [Expansion `/expand`](../api/expand.mdx) for function parameters, resource budgets, and error structures.
 
-Missing templates retain the call and a diagnostic by default. If the final expanded source cannot be parsed, the compiler returns the original parse snapshot with `fallback` status. `failureMode: "throw"` also throws for recoverable failures; budget overflows, cancellation, and incompatible parsers always fail. Preserved calls continue to render as default placeholders after fallback.
+Missing templates retain the call and a diagnostic by default. If the final expanded source cannot be parsed, the compiler returns the original parse snapshot with `fallback` status. By default, a local evaluation limit can leave a call intact. Exceeding hard limits such as page length or graph size fails compilation. Reaching the diagnostic cap only stops collection. Cancellation and incompatible parsers also stop compilation.
 
 Compilation handles calls in a deterministic order and does not fetch templates in unselected branches. Caches cover fetched results, template syntax programs, and page syntax compilation. See the [`/expand` API](../api/expand.mdx) for cache keys, batch sizes, concurrency, and source mapping.
 

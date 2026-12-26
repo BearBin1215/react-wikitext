@@ -54,6 +54,8 @@ const required = {
   "syntax-empty-parameters": ["compile", "build"],
   "syntax-file-aliases": ["compile", "build"],
   "syntax-file-parameters": ["compile", "build"],
+  "deep-parameters-150": ["compile", "parse"],
+  "deep-name-200-10000": ["compile", "parse"],
   "tables-references": ["prepare"],
   "provider-table-1k": ["copy"],
   "expand-repeated": [
@@ -111,6 +113,53 @@ if (!degraded || degraded.degraded !== true) {
 }
 if (!report.fixtures.some((fixture) => fixture.degraded === false)) {
   fail("no successful fixture recorded");
+}
+
+if (!Array.isArray(report.deepInputs)) {
+  fail("missing deep input sizes");
+}
+const sizes = new Map(report.deepInputs.map((row) => [row.name, row]));
+for (const [depth, innerChars] of [
+  [75, 1],
+  [150, 1],
+  [300, 1],
+  [100, 10_000],
+  [200, 10_000],
+  [400, 10_000],
+  [400, 5_000],
+  [400, 2_500],
+]) {
+  const parameters = innerChars === 1;
+  const name = parameters ? `deep-parameters-${depth}` : `deep-name-${depth}-${innerChars}`;
+  const row = sizes.get(name);
+  const sourceChars = depth * (parameters ? 6 : 7) + innerChars;
+  if (row?.depth !== depth || row.innerChars !== innerChars || row.sourceChars !== sourceChars) {
+    fail(`missing or inconsistent input sizes for ${name}`);
+  }
+  // 动态名称组只有最内层是静态名称，其余各层恰好引用一次内层调用。
+  if (
+    row.syntaxNamePartRanges !== (parameters ? 0 : depth - 1) ||
+    !Number.isSafeInteger(row.syntaxNamePartChars) ||
+    (parameters ? row.syntaxNamePartChars !== 0 : row.syntaxNamePartChars <= 0)
+  ) {
+    fail(`invalid nameParts sizes for ${name}`);
+  }
+  for (const key of [
+    "syntaxNodes",
+    "syntaxIdChars",
+    "syntaxTemplateNameChars",
+    "syntaxJsonBytes",
+    "semanticNodes",
+    "semanticIdChars",
+    "originSyntaxIdChars",
+    "semanticTemplateNameChars",
+    "displayNameChars",
+    "parsedJsonBytes",
+  ]) {
+    if (!Number.isSafeInteger(row[key]) || row[key] <= 0) {
+      fail(`invalid size ${name}.${key}`);
+    }
+  }
 }
 
 try {

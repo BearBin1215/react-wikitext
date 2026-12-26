@@ -60,15 +60,13 @@ function heading(ctx: ScanContext, start: number, end: number): Token | undefine
   if (level < 1) return undefined;
   const from = start + level;
   const to = closing - level;
-  const trail =
-    closing === trailEnd ? [text(source, closing, closing)] : content(closing, trailEnd);
   return node(
     "heading",
     start,
     trailEnd,
     [
       node("heading-title", from, to, content(from, to)),
-      node("heading-trail", closing, trailEnd, trail),
+      node("heading-trail", closing, trailEnd, content(closing, trailEnd)),
     ],
     { level },
   );

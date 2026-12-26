@@ -163,7 +163,6 @@ function extensionBody(
   if (mode === "raw") return [text(ctx.source, start, end)];
   if (selfClosing) return [];
   if (mode === "gallery") return gallery(ctx, start, end);
-  if (mode === "references" && start === end) return [text(ctx.source, start, end)];
   return content(start, end, mode);
 }
 

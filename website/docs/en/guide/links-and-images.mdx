@@ -44,9 +44,10 @@ Branch on the request's `kind`: `internal` identifies wiki pages; `external` and
 
 The following defaults also apply:
 
-- A link to the parse option `pageName` is rendered as a self-link without calling `resolveLink`, except in the `Special:` namespace.
+- A link to the parse option `pageName` is rendered as a self-link without calling `resolveLink`, except in the `Special:` namespace. With `capitalLinks: false`, `Demo` and `demo` are distinct pages.
 - A fragment without a page name, such as `[[#Section|Jump]]`, has no `page` and includes a `fragment`. Returning `undefined` keeps the local fragment in the current view.
-- Double-bracket links split at the first `#` or `%23`. Automatic labels decode percent escapes once and drop the leading colon. Explicit labels and resolver targets keep their encoding. In the example, `path` preserves existing escapes so `A%20B` stays `A%20B` instead of becoming `A%2520B`.
+- Double-bracket links split at the first top-level `#` or `%23`. Automatic labels drop the leading colon. Automatic labels, tooltips, and local fragments decode one layer of outer percent escapes, leaving unexpanded calls and language conversion rules intact. Explicit labels keep their encoding.
+- Resolver targets retain ordinary URL escapes. Complete HTML entities decode once, including encoded forms such as `%26amp%3B`. In the example, `path` preserves existing escapes so `A%20B` stays `A%20B` instead of becoming `A%2520B`.
 - A link label containing another link is split at the nested boundary to avoid invalid nested `<a>` elements. Reference markers remain separate navigation units.
 
 External links have no `target` by default and use `rel="nofollow"`. Set `policy.externalLinkTarget: "_blank"` to open them in a new window; the library adds `noopener noreferrer`. See the [prepare API](../api/prepare.mdx#security-policy) for relative-link defaults and policy merging.

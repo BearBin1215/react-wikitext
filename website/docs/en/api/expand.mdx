@@ -57,6 +57,7 @@ interface WikitextCompilerOptions {
   provider: WikitextTemplateProvider;
   cache?: { maxEntries?: number; maxBytes?: number };
   fetch?: { concurrency?: number; batchSize?: number };
+  profile?: WikitextStageSink;
   limits?: {
     maxSources?: number;
     maxSegments?: number;
@@ -73,7 +74,6 @@ interface WikitextCompileCallOptions {
   retainSyntax?: boolean;
   parseOptions?: Omit<WikitextParseOptions, "pageName">;
   budget?: WikitextCompileBudget;
-  profile?: WikitextStageSink;
 }
 ```
 
@@ -82,9 +82,9 @@ interface WikitextCompileCallOptions {
 | `failureMode`                     | `preserve`              | Defined recoverable failures keep source text and record diagnostics; `throw` fails fast |
 | `budget.maxDepth`                 | `40`                    | Evaluation depth limit, positive integer                                                 |
 | `budget.maxInvocations`           | `1000`                  | Evaluated call limit, non-negative safe integer                                          |
-| `budget.maxExpandedLength`        | parse `maxSourceLength` | Expanded source length limit                                                             |
-| `budget.maxTemplates`             | `5000`                  | Templates read per compilation                                                           |
-| `profile`                         | none                    | Stage timing sink (`WikitextStageSink`); omitted means no timing                         |
+| `budget.maxExpandedLength`        | parse `maxSourceLength` | Limits cumulative call output per round and final page length, capped by the parse limit |
+| `budget.maxTemplates`             | `5000`                  | Distinct titles per compilation, including misses, failed reads, and cache hits          |
+| `profile`                         | none                    | Optional timing sink set when creating the compiler                                      |
 | `cache.maxEntries` / `maxBytes`   | `500` / `16 MiB`        | Entry and byte bounded LRU                                                               |
 | `fetch.concurrency` / `batchSize` | `4` / `50`              | Concurrency cap and `getMany` batch size                                                 |
 
@@ -121,7 +121,8 @@ interface WikitextTemplateSnapshot {
 - `null` means missing; `undefined`, a wrong type, or a thrown error is treated as a fetch failure (`TEMPLATE_RESOLVE_FAILED`).
 - `createTemplateTableProvider` validates and copies once; update the table by creating a new version.
 - Remote providers own auth, redirects, site data, rate limits and I/O; the library never guesses site URLs.
-- `release` runs after each compilation; if that snapshot still backs a shared fetch, release waits until the fetch settles. `dispose` never destroys a host provider.
+- The signal passed to `open` only controls opening the snapshot. Use `request.signal` from `get` or `getMany` for reads.
+- The compiler calls `release` after compilation and shared reads finish. Cancellation can complete before asynchronous cleanup finishes. `dispose` leaves the host provider intact.
 
 ## Compilation result
 
@@ -146,9 +147,13 @@ interface WikitextCompilation {
 - `partial`: preserved calls, unresolved dependencies or visible supported-function errors.
 - `fallback`: the final semantic parse failed and the active snapshot uses the original LF source; `attemptedSourceId` points at the abandoned expanded source and attempted output spans are not rewritten.
 
-Diagnostics and the source graph live only on `snapshot`; the outer object describes status, source identities, dependencies and stats.
+`snapshot` contains the diagnostics and source graph. `stats` describes this compilation. `compiler.getStats()` returns cumulative statistics for the instance. If a template omits its own `revision`, its dependency version is derived from the provider snapshot revision and template content.
 
 ## Source graph and lookup
+
+`snapshot.graph` records the original and LF-normalized input, template sources and effective bodies, expanded output, source segments, and invocations.
+
+Each entry in `snapshot.graph.invocations` includes the call’s `sourceId`, `start`, and `end`. If expansion stops before a dynamic target is known, `invocation.name` can be an empty string. `outputs` lists each occurrence in output order, including preserved calls and zero-width outputs. A call unused in the result has an empty list. Use `getSpanText(snapshot.graph, invocation)` from `/ast` to read the full call from those three fields.
 
 ```ts
 import {
@@ -167,9 +172,9 @@ const nodes = findRenderedNodes(snapshot, {
 const position = getSourcePosition(snapshot.graph, span);
 ```
 
-- `WikitextMappingMatch.precision` is `exact` or `enclosing-invocation`; multi-hop composition never upgrades precision.
-- Every occurrence of a repeated template is returned; when the limit is reached `truncated` is `true`.
-- Deleted ranges and pure generated text produce no match; function results and other length-changing output use `enclosing-invocation`.
+- `exact` means both boundaries correspond. A whole CRLF maps to one LF. Neither half has an exact match on its own.
+- Queries prefer exact matches. An `enclosing-invocation` match fills a gap by identifying an entire call. It cannot locate individual characters. Set `includeCoarse: false` to exclude these matches.
+- `mapSourceSpan` and `locateRenderedNode` preserve repeated occurrences and return up to 64 matches by default. `findRenderedNodes` deduplicates by node, span, and precision and defaults to 128 results. Set `limit` to change the cap. `truncated: true` means more results exist.
 - `coverage` is `complete` when every input character maps, `partial` when some ranges remain unmapped, and `none` when no match is found.
 - Line and column data is derived from the owning source on demand.
 
@@ -181,7 +186,17 @@ Evaluation results do not depend on network completion order; `concurrency: 1` a
 
 ## Resource limits
 
-Source counts, segment counts, invocation records, diagnostics, total template source bytes and expanded text length all have independent caps. Exceeding a hard cap without a complete valid snapshot fails the whole compilation; text is never truncated and ranges are never fabricated.
+Set `limits` when creating the compiler. Each value must be a positive safe integer.
+
+| Field              | Default | What counts                                                                                                                                       |
+| ------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `maxSources`       | 4,096   | Text sources in the graph                                                                                                                         |
+| `maxSegments`      | 250,000 | Graph segments. The same cap applies separately to each intermediate output, counting text pieces and call occurrences, including zero-width ones |
+| `maxInvocations`   | 20,000  | Call records, independent of calls evaluated under `budget.maxInvocations`                                                                        |
+| `maxDiagnostics`   | 5,000   | Diagnostics retained. Collection stops at this cap                                                                                                |
+| `maxTemplateBytes` | 16 MiB  | Template sources accepted per compilation, at two bytes per UTF-16 code unit. The host limits network traffic                                     |
+
+Exceeding any cap in this table except the diagnostic count stops compilation.
 
 ## Errors
 

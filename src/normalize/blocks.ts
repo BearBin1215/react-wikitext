@@ -1,7 +1,6 @@
-import type { WikitextNode, WikitextRange, WikitextSyntaxNode } from "../ast/model";
-import { WikitextParseError } from "../ast/errors";
+import type { WikitextNode, WikitextRange, SyntaxRecord } from "../ast/model";
 import type { NormalizeBlockBuilder, NormalizeBlockOptions, NormalizeContext } from "./context";
-import { nodeLocation } from "./context";
+import { assertBlockDepth, nodeLocation } from "./context";
 import { normalizeList } from "./lists";
 import { normalizeTable } from "./tables";
 import {
@@ -16,7 +15,7 @@ import {
   type InlinePiece,
   type ParagraphFormat,
 } from "./inline";
-import { decodeText, splitTextLines } from "./text";
+import { splitTextLines } from "./text";
 import {
   BLOCK_EXT_TAGS,
   INLINE_EXT_TAGS,
@@ -30,23 +29,20 @@ import { isPreformattedLine } from "./preformatted";
 import { effectiveLines, isReferencesExtension } from "./lines";
 import { visibleSpans } from "./removed";
 import { SYNTAX_ONLY_TYPES } from "./syntax-types";
-import { childOfType, splitTarget, syntaxTextDecoded } from "./fields";
+import { childOfType } from "./fields";
+import { linkLiteral, readLinkTarget, splitTarget } from "./links";
 import { isBlockFile } from "./files";
 import { REFERENCE_SPACING, type ReferenceSpacing } from "../shared/referenceSpacing";
 
-function isStandaloneLine(source: string, node: WikitextSyntaxNode): boolean {
-  let start = node.range[0];
-  while (start > 0 && source[start - 1] !== "\n") {
-    start--;
+function isStandaloneLine(source: string, node: SyntaxRecord): boolean {
+  // 只检查相邻空白；同行模板彼此相邻时无需反复扫描整行。
+  for (let i = node.range[0] - 1; i >= 0 && source[i] !== "\n"; i--) {
+    if (!/\s/u.test(source[i]!)) return false;
   }
-  let end = node.range[1];
-  while (end < source.length && source[end] !== "\n") {
-    end++;
+  for (let i = node.range[1]; i < source.length && source[i] !== "\n"; i++) {
+    if (!/\s/u.test(source[i]!)) return false;
   }
-  return (
-    source.slice(start, node.range[0]).trim() === "" &&
-    source.slice(node.range[1], end).trim() === ""
-  );
+  return true;
 }
 
 function paragraphNode(context: NormalizeContext, children: readonly WikitextNode[]): WikitextNode {
@@ -55,7 +51,7 @@ function paragraphNode(context: NormalizeContext, children: readonly WikitextNod
   return { type: "paragraph", id: "", children: [...children], ...location };
 }
 
-function headingNode(context: NormalizeContext, node: WikitextSyntaxNode): WikitextNode {
+function headingNode(context: NormalizeContext, node: SyntaxRecord): WikitextNode {
   const title = childOfType(node, "heading-title");
   const pieces = trimInlinePieces(context, title?.children.map(syntaxPiece) ?? []);
   const rawLevel = typeof node.props.level === "number" ? node.props.level : 2;
@@ -69,22 +65,21 @@ function headingNode(context: NormalizeContext, node: WikitextSyntaxNode): Wikit
   };
 }
 
-function redirectNode(context: NormalizeContext, node: WikitextSyntaxNode): WikitextNode {
+function redirectNode(context: NormalizeContext, node: SyntaxRecord): WikitextNode {
   const targetNode = childOfType(node, "redirect-target");
   const targetLink = childOfType(targetNode, "link-target");
   const target = targetLink
-    ? syntaxTextDecoded(targetLink).trim()
-    : decodeText(context.source.slice(node.range[0], node.range[1]))
-        .replace(/^#redirect\s*:?\s*/iu, "")
-        .replace(/^\[\[|\]\]$/gu, "")
-        .trim();
-  const { page, fragment } = splitTarget(target);
+    ? readLinkTarget(context, targetLink)
+    : splitTarget(
+        linkLiteral(context.source.slice(node.range[0], node.range[1]))
+          .replace(/^#redirect\s*:?\s*/iu, "")
+          .replace(/^\[\[|\]\]$/gu, "")
+          .trim(),
+      );
   return {
     type: "redirect",
     id: "",
-    target,
-    ...(page === undefined ? {} : { page }),
-    ...(fragment === undefined ? {} : { fragment }),
+    ...target,
     ...nodeLocation(context, { syntax: node }),
   };
 }
@@ -96,7 +91,7 @@ interface SpecialResult {
 
 function standaloneNode(
   context: NormalizeContext,
-  node: WikitextSyntaxNode,
+  node: SyntaxRecord,
   depth: number,
   limit: number,
 ): WikitextNode | undefined {
@@ -121,9 +116,9 @@ function standaloneNode(
 
 function specialBlock(
   context: NormalizeContext,
-  node: WikitextSyntaxNode,
+  node: SyntaxRecord,
   index: number,
-  nodes: readonly WikitextSyntaxNode[],
+  nodes: readonly SyntaxRecord[],
   depth: number,
   limit: number,
   buildBlocks: NormalizeBlockBuilder,
@@ -282,7 +277,7 @@ function splitBufferAt(
 }
 
 /** 禁止标签对：整个标签对的内容被丢弃，不参与行级分段。 */
-function isBannedHtml(node: WikitextSyntaxNode): boolean {
+function isBannedHtml(node: SyntaxRecord): boolean {
   return node.type === "html" && classifyHtmlTag(htmlTagName(node)) === "banned";
 }
 
@@ -290,7 +285,7 @@ function isBannedHtml(node: WikitextSyntaxNode): boolean {
  * 节点是否属于行级分段结构：块级 HTML（含未配对的闭合标签）、块级扩展标签
  * 与块级文件。
  */
-function breaksParagraphLine(context: NormalizeContext, node: WikitextSyntaxNode): boolean {
+function breaksParagraphLine(context: NormalizeContext, node: SyntaxRecord): boolean {
   if (node.type === "html") {
     return !isBannedHtml(node) && (isBlockHtmlClosing(node) || isBlockHtmlStart(node));
   }
@@ -305,17 +300,12 @@ function breaksParagraphLine(context: NormalizeContext, node: WikitextSyntaxNode
 
 export function normalizeBlocks(
   context: NormalizeContext,
-  nodes: readonly WikitextSyntaxNode[],
+  nodes: readonly SyntaxRecord[],
   limit = context.source.length,
   depth = 0,
   options: NormalizeBlockOptions = {},
 ): WikitextNode[] {
-  if (depth > context.maxDepth) {
-    throw new WikitextParseError(
-      "SOURCE_TOO_COMPLEX",
-      `Block nesting depth exceeds the limit of ${context.maxDepth}.`,
-    );
-  }
+  assertBlockDepth(context, depth);
   const source = context.source;
   const documentRoot = depth === 0;
   const lines = effectiveLines(context, nodes, limit, options.lineStartOffset);
@@ -643,7 +633,7 @@ export function normalizeBlocks(
     contentLine();
   };
 
-  const pushTextPiece = (node: WikitextSyntaxNode, text: string, start: number): void => {
+  const pushTextPiece = (node: SyntaxRecord, text: string, start: number): void => {
     const last = buffer[buffer.length - 1];
     if (
       last &&
@@ -658,7 +648,7 @@ export function normalizeBlocks(
     buffer.push({ kind: "syntax", syntax: node, text, start });
   };
 
-  const addTextSpan = (node: WikitextSyntaxNode, start: number, end: number): void => {
+  const addTextSpan = (node: SyntaxRecord, start: number, end: number): void => {
     const text = source.slice(start, end);
     for (const segment of splitTextLines(text, start)) {
       if (cellFirstLineOpen && effectiveStart(segment.start) > firstLine) {
@@ -702,7 +692,7 @@ export function normalizeBlocks(
   };
 
   /** 按剥离区间切分后逐段处理文本；被剥离的换行不结束当前行。 */
-  const addText = (node: WikitextSyntaxNode, start: number, end: number): void => {
+  const addText = (node: SyntaxRecord, start: number, end: number): void => {
     for (const [from, to] of visibleSpans(start, end, lines.removed)) {
       addTextSpan(node, from, to);
     }

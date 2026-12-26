@@ -44,7 +44,8 @@ export class WikitextLruCache<Value> {
   }
 
   set(key: string, value: Value): void {
-    const size = this.sizeOf(value);
+    // 缺失项同样持有完整的缓存键，其中可能包含很长的模板标题。
+    const size = key.length * 2 + this.sizeOf(value);
     if (!Number.isSafeInteger(size) || size < 0) {
       return;
     }

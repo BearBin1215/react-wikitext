@@ -77,6 +77,19 @@ export function validateSyntaxTree(
     }
     if (!isRecord(props) || !Object.values(props).every(scalar))
       invalid("Invalid node properties.");
+    if (node.nameParts !== undefined) {
+      if (
+        (node.type !== "template-name" && node.type !== "link-target") ||
+        !Array.isArray(node.nameParts)
+      )
+        invalid("Invalid title parts.");
+      let cursor = start;
+      for (const part of node.nameParts) {
+        if (typeof part === "string") continue;
+        if (!within(part, cursor, end)) invalid("Invalid title range.");
+        cursor = part[1];
+      }
+    }
     if (!Array.isArray(attributes) || !Array.isArray(children))
       invalid("Expected attributes and children arrays.");
     for (const attribute of attributes) {

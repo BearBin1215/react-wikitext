@@ -185,6 +185,100 @@ describe("effective parse limits", () => {
 });
 
 describe("compiler caching", () => {
+  it.each([
+    [
+      ["test", "1", "2.3"],
+      ["test", "1.2", "3"],
+    ],
+    [
+      ["test\0scope", "v1", "r"],
+      ["test", "scope\0v1", "r"],
+    ],
+  ] as const)(
+    "keeps snapshot and template version fields distinct for %j and %j",
+    async (before, after) => {
+      let updated = false;
+      const compiler = createWikitextCompiler({
+        parser,
+        provider: {
+          key: "test",
+          open() {
+            const [key, revision, version] = updated ? after : before;
+            const source = updated ? "new" : "old";
+            return { key, revision, get: (title) => ({ title, source, revision: version }) };
+          },
+        },
+      });
+      const input = compileInput("{{T}}");
+      const first = await compiler.compile(input);
+      updated = true;
+      const next = await compiler.compile(input);
+      expect(first.snapshot.source).toBe("old");
+      expect(next.snapshot.source).toBe("new");
+      expect(next.dependencies).toMatchObject([{ revision: after[2], cached: false }]);
+      const sourceId = (graph: typeof next.snapshot.graph) =>
+        graph.sources.find((source) => source.role === "template")!.id;
+      expect(sourceId(next.snapshot.graph)).not.toBe(sourceId(first.snapshot.graph));
+      await compiler.dispose();
+    },
+  );
+
+  it("preserves dependency and graph order when only a later title is cached", async () => {
+    const provider = countingProvider({ "Template:A": "a", "Template:B": "b" });
+    const compiler = createWikitextCompiler({ parser, provider });
+    await compiler.compile(compileInput("{{B}}"));
+    const result = await compiler.compile(compileInput("{{A}}{{B}}"));
+    expect(result.dependencies).toMatchObject([
+      { title: "Template:A", cached: false },
+      { title: "Template:B", cached: true },
+    ]);
+    const templates = result.snapshot.graph.sources.filter(({ role }) => role === "template");
+    expect(templates.map(({ title }) => title)).toEqual(["Template:A", "Template:B"]);
+    expect(result.dependencies.map(({ revision }) => revision)).toEqual(
+      templates.map(({ revision }) => revision),
+    );
+    expect(result.stats).toMatchObject({ providerRequests: 1, programCompilations: 1 });
+    expect(compiler.getStats()).toMatchObject({ providerRequests: 2, programCompilations: 2 });
+    await compiler.dispose();
+  });
+
+  it("includes long negative lookup keys in the cache byte limit", async () => {
+    const compiler = createWikitextCompiler({
+      parser,
+      provider: countingProvider({}),
+      cache: { maxBytes: 64 },
+    });
+    await compiler.compile(compileInput("{{" + "X".repeat(128) + "}}"));
+    expect(compiler.getStats().fetch.entries).toBe(0);
+    await compiler.dispose();
+  });
+
+  it("charges each use of a trimmed argument even after a template cache hit", async () => {
+    const compiler = createWikitextCompiler({
+      parser,
+      provider: countingProvider({ "Template:T": "{{{x}}}{{{x}}}" }),
+    });
+    const input = compileInput("{{T|x=  {{padright:a|16|b}}  }}");
+    const exact = await compiler.compile(input, { budget: { maxExpandedLength: 80 } });
+    expect(exact.snapshot.source).toBe(("a" + "b".repeat(15)).repeat(2));
+    expect(
+      exact.snapshot.graph.invocations.find((call) => call.name === "padright")?.outputs,
+    ).toMatchObject([
+      { start: 0, end: 16 },
+      { start: 16, end: 32 },
+    ]);
+    const over = await compiler.compile(input, { budget: { maxExpandedLength: 47 } });
+    expect(over.stats.programCacheHits).toBe(1);
+    expect(over.snapshot.source).toBe(input.text);
+    expect(over.snapshot.graph.invocations).toMatchObject([
+      { kind: "template", status: "preserved" },
+      { kind: "argument", status: "expanded" },
+      { kind: "parserFunction", status: "expanded" },
+      { kind: "argument", status: "preserved", reason: "LENGTH_BUDGET_EXCEEDED" },
+    ]);
+    await compiler.dispose();
+  });
+
   it("reuses template programs across compiles of the same version", async () => {
     const compiler = createWikitextCompiler({
       parser,
@@ -264,6 +358,19 @@ describe("compiler caching", () => {
 });
 
 describe("compiler scheduling", () => {
+  it("counts missing and cached titles in the cumulative template budget", async () => {
+    const provider = countingProvider({ "Template:T": "{{A}}", "Template:A": "ok" });
+    const compiler = createWikitextCompiler({ parser, provider });
+    await compiler.compile(compileInput("{{Missing}}"));
+    await expect(
+      compiler.compile(compileInput("{{Missing}}{{T}}"), {
+        budget: { maxTemplates: 2 },
+      }),
+    ).rejects.toMatchObject({ code: "EXPANSION_BUDGET_EXCEEDED" });
+    expect(provider.getCalls).toEqual(["Template:Missing", "Template:T"]);
+    await compiler.dispose();
+  });
+
   it("retries a missing batch result instead of caching it as a missing template", async () => {
     const get = vi.fn(() => null);
     const getMany = vi
@@ -400,6 +507,75 @@ describe("compiler scheduling", () => {
 });
 
 describe("compiler source graph", () => {
+  it("keeps zero-width occurrences at the boundaries of trimmed argument values", async () => {
+    const provider = countingProvider({ "Template:E": "", "Template:T": "{{{k}}}{{{k}}}" });
+    const compiler = createWikitextCompiler({ parser, provider });
+    const { snapshot } = await compiler.compile(
+      compileInput("{{T|k= {{E}} x{{E}}y {{E}} }}{{#if:1|  {{E}}  |}}"),
+    );
+    expect(snapshot.source).toBe("xyxy");
+    expect(
+      snapshot.graph.invocations
+        .filter(({ name }) => name === "Template:E")
+        .map(({ outputs }) => outputs.map(({ start, end }) => [start, end])),
+    ).toEqual([
+      [
+        [0, 0],
+        [2, 2],
+      ],
+      [
+        [1, 1],
+        [3, 3],
+      ],
+      [
+        [2, 2],
+        [4, 4],
+      ],
+      [[4, 4]],
+    ]);
+    await compiler.dispose();
+  });
+
+  it("bounds repeated zero-width marks even in a discarded condition", async () => {
+    const provider = countingProvider({ "Template:D": "{{{1}}}".repeat(4), "Template:E": "" });
+    const compiler = createWikitextCompiler({ parser, provider, limits: { maxSegments: 50 } });
+    const options = { budget: { maxExpandedLength: 0 } };
+    const result = await compiler.compile(compileInput("{{D|{{E}}}}"), options);
+    expect(result.snapshot.source).toBe("");
+    const empty = result.snapshot.graph.invocations.find((call) => call.name === "Template:E");
+    expect(empty?.outputs).toHaveLength(4);
+    expect(empty?.outputs.every(({ start, end }) => start === 0 && end === 0)).toBe(true);
+    const repeated = "{{D|".repeat(5) + "{{E}}" + "}}".repeat(5);
+    await expect(
+      compiler.compile(compileInput("{{#if:" + repeated + "|x|}}"), options),
+    ).rejects.toMatchObject({ code: "SOURCE_GRAPH_TOO_LARGE" });
+    await compiler.dispose();
+  });
+
+  it("stops before requesting templates when there is no room for their invocation records", async () => {
+    const provider = countingProvider({});
+    const compiler = createWikitextCompiler({ parser, provider, limits: { maxInvocations: 1 } });
+    await expect(compiler.compile(compileInput("{{T}}{{U}}"))).rejects.toMatchObject({
+      code: "SOURCE_GRAPH_TOO_LARGE",
+    });
+    expect(provider.getCalls).toEqual([]);
+    await compiler.dispose();
+  });
+
+  it("applies the segment limit during page and template normalization, including in preserve mode", async () => {
+    const provider = countingProvider({ "Template:E": "", "Template:T": "a\r\nb" });
+    const compiler = createWikitextCompiler({ parser, provider, limits: { maxSegments: 2 } });
+    const result = await compiler.compile(compileInput("{{E}}"));
+    expect(result.stats.segmentCount).toBe(2);
+    await expect(compiler.compile(compileInput("a\r\nb"))).rejects.toMatchObject({
+      code: "SOURCE_GRAPH_TOO_LARGE",
+    });
+    await expect(compiler.compile(compileInput("{{T}}"))).rejects.toMatchObject({
+      code: "SOURCE_GRAPH_TOO_LARGE",
+    });
+    await compiler.dispose();
+  });
+
   it("keeps nested invocation records with scopes and outputs", async () => {
     const compiler = createWikitextCompiler({
       parser,
@@ -485,16 +661,18 @@ describe("provider contract", () => {
   });
 
   it("rejects a provider that returns a malformed snapshot", async () => {
+    const release = vi.fn();
     const compiler = createWikitextCompiler({
       parser,
       provider: {
         key: "test",
-        open: () => ({ key: "test" }) as unknown as WikitextTemplateSnapshot,
+        open: () => ({ key: "test", release }) as unknown as WikitextTemplateSnapshot,
       },
     });
     await expect(compiler.compile(compileInput("x"))).rejects.toMatchObject({
       code: "INVALID_PROVIDER",
     });
+    expect(release).toHaveBeenCalledTimes(1);
     await compiler.dispose();
   });
 });

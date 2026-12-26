@@ -3,10 +3,12 @@ import type {
   WikitextNode,
   WikitextOrigin,
   WikitextRange,
-  WikitextSyntaxNode,
+  SyntaxRecord,
 } from "../ast/model";
 import type { PositionIndex } from "../ast/position";
+import { WikitextParseError } from "../ast/errors";
 import type { WikitextSourceId } from "../ast/sourceGraph/types";
+import type { HtmlBoundaries } from "./html-pairing";
 
 /** 块级归一化选项；只有容器需要覆盖默认行为时传入。 */
 export interface NormalizeBlockOptions {
@@ -35,7 +37,7 @@ export interface NormalizeBlockOptions {
 
 /** 把一段源码语法节点归一化为块级语义节点；用于容器内的块级回落。 */
 export type NormalizeBlockBuilder = (
-  nodes: readonly WikitextSyntaxNode[],
+  nodes: readonly SyntaxRecord[],
   limit: number,
   depth: number,
   options?: NormalizeBlockOptions,
@@ -48,20 +50,32 @@ export interface NormalizeContext {
   readonly sourceId: WikitextSourceId;
   /** 源码行索引，供列表/块级行扫描共用。 */
   readonly positions: PositionIndex;
+  /** 本次构建期间配对的块级 HTML 标签，嵌套容器共用。 */
+  readonly htmlBoundaries: HtmlBoundaries;
   /** 块级嵌套深度预算；超过时抛 `SOURCE_TOO_COMPLEX`，不再静默截断。 */
   readonly maxDepth: number;
   /** 跨段重建的格式节点数可能随段数和嵌套深度相乘，在构建期间就要检查预算。 */
   readonly countReconstructedFormat: () => void;
   /** 首个显式目录标记，其所在行按块级结构处理。 */
-  readonly explicitToc: WikitextSyntaxNode | undefined;
+  readonly explicitToc: SyntaxRecord | undefined;
   /** 归一化阶段产生的诊断；由解析器工厂收集进快照。 */
   readonly diagnostics: WikitextDiagnostic[];
   /** 把当前容器内的源码节点按块级规则归一化。 */
   readonly buildBlocks: NormalizeBlockBuilder;
 }
 
+/** 独立块和直接嵌套的 HTML 容器共用同一个深度上限。 */
+export function assertBlockDepth(context: NormalizeContext, depth: number): void {
+  if (depth > context.maxDepth) {
+    throw new WikitextParseError(
+      "SOURCE_TOO_COMPLEX",
+      `Block nesting depth exceeds the limit of ${context.maxDepth}.`,
+    );
+  }
+}
+
 type NodeLocation =
-  | { readonly syntax: WikitextSyntaxNode }
+  | { readonly syntax: SyntaxRecord }
   | {
       readonly origin:
         | WikitextOrigin

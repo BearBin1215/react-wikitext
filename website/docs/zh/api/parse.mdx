@@ -71,7 +71,9 @@ interface WikitextParseOptions {
 
 有效预算按优先级合并：单次解析选项覆盖创建时 `defaults`，`defaults` 覆盖共享默认值。解析前统一把 CRLF / CR 归一化为 LF，预算在归一化后检查。预算必须是大于零的安全整数。`0`、负数、小数、`NaN` 与 `Infinity` 都会抛 `INVALID_CONFIG`。
 
-解析器在构建语义 AST 时使用源码语法树。仅在调试语法节点时启用 `retainSyntax`，以便在快照的 `syntax` 字段中查看这棵树。默认快照保留源码。有源码对应的语义节点通过 `origin` 记录 `sourceId` 与 `[start, end)`，可用 `getSourcePosition` 按需查询行列。自动生成的节点可能没有 `origin`。
+`parse()` 为换行归一化记录的来源片段最多为 250,000 个。超限时抛出 `SOURCE_TOO_COMPLEX`。
+
+需要调试语法节点时，启用 `retainSyntax` 即可在快照的 `syntax` 字段中查看源码语法树。默认快照保留源码。有源码对应的语义节点通过 `origin` 记录 `sourceId` 与 `[start, end)`，可用 `getSourcePosition` 按需查询行列。自动生成的节点可能没有 `origin`。
 
 ### resolveOptions
 

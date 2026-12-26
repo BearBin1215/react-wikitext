@@ -69,7 +69,7 @@ export function omitEmptyTableFillers(root: Root, diagnostics: WikitextDiagnosti
         tableOmitted += row.children.splice(index + 1).length;
       }
       if (tableOmitted > 0) {
-        // 插件重排后，路径式 id 只在当前工作树内有效。
+        // 插件重排后，节点 ID 只在当前工作树内有效。
         const location = meta.origin;
         diagnostics.push({
           code: "TABLE_FILLER_BUDGET_EXCEEDED",

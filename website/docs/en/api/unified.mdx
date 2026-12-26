@@ -83,9 +83,9 @@ processor.useWikitext(pluginForSemanticTree).useHast(pluginForHastTree);
 - `useWikitext`: runs on the semantic tree before HAST conversion; may add or remove semantic nodes.
 - `useHast`: runs after HAST conversion but before sanitization and finalization.
 
-Both methods return the processor for chaining. Each run uses the plugin lists registered when the run starts. A new plugin factory registered during a run takes effect on the next call.
+Both methods return the processor for chaining. Each run uses the plugin lists registered when the run starts. New and repeated registrations during a run take effect on the next call.
 
-You can register the same plugin factory in both stages with separate options. If you register it twice within one stage, the plugin runs once. When both options are plain objects, unified merges the second into the first in place. This can affect a run already in progress. Finish registering plugins before starting concurrent runs. Use separate processors and options objects for different configurations.
+You can register the same plugin factory in both stages with separate options. If you register it twice within one stage, the plugin runs once. Plain object options registered through plugin lists, `useWikitext`, or `useHast` merge according to unified rules without writing back to the host’s plain data. Use separate options when a plugin calls `this.use()` internally. Runs can still share objects and functions outside the merge. Isolate mutable state inside each plugin.
 
 ## Running and errors
 
@@ -95,7 +95,7 @@ await processor.run(source); // plugins may return a Promise
 ```
 
 - Plugin errors are wrapped in `WikitextPrepareError` with `code: "PREPARE_FAILED"`, `stage: "prepare"`, and the original error in `cause`.
-- The working tree structure, node count, and depth are validated before conversion; violations use `stage: "wikitext"`.
+- Before conversion, the processor checks the semantic tree for shared node objects, cycles, and node count or depth violations. These raise `PREPARE_FAILED` at the `wikitext` stage. Use a deep copy such as `structuredClone(node)` when duplicating a subtree.
 - The final stage always sanitizes and finalizes; dangerous tags, attributes, and unauthorized images injected by plugins never reach the snapshot.
 
 ## Reading snapshots inside plugins

@@ -80,7 +80,7 @@ export interface WikitextInvocation {
   readonly id: string;
   /** 调用类别。 */
   readonly kind: WikitextInvocationKind;
-  /** 调用的目标名；模板为模板名，解析器函数为函数名，参数为参数名。 */
+  /** 模板、解析器函数或参数的目标名。无法确定动态目标时为空字符串。 */
   readonly name: string;
   /** 词法作用域身份；参数 thunk 捕获它，循环检测按它计算。 */
   readonly scopeId: string;
@@ -94,7 +94,7 @@ export interface WikitextInvocation {
   readonly end: number;
   /** 调用状态：`expanded` 已展开输出，`preserved` 原文保留。 */
   readonly status: WikitextInvocationStatus;
-  /** 输出在展开结果中的全部出现位置；被保留时为空。 */
+  /** 调用输出在展开结果中的全部出现位置，含直接保留的原文。输出未被采用时为空。 */
   readonly outputs: readonly WikitextSourceSpan[];
   /** 被调用模板的规范化标题。 */
   readonly templateTitle?: string;

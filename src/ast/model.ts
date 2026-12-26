@@ -17,7 +17,7 @@ import type {
 /** 语义 AST 的版本号；恢复快照时用来拒绝不兼容的数据。 */
 export const AST_SCHEMA_VERSION = 4 as const;
 /** 源码语法树的版本号。 */
-export const SYNTAX_SCHEMA_VERSION = 2 as const;
+export const SYNTAX_SCHEMA_VERSION = 3 as const;
 /** 渲染快照的版本号，覆盖 HAST 与渲染元数据。 */
 export const RENDER_SCHEMA_VERSION = 5 as const;
 /** 编译封装的版本号，覆盖依赖清单与统计字段。 */
@@ -165,10 +165,21 @@ export interface WikitextSyntaxNode {
   readonly position: WikitextPosition;
   /** token 的标量属性。 */
   readonly props: Readonly<Record<string, WikitextPrimitive>>;
+  /** 动态 template-name 或 link-target 的规范名片段。字符串按原值读取，区间内连续空白和下划线合并为一个下划线。 */
+  readonly nameParts?: readonly (string | WikitextRange)[];
   /** token 携带的 HTML 属性。 */
   readonly attributes: readonly WikitextSyntaxAttribute[];
   /** 子节点。 */
   readonly children: readonly WikitextSyntaxNode[];
+}
+
+/** 正文归一化只读取区间。内置扫描器可省去公开调试树的逐节点行列坐标。 */
+export interface SyntaxRecord extends Omit<WikitextSyntaxNode, "position" | "children"> {
+  readonly children: readonly SyntaxRecord[];
+}
+
+export interface SyntaxRootRecord extends SyntaxRecord {
+  readonly type: "root";
 }
 
 /** 源码语法树的根节点。 */
@@ -211,7 +222,10 @@ interface WikitextParentBase<TType extends string> extends WikitextNodeBase<TTyp
 }
 
 /** 语义树根节点，子节点是文档级内容。 */
-export type WikitextRoot = WikitextParentBase<"root">;
+export type WikitextRoot = WikitextParentBase<"root"> & {
+  /** 站点是否按首字母大写规则比较标题。省略时按默认规则处理。 */
+  readonly capitalLinks?: boolean;
+};
 
 /** 段落。 */
 export type WikitextParagraph = WikitextParentBase<"paragraph">;

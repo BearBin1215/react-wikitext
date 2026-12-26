@@ -57,6 +57,7 @@ interface WikitextCompilerOptions {
   provider: WikitextTemplateProvider;
   cache?: { maxEntries?: number; maxBytes?: number };
   fetch?: { concurrency?: number; batchSize?: number };
+  profile?: WikitextStageSink;
   limits?: {
     maxSources?: number;
     maxSegments?: number;
@@ -73,7 +74,6 @@ interface WikitextCompileCallOptions {
   retainSyntax?: boolean;
   parseOptions?: Omit<WikitextParseOptions, "pageName">;
   budget?: WikitextCompileBudget;
-  profile?: WikitextStageSink;
 }
 ```
 
@@ -82,9 +82,9 @@ interface WikitextCompileCallOptions {
 | `failureMode`                     | `preserve`                   | 已定义的可恢复失败保留原文并记录诊断；`throw` 直接抛错 |
 | `budget.maxDepth`                 | `40`                         | 求值调用栈深度上限，正整数                             |
 | `budget.maxInvocations`           | `1000`                       | 实际进入求值的调用次数上限，非负安全整数               |
-| `budget.maxExpandedLength`        | 解析预算的 `maxSourceLength` | 展开后源码长度上限                                     |
-| `budget.maxTemplates`             | `5000`                       | 单次编译读取的模板数量上限                             |
-| `profile`                         | 无                           | 阶段计时接收器 `WikitextStageSink`；省略时不计量       |
+| `budget.maxExpandedLength`        | 解析预算的 `maxSourceLength` | 同时限制每轮调用累计输出与最终整页长度，最多为解析上限 |
+| `budget.maxTemplates`             | `5000`                       | 单次编译按标题去重，含缺失、获取失败和缓存命中         |
+| `profile`                         | 无                           | 创建编译器时指定的阶段计时接收器，省略时不计量         |
 | `cache.maxEntries` / `maxBytes`   | `500` / `16 MiB`             | 条目与字节双重 LRU                                     |
 | `fetch.concurrency` / `batchSize` | `4` / `50`                   | 并发上限与 `getMany` 批大小                            |
 
@@ -121,7 +121,8 @@ interface WikitextTemplateSnapshot {
 - `null` 表示明确不存在；`undefined`、类型不符或抛出异常都按获取失败处理（`TEMPLATE_RESOLVE_FAILED`）。
 - `createTemplateTableProvider` 在构造时校验并复制一次，后续编译复用；更新表要构造新版本。
 - 远程 provider 负责鉴权、重定向、站点数据、限流与 I/O；库不猜测站点 URL。
-- `release` 会在每次编译结束后调用；如果该快照仍有共享获取任务在运行，则等任务结束后再释放。`dispose` 不销毁宿主提供的 provider。
+- `open` 的信号仅用于打开快照。读取模板时使用 `get` 或 `getMany` 收到的 `request.signal`。
+- 快照在编译和共享读取结束后通过 `release` 释放。取消编译时无需等待异步释放完成。`dispose` 不销毁宿主提供的 provider。
 
 ## 编译结果
 
@@ -146,11 +147,13 @@ interface WikitextCompilation {
 - `partial`：有保留调用、未解决依赖或受支持函数产生的可见错误结果。
 - `fallback`：最终语义解析失败，活动快照使用原始 LF 源码；`attemptedSourceId` 指向被放弃的展开源，尝试展开的输出范围不会被改写。
 
-诊断与来源图只保存在 `snapshot`，外层只描述状态、源码身份、依赖与统计。
+诊断与来源图保存在 `snapshot`。`stats` 描述本次编译，`compiler.getStats()` 返回实例累计统计。若模板未提供独立的 `revision`，依赖版本由提供方快照版本和模板内容派生。
 
 ## 来源图与定位
 
 `snapshot.graph` 登记输入原文、LF 文本、模板原文、有效正文与展开结果，以及片段关系与调用记录。
+
+`snapshot.graph.invocations` 中的每条记录都保留了调用的 `sourceId`、`start` 和 `end`。如果展开在确定动态目标之前停止，`invocation.name` 可能是空字符串。`outputs` 按顺序列出实际出现在结果中的区间，包括保留的原文与零宽输出。未用于输出的调用没有对应区间。使用 `/ast` 的 `getSpanText(snapshot.graph, invocation)` 即可按这三个字段读取完整的调用原文。
 
 ```ts
 import {
@@ -169,9 +172,9 @@ const nodes = findRenderedNodes(snapshot, {
 const position = getSourcePosition(snapshot.graph, span);
 ```
 
-- `WikitextMappingMatch.precision` 为 `exact` 或 `enclosing-invocation`；多阶段组合不会提升精度。
-- 重复模板出现位置全部返回，不任选第一个；达到上限时 `truncated` 为 `true`。
-- 被删除范围与纯生成文本没有对应关系；函数结果与其他长度变化的输出使用 `enclosing-invocation`。
+- `exact` 表示边界可以精确对应。完整的 CRLF 可映射到一个 LF，单独选择其中一个字符没有精确对应。
+- 查询优先返回精确匹配。缺口可用 `enclosing-invocation` 定位到整个调用，不能据此推算字符位置。设置 `includeCoarse: false` 可排除这些结果。
+- `mapSourceSpan` 和 `locateRenderedNode` 保留重复出现的位置，默认最多返回 64 项。`findRenderedNodes` 对同一节点、范围和精度去重，默认最多返回 128 项。用 `limit` 调整上限，`truncated: true` 表示还有结果未返回。
 - `coverage` 为 `complete` 表示输入全部映射，`partial` 表示仍有未映射范围，`none` 表示没有匹配。
 - 行列坐标由所属文本源按需计算，不与 span 分别存储。
 
@@ -183,7 +186,17 @@ const position = getSourcePosition(snapshot.graph, span);
 
 ## 资源上限
 
-来源数量、片段数量、调用记录、诊断数量、模板源码总量与展开文本长度都有独立上限。超过硬上限且不能生成完整有效快照时整次编译失败，不截断文本或伪造来源。
+创建编译器时可通过 `limits` 设置以下上限，均为正安全整数。
+
+| 字段               | 默认值  | 计量方式                                                                             |
+| ------------------ | ------- | ------------------------------------------------------------------------------------ |
+| `maxSources`       | 4,096   | 来源图中的文本源数量                                                                 |
+| `maxSegments`      | 250,000 | 来源图片段数。每份中间输出也分别受此上限约束，文本片段和调用位置各计一次，含零宽位置 |
+| `maxInvocations`   | 20,000  | 调用记录数，独立于 `budget.maxInvocations` 的求值次数                                |
+| `maxDiagnostics`   | 5,000   | 最多保留的诊断数，达到上限后停止收集                                                 |
+| `maxTemplateBytes` | 16 MiB  | 单次编译接纳的模板原文总量，每个 UTF-16 码元计两字节。网络流量由宿主限制             |
+
+除诊断外，超过表中上限会终止编译。
 
 ## 错误
 

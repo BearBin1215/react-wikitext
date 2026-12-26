@@ -46,32 +46,32 @@ All four classes are the same definitions, so `instanceof` works across entries;
 
 ## Error codes
 
-| Code                        | Stage           | Trigger                                                             |
-| --------------------------- | --------------- | ------------------------------------------------------------------- |
-| `SOURCE_TOO_LONG`           | Parse           | Normalized source exceeds the length budget                         |
-| `SOURCE_TOO_COMPLEX`        | Parse           | Syntax or semantic tree exceeds node/depth budgets                  |
-| `INVALID_CONFIG`            | Parse           | Site config or budget fields are invalid                            |
-| `PARSE_FAILED`              | Parse           | Syntax parsing or semantic construction failed                      |
-| `PARSER_UNAVAILABLE`        | Parse           | A custom adapter reported an unavailable parser                     |
-| `PREPARE_FAILED`            | Prepare         | Options, plugins, handlers, or budgets fail validation              |
-| `ASYNC_PLUGIN_IN_SYNC_PATH` | Prepare         | A synchronous entry encountered an async plugin                     |
-| `INVALID_DOCUMENT`          | Restore/Prepare | Snapshot structure, version, root, or budgets are invalid           |
-| `INVALID_EXPAND_OPTIONS`    | Expand          | Compile options or budget fields are invalid                        |
-| `INCOMPATIBLE_PARSER`       | Expand          | The injected parser cannot support expansion                        |
-| `TEMPLATE_NOT_FOUND`        | Expand          | The template does not exist                                         |
-| `TEMPLATE_RESOLVE_FAILED`   | Expand          | The provider failed or returned an invalid type                     |
-| `TEMPLATE_PARSE_FAILED`     | Expand          | The template source could not be compiled                           |
-| `TEMPLATE_LOOP`             | Expand          | The template body recurses along its lexical ancestor path          |
-| `UNSUPPORTED_CALL`          | Expand          | Unsupported function, Lua, or transclusion modifier                 |
-| `UNRESOLVED_DEPENDENCY`     | Expand          | Demand rounds do not converge or an argument cannot resolve         |
-| `EXPANSION_BUDGET_EXCEEDED` | Expand          | Invocation or template count exceeds the budget                     |
-| `EXPANSION_TOO_LARGE`       | Expand          | Expanded or preserved source exceeds the length limit               |
-| `FINAL_PARSE_FAILED`        | Expand          | Expanded source cannot be parsed again (`failureMode: "throw"`)     |
-| `SOURCE_GRAPH_TOO_LARGE`    | Expand          | Source graph exceeds source, segment, or invocation limits          |
-| `INVALID_PROVIDER`          | Expand          | The provider did not return a valid template snapshot               |
-| `INVALID_PREVIEW_OPTIONS`   | Preview         | Preview debounce, request identity, or executor options are invalid |
-| `ABORTED`                   | Expand          | Cancelled through `AbortSignal`                                     |
-| `DISPOSED`                  | Lifecycle       | The compiler or worker was used after disposal                      |
+| Code                        | Stage           | Trigger                                                                                                           |
+| --------------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `SOURCE_TOO_LONG`           | Parse           | Normalized source exceeds the length budget                                                                       |
+| `SOURCE_TOO_COMPLEX`        | Parse           | Syntax or semantic tree exceeds node or depth limits, or line ending normalization exceeds the source segment cap |
+| `INVALID_CONFIG`            | Parse           | Site config or budget fields are invalid                                                                          |
+| `PARSE_FAILED`              | Parse           | Syntax parsing or semantic construction failed                                                                    |
+| `PARSER_UNAVAILABLE`        | Parse           | A custom adapter reported an unavailable parser                                                                   |
+| `PREPARE_FAILED`            | Prepare         | Options, plugins, handlers, or budgets fail validation                                                            |
+| `ASYNC_PLUGIN_IN_SYNC_PATH` | Prepare         | A synchronous entry encountered an async plugin                                                                   |
+| `INVALID_DOCUMENT`          | Restore/Prepare | Snapshot structure, version, root, or budgets are invalid                                                         |
+| `INVALID_EXPAND_OPTIONS`    | Expand          | Compile options or budget fields are invalid                                                                      |
+| `INCOMPATIBLE_PARSER`       | Expand          | The injected parser cannot support expansion                                                                      |
+| `TEMPLATE_NOT_FOUND`        | Expand          | The template does not exist                                                                                       |
+| `TEMPLATE_RESOLVE_FAILED`   | Expand          | The provider failed or returned an invalid type                                                                   |
+| `TEMPLATE_PARSE_FAILED`     | Expand          | The template source could not be compiled                                                                         |
+| `TEMPLATE_LOOP`             | Expand          | The template body recurses along its lexical ancestor path                                                        |
+| `UNSUPPORTED_CALL`          | Expand          | Unsupported function, Lua, or transclusion modifier                                                               |
+| `UNRESOLVED_DEPENDENCY`     | Expand          | Demand rounds do not converge or an argument cannot resolve                                                       |
+| `EXPANSION_BUDGET_EXCEEDED` | Expand          | Invocation or template count exceeds the budget                                                                   |
+| `EXPANSION_TOO_LARGE`       | Expand          | Template source bytes, expanded text, or preserved text exceeds its limit                                         |
+| `FINAL_PARSE_FAILED`        | Expand          | Expanded source cannot be parsed again (`failureMode: "throw"`)                                                   |
+| `SOURCE_GRAPH_TOO_LARGE`    | Expand          | Source, segment, or call record limit exceeded in the graph, or too many intermediate output segments             |
+| `INVALID_PROVIDER`          | Expand          | The provider did not return a valid template snapshot                                                             |
+| `INVALID_PREVIEW_OPTIONS`   | Preview         | Preview debounce, request identity, or executor options are invalid                                               |
+| `ABORTED`                   | Expand          | Cancelled through `AbortSignal`                                                                                   |
+| `DISPOSED`                  | Lifecycle       | The compiler or worker was used after disposal                                                                    |
 
 The default `failureMode: "preserve"` keeps failed calls and records diagnostics, with a `partial` compilation status; `failureMode: "throw"` turns the recoverable failures above into throws. Original parse failures, hard resource limits, cancellation, and incompatible parsers always fail regardless of `failureMode`.
 

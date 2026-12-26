@@ -71,7 +71,9 @@ interface WikitextParseOptions {
 
 Effective budgets merge by precedence: per-call options override factory `defaults`, and `defaults` override the shared defaults. CRLF / CR is normalized to LF before parsing, and budgets are checked after normalization. Budgets must be positive safe integers. `0`, negative numbers, fractions, `NaN`, and `Infinity` all throw `INVALID_CONFIG`.
 
-The parser uses the syntax tree to build the semantic AST. Enable `retainSyntax` to inspect the tree in the snapshot’s `syntax` field when debugging. The default snapshot keeps the source. Semantic nodes that map to source text carry an `origin` with a `sourceId` and a `[start, end)` range. Use `getSourcePosition` to look up line and column numbers on demand. Generated nodes may omit `origin`.
+`parse()` allows up to 250,000 source segments for line ending normalization. Exceeding this cap raises `SOURCE_TOO_COMPLEX`.
+
+Enable `retainSyntax` to inspect the source syntax tree in the snapshot’s `syntax` field when debugging. The default snapshot keeps the source. Semantic nodes that map to source text carry an `origin` with a `sourceId` and a `[start, end)` range. Use `getSourcePosition` to look up line and column numbers on demand. Generated nodes may omit `origin`.
 
 ### resolveOptions
 

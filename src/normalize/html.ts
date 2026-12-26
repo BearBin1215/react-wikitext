@@ -1,4 +1,4 @@
-import type { WikitextSyntaxNode } from "../ast/model";
+import type { SyntaxRecord } from "../ast/model";
 import {
   BANNED_HTML_TAGS,
   BLOCK_HTML_TAGS,
@@ -29,15 +29,15 @@ export function classifyHtmlTag(tag: string): HtmlKind {
   return "unknown";
 }
 
-export function htmlTagName(node: WikitextSyntaxNode): string {
+export function htmlTagName(node: SyntaxRecord): string {
   return typeof node.props.name === "string" ? node.props.name.toLowerCase() : "";
 }
 
-export function isClosingHtml(node: WikitextSyntaxNode): boolean {
+export function isClosingHtml(node: SyntaxRecord): boolean {
   return node.props.closing === true;
 }
 
-export function isSelfClosingHtml(node: WikitextSyntaxNode): boolean {
+export function isSelfClosingHtml(node: SyntaxRecord): boolean {
   return node.props.selfClosing === true;
 }
 
@@ -64,7 +64,7 @@ export function trackBannedTag(
 }
 
 /** 开标签是否按块级 HTML 处理；闭合标签与行内、未知标签返回 false。 */
-export function isBlockHtmlStart(node: WikitextSyntaxNode): boolean {
+export function isBlockHtmlStart(node: SyntaxRecord): boolean {
   if (node.type !== "html" || isClosingHtml(node)) {
     return false;
   }
@@ -74,7 +74,7 @@ export function isBlockHtmlStart(node: WikitextSyntaxNode): boolean {
 }
 
 /** 闭合标签是否按块级 HTML 处理；行级分段与未配对闭合标签共用这一判断。 */
-export function isBlockHtmlClosing(node: WikitextSyntaxNode): boolean {
+export function isBlockHtmlClosing(node: SyntaxRecord): boolean {
   return (
     node.type === "html" && isClosingHtml(node) && classifyHtmlTag(htmlTagName(node)) === "block"
   );

@@ -1,19 +1,19 @@
+import { sourceGraphOverflow } from "./graph";
+import { normalizeSource } from "../source";
 import { trimEndAscii, trimStartAscii } from "../../shared/whitespace";
-import type { WikitextMappingPrecision, WikitextSourceSpan } from "./types";
+import type { WikitextSourceSpan } from "./types";
 
 /**
  * 求值输出的一个片段。
  *
  * `source` 与 `text` 等长时表示可逐字符对应的来源；文本经过函数转换后
- * 不再保留 `source`，改用 `anchor` 关联产生结果的调用位置。
+ * 不再保留 `source`，产生结果的调用由输出标记关联。
  */
 interface WikitextOutputPiece {
   readonly text: string;
   /** 仅在求值期间标识受保护片段。重复读取同一实参须保留相同身份。 */
   readonly rawId?: symbol;
   readonly source?: WikitextSourceSpan;
-  readonly anchor?: WikitextSourceSpan;
-  readonly precision: WikitextMappingPrecision;
   readonly invocationId?: string;
 }
 
@@ -63,37 +63,18 @@ export function literalOutput(
     return EMPTY_OUTPUT;
   }
   return {
-    pieces: [{ text, source: span, precision: "exact", rawId }],
+    pieces: [{ text, source: span, rawId }],
     marks: [],
     unresolved: false,
   };
 }
 
-/**
- * 生成内容的输出；不伪造来源范围，只保留产生它的调用位置。
- * @param text 生成文本。
- * @param anchor 产生结果的调用或节点范围。
- */
-export function generatedOutput(
-  text: string,
-  anchor: WikitextSourceSpan,
-  rawId?: symbol,
-): WikitextOutput {
-  if (!text) {
-    return EMPTY_OUTPUT;
-  }
-  return {
-    pieces: [
-      {
-        text,
-        anchor,
-        rawId,
-        precision: "enclosing-invocation",
-      },
-    ],
-    marks: [],
-    unresolved: false,
-  };
+/** 生成内容没有逐字符来源，所属调用的标记已经提供完整的粗粒度映射。 */
+export function generatedOutput(text: string, rawId?: symbol): WikitextOutput {
+  if (!text) return EMPTY_OUTPUT;
+  // 函数（如 #urldecode）可以生成 CR。计量前在片段内归一，不能吞掉下一片段的 LF。
+  const value = text.includes("\r") ? normalizeSource(text, text.length).source : text;
+  return { pieces: [{ text: value, rawId }], marks: [], unresolved: false };
 }
 
 /** 在同源且相邻时合并片段，避免片段数量随纯文本膨胀。 */
@@ -109,11 +90,8 @@ function appendPiece(pieces: WikitextOutputPiece[], piece: WikitextOutputPiece):
   if (
     previous &&
     previous.invocationId === piece.invocationId &&
-    previous.precision === piece.precision &&
     previous.source === undefined &&
-    piece.source === undefined &&
-    previous.anchor === undefined &&
-    piece.anchor === undefined
+    piece.source === undefined
   ) {
     pieces[pieces.length - 1] = { ...previous, text: previous.text + piece.text };
     return;
@@ -121,8 +99,6 @@ function appendPiece(pieces: WikitextOutputPiece[], piece: WikitextOutputPiece):
   if (
     previous &&
     previous.invocationId === piece.invocationId &&
-    previous.precision === "exact" &&
-    piece.precision === "exact" &&
     previous.source !== undefined &&
     piece.source !== undefined &&
     previous.source.sourceId === piece.source.sourceId &&
@@ -138,34 +114,33 @@ function appendPiece(pieces: WikitextOutputPiece[], piece: WikitextOutputPiece):
   pieces.push(piece);
 }
 
-/** 顺序拼接多段输出，并按偏移修正调用标记。 */
-export function concatOutputs(outputs: readonly WikitextOutput[]): WikitextOutput {
-  let pieces: WikitextOutputPiece[] | undefined;
-  let marks: WikitextOutputMark[] | undefined;
-  let unresolved: WikitextOutput["unresolved"] = false;
-  let offset = 0;
-  for (const output of outputs) {
-    if (output.pieces.length > 0) {
-      pieces ??= [];
-      for (const piece of output.pieces) {
-        appendPiece(pieces, piece);
-      }
+/** 边求值边拼接，避免重复实参先生成全部子数组，再在最后一刻检查来源图上限。 */
+export class OutputBuffer implements WikitextOutput {
+  readonly pieces: WikitextOutputPiece[] = [];
+  readonly marks: WikitextOutputMark[] = [];
+  unresolved: WikitextOutput["unresolved"] = false;
+  private length = 0;
+
+  constructor(private readonly maxSegments: number) {}
+
+  append(output: WikitextOutput): void {
+    // 每个调用出现位置都会生成一个映射，即使输出长度为零也须提前计入。
+    const available = this.maxSegments - this.marks.length - output.marks.length;
+    if (this.pieces.length > available) throw sourceGraphOverflow("segment", this.maxSegments);
+    const offset = this.length;
+    for (const piece of output.pieces) {
+      appendPiece(this.pieces, piece);
+      if (this.pieces.length > available) throw sourceGraphOverflow("segment", this.maxSegments);
+      this.length += piece.text.length;
     }
-    if (output.marks.length > 0) {
-      marks ??= [];
-      for (const mark of output.marks) {
-        marks.push({ ...mark, start: mark.start + offset, end: mark.end + offset });
-      }
+    for (const mark of output.marks) {
+      this.marks.push(
+        offset ? { ...mark, start: mark.start + offset, end: mark.end + offset } : mark,
+      );
     }
     // 同一表达式仍在等待模板时，先完成本轮获取，再判断保留调用的影响。
-    if (output.unresolved && unresolved !== "pending") unresolved = output.unresolved;
-    offset += outputLength(output);
+    if (output.unresolved && this.unresolved !== "pending") this.unresolved = output.unresolved;
   }
-  return {
-    pieces: pieces ?? [],
-    marks: marks ?? [],
-    unresolved,
-  };
 }
 
 /** 裁剪参数时同步收缩来源范围。 */
@@ -174,7 +149,6 @@ export function trimOutput(output: WikitextOutput): WikitextOutput {
   const leftTrimmed = trimStartAscii(text);
   const trimmed = trimEndAscii(leftTrimmed);
   if (trimmed === text) return output;
-  if (!trimmed) return { ...EMPTY_OUTPUT, unresolved: output.unresolved };
   const start = text.length - leftTrimmed.length;
   const end = start + trimmed.length;
   const pieces: WikitextOutputPiece[] = [];
@@ -205,24 +179,29 @@ export function trimOutput(output: WikitextOutput): WikitextOutput {
       appendPiece(pieces, { ...piece, text: slice });
     }
   }
-  // 裁剪会移动内容，调用标记必须跟着平移，否则输出出现位置会指向错误范围。
-  const marks = output.marks
-    .map((mark) => ({
-      ...mark,
-      start: Math.max(0, mark.start - start),
-      end: Math.min(trimmed.length, Math.max(0, mark.end - start)),
-    }))
-    .filter((mark) => mark.end > mark.start);
+  // 空调用即使位于被裁掉的空白中也有出现位置，收束到最近的输出边界。
+  const marks: WikitextOutputMark[] = [];
+  for (const mark of output.marks) {
+    const from = Math.min(trimmed.length, Math.max(0, mark.start - start));
+    const to = Math.min(trimmed.length, Math.max(0, mark.end - start));
+    if (from < to || mark.start === mark.end) marks.push({ ...mark, start: from, end: to });
+  }
   return { pieces, marks, unresolved: output.unresolved };
 }
 
-/** 给所有片段补上调用标记；用于把结果归属到产生它的调用。 */
-export function tagInvocation(output: WikitextOutput, invocationId: string): WikitextOutput {
-  if (output.pieces.length === 0) {
-    return output;
+/** 登记本次调用的完整输出范围，并为尚未归属子调用的片段补上调用标记。 */
+export function tagInvocation(
+  output: WikitextOutput,
+  invocationId: string,
+  length: number,
+  maxSegments: number,
+): WikitextOutput {
+  if (output.pieces.length + output.marks.length >= maxSegments) {
+    throw sourceGraphOverflow("segment", maxSegments);
   }
   return {
-    ...output,
+    unresolved: output.unresolved,
+    marks: [{ invocationId, start: 0, end: length }, ...output.marks],
     pieces: output.pieces.map((piece) =>
       piece.invocationId === undefined ? { ...piece, invocationId } : piece,
     ),

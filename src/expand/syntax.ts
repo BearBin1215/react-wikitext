@@ -19,30 +19,6 @@ const RAW_EXTENSION_NAMES = new Set([
   "graph",
 ]);
 
-/** 完整注释可以跨输出片段。未闭合注释只延伸到所在片段末尾，不能吞掉调用方的后文。 */
-export function stripComments(value: string | readonly string[]): string {
-  const text = typeof value === "string" ? value : value.join("");
-  let open = text.indexOf("<!--");
-  if (open < 0) return text;
-  const lastClose = text.lastIndexOf("-->");
-  let cursor = 0;
-  let result = "";
-  let part = 0;
-  let boundary = 0;
-  while (open >= 0) {
-    result += text.slice(cursor, open);
-    if (lastClose >= open + 4) {
-      cursor = text.indexOf("-->", open + 4) + 3;
-    } else {
-      if (typeof value === "string") return result;
-      while (boundary < open + 4) boundary += value[part++]!.length;
-      cursor = boundary;
-    }
-    open = text.indexOf("<!--", cursor);
-  }
-  return result + text.slice(cursor);
-}
-
 export function findChild(
   node: WikitextSyntaxNode | WikitextSyntaxRoot,
   type: string,
@@ -50,10 +26,41 @@ export function findChild(
   return node.children.find((child) => child.type === type);
 }
 
-export function isCallNode(node: WikitextSyntaxNode): boolean {
+function isCallNode(node: WikitextSyntaxNode): boolean {
   return node.type === "template" || node.type === "magic-word" || node.type === "arg";
 }
 
 export function isRawExtension(name: string): boolean {
   return RAW_EXTENSION_NAMES.has(name.toLowerCase());
+}
+
+export function isRawNode(node: WikitextSyntaxNode): boolean {
+  return (
+    node.type === "ext" && typeof node.props.name === "string" && isRawExtension(node.props.name)
+  );
+}
+
+/**
+ * 按源码顺序迭代当前作用域的调用与受保护标签，其余内容直接从原文复制。
+ * 普通标记的嵌套深度不能跨模板累加到 JavaScript 调用栈。调用的子树由求值器按需读取。
+ */
+export function* evaluationNodes(
+  node: WikitextSyntaxNode | WikitextSyntaxRoot,
+): IterableIterator<WikitextSyntaxNode> {
+  const stack = [{ children: node.children, index: 0 }];
+  while (stack.length) {
+    const current = stack.at(-1)!;
+    const child = current.children[current.index++];
+    if (!child) {
+      stack.pop();
+    } else if (isCallNode(child) || isRawNode(child)) {
+      yield child;
+    } else if (child.type !== "comment" && child.children.length) {
+      stack.push({ children: child.children, index: 0 });
+    }
+  }
+}
+
+export function needsEvaluation(node: WikitextSyntaxNode): boolean {
+  return node.children.length > 0 && !evaluationNodes(node).next().done;
 }

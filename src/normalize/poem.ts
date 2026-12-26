@@ -1,4 +1,4 @@
-import type { WikitextAttribute, WikitextNode, WikitextSyntaxNode } from "../ast/model";
+import type { WikitextAttribute, WikitextNode, SyntaxRecord } from "../ast/model";
 import type { NormalizeContext } from "./context";
 import { nodeLocation } from "./context";
 import { normalizeInlinePieces, trimInlinePieces, type InlinePiece } from "./inline";
@@ -141,7 +141,7 @@ function addPoemBreaks(
   return result;
 }
 
-function listMarkerOnLine(children: readonly WikitextSyntaxNode[], line: PoemLine): number {
+function listMarkerOnLine(children: readonly SyntaxRecord[], line: PoemLine): number {
   return children.findIndex(
     (child) => child.type === "list" && child.range[0] >= line.start && child.range[0] < line.end,
   );
@@ -149,7 +149,7 @@ function listMarkerOnLine(children: readonly WikitextSyntaxNode[], line: PoemLin
 
 function headingLine(
   context: NormalizeContext,
-  children: readonly WikitextSyntaxNode[],
+  children: readonly SyntaxRecord[],
   line: PoemLine,
   depth: number,
   limit: number,
@@ -195,11 +195,7 @@ function headingLine(
  * 去掉内容开头与结尾的一个换行，其余换行转成 `<br>`，
  * 但紧跟在仅含水平线标记的行之后，换行不转。
  */
-function poemLines(
-  context: NormalizeContext,
-  inner: WikitextSyntaxNode,
-  limit: number,
-): PoemLine[] {
+function poemLines(context: NormalizeContext, inner: SyntaxRecord, limit: number): PoemLine[] {
   const { source } = context;
   let start = inner.range[0];
   let end = Math.min(inner.range[1], limit);
@@ -248,7 +244,7 @@ function indentedSpan(
  */
 export function poemChildren(
   context: NormalizeContext,
-  inner: WikitextSyntaxNode,
+  inner: SyntaxRecord,
   depth: number,
   limit: number,
 ): WikitextNode[] {

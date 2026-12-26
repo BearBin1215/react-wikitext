@@ -115,6 +115,9 @@ describe("parse budgets", () => {
   it.each([
     ["", 2],
     ["{{T|}}", 8],
+    ["{{T||=|a=}}", 18],
+    ["{{{a|}}}", 6],
+    ["<references></references>", 5],
     ["{{T|{{U|}}}}", 14],
     ["<ref></ref>", 5],
     ["{|\n| A || B\n|-\n| C\n|}", 29],

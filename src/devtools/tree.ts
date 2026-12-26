@@ -7,7 +7,7 @@ import type {
   WikitextSyntaxNode,
   WikitextSyntaxRoot,
 } from "../ast/model";
-import { flattenNodes } from "../ast/query";
+import { flattenNodes } from "../ast/nodeIndex";
 import { getSpanText } from "../ast/sourceGraph/query";
 
 function isWikitextParentNode(node: WikitextNode): node is WikitextParentNode {

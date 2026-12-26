@@ -8,6 +8,7 @@ import type {
   WikitextRoot,
 } from "../ast/model";
 import { measureAsync, measureSync } from "../instrumentation";
+import { isRecord } from "../shared/guards";
 import {
   assertPreparableDocument,
   cloneWorkingAst,
@@ -20,8 +21,65 @@ import {
 import type { ResolvedPrepareSettings } from "./settings";
 import { resolvePrepareSettings } from "./settings";
 import type { WikitextPrepareOptions } from "./types";
-import { takeDiagnostics } from "./vfile";
+import { collectDiagnostics } from "./vfile";
 import { validateWorkingAst } from "./workingAst";
+
+/** 接受不同 realm 的普通对象和无原型对象，保留类实例的身份。 */
+function isOptionsRecord(value: unknown): value is Record<string, unknown> {
+  if (!isRecord(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === null || Object.getPrototypeOf(prototype) === null;
+}
+
+/** 只复制 unified 合并时会写入的容器，保留未涉及的资源、数组空位和显式 undefined。 */
+function copyMergeTarget(value: unknown, update: unknown): unknown {
+  let copy: object;
+  if (Array.isArray(value) && Array.isArray(update)) {
+    copy = value.slice();
+  } else if (isOptionsRecord(value) && isOptionsRecord(update)) {
+    copy = Object.setPrototypeOf({ ...value }, Object.getPrototypeOf(value));
+  } else {
+    return value;
+  }
+  for (const key of Object.keys(update)) {
+    if (!Object.hasOwn(copy, key)) continue;
+    const child = Reflect.get(copy, key);
+    if (child && typeof child === "object") {
+      Reflect.set(copy, key, copyMergeTarget(child, Reflect.get(update, key)));
+    }
+  }
+  return copy;
+}
+
+/** 同一工厂重复注册时，unified 将后续普通对象合并到第一份。无参数注册保持已有选项。 */
+function stagePlugins(
+  plugins: readonly unknown[],
+  first = new Map<unknown, unknown[]>(),
+): PluggableList {
+  return plugins.map((entry) => {
+    if (isRecord(entry)) {
+      const list = entry.plugins;
+      return Array.isArray(list)
+        ? { plugins: stagePlugins(list, first), settings: entry.settings }
+        : entry;
+    }
+    if (!Array.isArray(entry) || entry.length < 2) return entry;
+    const [factory, options] = entry;
+    // unified 会直接替换可迭代或带自定义类型标签的顶层选项。
+    if (!isOptionsRecord(options) || Symbol.iterator in options || Symbol.toStringTag in options) {
+      first.delete(factory);
+      return entry;
+    }
+    const target = first.get(factory);
+    if (target) {
+      target[1] = copyMergeTarget(target[1], options);
+      return entry;
+    }
+    const tuple = [...entry];
+    first.set(factory, tuple);
+    return tuple;
+  }) as PluggableList;
+}
 
 function runPluginsSync<T>(
   tree: T,
@@ -34,7 +92,7 @@ function runPluginsSync<T>(
   }
   try {
     const processor = unified();
-    processor.use(plugins as PluggableList);
+    processor.use(stagePlugins(plugins));
     return processor.runSync(tree as never, file) as unknown as T;
   } catch (error) {
     return wrapPrepareError(stage, error);
@@ -52,7 +110,7 @@ async function runPluginsAsync<T>(
   }
   try {
     const processor = unified();
-    processor.use(plugins as PluggableList);
+    processor.use(stagePlugins(plugins));
     return (await processor.run(tree as never, file)) as unknown as T;
   } catch (error) {
     return wrapPrepareError(stage, error);
@@ -98,8 +156,8 @@ function prepareSync(
     const processed = measureSync("prepare-plugin", profile, () =>
       runPluginsSync(cloned, file, options.wikitextPlugins, "wikitext"),
     );
-    diagnostics.push(...takeDiagnostics(file, "wikitext", document.activeSourceId));
-    validateWorkingAst(processed);
+    collectDiagnostics(file, "wikitext", document, diagnostics);
+    validateWorkingAst(processed, document.graph);
     const converted = measureSync("prepare-convert", profile, () =>
       convertWorkingAst(document, processed, settings, diagnostics),
     );
@@ -108,7 +166,7 @@ function prepareSync(
       profile,
       () => runPluginsSync(converted.hast, file, options.rehypePlugins, "rehype") as Root,
     );
-    diagnostics.push(...takeDiagnostics(file, "rehype", document.activeSourceId));
+    collectDiagnostics(file, "rehype", document, diagnostics);
     const result = measureSync("prepare-assemble", profile, () =>
       assembleRenderDocument(document, processed, pluginTree, settings, converted, diagnostics),
     );
@@ -132,8 +190,8 @@ async function prepareAsync(
     const processed = await measureAsync("prepare-plugin", profile, () =>
       runPluginsAsync(cloned, file, options.wikitextPlugins, "wikitext"),
     );
-    diagnostics.push(...takeDiagnostics(file, "wikitext", document.activeSourceId));
-    validateWorkingAst(processed);
+    collectDiagnostics(file, "wikitext", document, diagnostics);
+    validateWorkingAst(processed, document.graph);
     const converted = measureSync("prepare-convert", profile, () =>
       convertWorkingAst(document, processed, settings, diagnostics),
     );
@@ -143,7 +201,7 @@ async function prepareAsync(
       async () =>
         (await runPluginsAsync(converted.hast, file, options.rehypePlugins, "rehype")) as Root,
     );
-    diagnostics.push(...takeDiagnostics(file, "rehype", document.activeSourceId));
+    collectDiagnostics(file, "rehype", document, diagnostics);
     const result = measureSync("prepare-assemble", profile, () =>
       assembleRenderDocument(document, processed, pluginTree, settings, converted, diagnostics),
     );

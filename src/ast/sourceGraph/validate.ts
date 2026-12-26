@@ -5,6 +5,7 @@ import {
   SOURCE_GRAPH_VERSION,
   type WikitextInvocation,
   type WikitextSourceGraph,
+  type WikitextSourceSpan,
   type WikitextTextSource,
 } from "./types";
 
@@ -35,7 +36,7 @@ function assertSink(
   value: unknown,
   sources: ReadonlyMap<string, WikitextTextSource>,
   label: string,
-): void {
+): asserts value is WikitextSourceSpan {
   if (!isRecord(value)) {
     invalid(`${label} is not an object.`);
   }
@@ -48,7 +49,11 @@ function assertSink(
   }
 }
 
-function assertSegment(value: unknown, sources: ReadonlyMap<string, WikitextTextSource>): void {
+function assertSegment(
+  value: unknown,
+  sources: ReadonlyMap<string, WikitextTextSource>,
+  parents: ReadonlyMap<string, string | undefined>,
+): void {
   if (!isRecord(value)) {
     invalid("Source graph segment is not an object.");
   }
@@ -58,20 +63,41 @@ function assertSegment(value: unknown, sources: ReadonlyMap<string, WikitextText
   if (typeof value.precision !== "string" || !PRECISIONS.has(value.precision)) {
     invalid("Source graph segment precision is invalid.");
   }
-  if (value.from === undefined && value.to === undefined) {
-    invalid("Source graph segment has neither side.");
+  if (
+    value.invocationId !== undefined &&
+    (typeof value.invocationId !== "string" || !parents.has(value.invocationId))
+  ) {
+    invalid("Source graph segment references an unknown invocation.");
   }
-  if (value.kind === "delete" && value.to !== undefined) {
-    invalid("A delete segment cannot have an output range.");
+  if (
+    value.occurrenceId !== undefined &&
+    (typeof value.occurrenceId !== "string" || !value.occurrenceId)
+  ) {
+    invalid("Source graph segment occurrenceId is invalid.");
   }
-  if (value.kind === "generated" && (value.from !== undefined || value.to === undefined)) {
-    invalid("A generated segment must only have an output range.");
+  const { from, to, kind, precision } = value;
+  if (kind === "generated") {
+    if (from !== undefined) invalid("A generated segment cannot have an input range.");
+    assertSink(to, sources, "Source graph segment to");
+    return;
   }
-  if (value.from !== undefined) {
-    assertSink(value.from, sources, "Source graph segment from");
+  assertSink(from, sources, "Source graph segment from");
+  if (kind === "delete") {
+    if (to !== undefined) invalid("A delete segment cannot have an output range.");
+    return;
   }
-  if (value.to !== undefined) {
-    assertSink(value.to, sources, "Source graph segment to");
+  assertSink(to, sources, "Source graph segment to");
+  if (kind === "invocation" && precision === "exact")
+    invalid("An invocation cannot have exact precision.");
+  if (precision !== "exact") return;
+  const input = sources.get(from.sourceId)!.text.slice(from.start, from.end);
+  const output = sources.get(to.sourceId)!.text.slice(to.start, to.end);
+  if (
+    kind === "normalize"
+      ? (input !== "\r" && input !== "\r\n") || output !== "\n"
+      : input !== output
+  ) {
+    invalid("Source graph exact segment does not match its source text.");
   }
 }
 
@@ -156,21 +182,28 @@ export function validateSourceGraph(value: unknown): asserts value is WikitextSo
     }
     sources.set(entry.id, entry as unknown as WikitextTextSource);
   }
-  for (const segment of value.segments) {
-    assertSegment(segment, sources);
-  }
-  const ids = new Set<string>();
+  const parents = new Map<string, string | undefined>();
   for (const invocation of value.invocations) {
     assertInvocation(invocation, sources);
     const entry = invocation as unknown as WikitextInvocation;
-    if (ids.has(entry.id)) {
+    if (parents.has(entry.id)) {
       invalid(`Source graph invocation id "${entry.id}" is duplicated.`);
     }
-    ids.add(entry.id);
+    parents.set(entry.id, entry.parentId);
   }
-  for (const invocation of value.invocations as unknown as WikitextInvocation[]) {
-    if (invocation.parentId !== undefined && !ids.has(invocation.parentId)) {
-      invalid(`Source graph invocation "${invocation.id}" has an unknown parent.`);
+  // 父调用不必先于子调用登记。遍历已验证的链时立即停止，避免深层调用反复回溯。
+  const checked = new Set<string>();
+  for (const id of parents.keys()) {
+    if (checked.has(id)) continue;
+    const path = new Set<string>();
+    let current: string | undefined = id;
+    while (current !== undefined && !checked.has(current)) {
+      if (!parents.has(current)) invalid("Source graph invocation has an unknown parent.");
+      if (path.has(current)) invalid("Source graph invocation parent chain is cyclic.");
+      path.add(current);
+      current = parents.get(current);
     }
+    for (const entry of path) checked.add(entry);
   }
+  for (const segment of value.segments) assertSegment(segment, sources, parents);
 }

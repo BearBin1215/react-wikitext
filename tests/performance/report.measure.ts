@@ -19,6 +19,7 @@ import { WikitextView } from "@/view";
 import { compileWikitext } from "../helpers/expand";
 import { buildFixture } from "../helpers/fixtures";
 import { MINIMUM_CONFIG, ZH_CONFIG } from "../helpers/configs";
+import { deepInputCases, measureDeepInput } from "./deep-inputs";
 
 const OUTPUT_DIR = resolve("test-results/bench");
 const REPORT_PATH = resolve(OUTPUT_DIR, "report.json");
@@ -408,6 +409,27 @@ async function main(): Promise<void> {
     },
   });
 
+  // 规模统计覆盖整个矩阵，重复计时各选一组中等深度输入。
+  const deepInputs = [];
+  for (const input of deepInputCases) {
+    const size = measureDeepInput(parser, input);
+    deepInputs.push(size);
+    if (input.timed) {
+      fixtures.push({
+        name: input.name,
+        kind: "deep-input",
+        degraded: false,
+        sourceChars: size.sourceChars,
+        sourceSummary: `${size.depth} nested templates with ${size.innerChars} inner characters`,
+        nodeCounts: { syntax: size.syntaxNodes, semantic: size.semanticNodes },
+        stages: {
+          compile: await measure(() => parser.compile(input.source)),
+          parse: await measure(() => parser.parse(input.source)),
+        },
+      });
+    }
+  }
+
   const packageJson = JSON.parse(readFileSync("package.json", "utf8")) as {
     name: string;
     version: string;
@@ -433,6 +455,7 @@ async function main(): Promise<void> {
     parser: { name: parser.name, version: parser.version },
     sampling: { warmup: WARMUP, samples: SAMPLES, unit: "ms" },
     fixtures,
+    deepInputs,
   };
 
   writeFileSync(REPORT_PATH, `${JSON.stringify(report, null, 2)}\n`);
@@ -454,6 +477,38 @@ async function main(): Promise<void> {
         `| ${fixture.name}${fixture.degraded ? " (degraded)" : ""} | ${fixture.nodeCounts.syntax ?? "—"} | ${fixture.nodeCounts.semantic ?? "—"} | ${stage} | ${result.samples.length} | ${result.median.toFixed(2)} | ${result.p25.toFixed(2)}–${result.p75.toFixed(2)} |`,
       );
     }
+  }
+  lines.push(
+    "",
+    "## Deep input sizes",
+    "",
+    "The parameters series nests calls in a parameter. The name series nests calls in the template name. Compare rows at fixed depth or fixed inner length.",
+    "",
+    "Each row counts UTF-16 code units once outside timing. JSON sizes are uncompressed UTF-8 bytes. These measurements do not estimate heap usage.",
+    "",
+    "### Compiled syntax tree",
+    "",
+    "The nameParts columns count stored literal characters and source ranges separately. Referenced source text contributes no additional literal characters.",
+    "",
+    "| Fixture | Depth | Inner chars | Source chars | Nodes | ID chars | Template props.name chars | nameParts literal chars | nameParts ranges | Syntax JSON bytes |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+  );
+  for (const row of deepInputs) {
+    lines.push(
+      `| ${row.name} | ${row.depth} | ${row.innerChars} | ${row.sourceChars} | ${row.syntaxNodes} | ${row.syntaxIdChars} | ${row.syntaxTemplateNameChars} | ${row.syntaxNamePartChars} | ${row.syntaxNamePartRanges} | ${row.syntaxJsonBytes} |`,
+    );
+  }
+  lines.push(
+    "",
+    "### Parsed snapshot without retained syntax",
+    "",
+    "| Fixture | Source chars | Semantic nodes | ID chars | origin.syntaxId chars | Template name chars | Template displayName chars | Snapshot JSON bytes |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- |",
+  );
+  for (const row of deepInputs) {
+    lines.push(
+      `| ${row.name} | ${row.sourceChars} | ${row.semanticNodes} | ${row.semanticIdChars} | ${row.originSyntaxIdChars} | ${row.semanticTemplateNameChars} | ${row.displayNameChars} | ${row.parsedJsonBytes} |`,
+    );
   }
   writeFileSync(SUMMARY_PATH, `${lines.join("\n")}\n`);
   console.log(`Benchmark report written to ${REPORT_PATH}`);

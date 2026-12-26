@@ -1,4 +1,4 @@
-import { WikitextError, WikitextExpandError } from "../errors";
+import { WikitextError, WikitextExpandError, WikitextParseError } from "../errors";
 import type {
   WikitextInvocation,
   WikitextSourceGraph,
@@ -51,6 +51,8 @@ export function expandedSourceId(key: string, revision: string, text: string): W
   return `expanded:${key}@${revision}:${hashText(text)}`;
 }
 
+export const DEFAULT_MAX_SEGMENTS = 250_000;
+
 /** 来源图构建预算；超过时由调用方使整次编译失败，不静默丢弃映射。 */
 interface SourceGraphLimits {
   readonly maxSources?: number;
@@ -67,7 +69,7 @@ export interface SourceGraphBuilder {
   finalize(): WikitextSourceGraph;
 }
 
-function overflowError(kind: string, limit: number): WikitextExpandError {
+export function sourceGraphOverflow(kind: string, limit: number): WikitextExpandError {
   return new WikitextExpandError(
     "SOURCE_GRAPH_TOO_LARGE",
     `The source graph exceeded the ${kind} limit of ${limit}.`,
@@ -80,7 +82,7 @@ function overflowError(kind: string, limit: number): WikitextExpandError {
  */
 export function createSourceGraphBuilder(limits: SourceGraphLimits = {}): SourceGraphBuilder {
   const maxSources = limits.maxSources ?? 4_096;
-  const maxSegments = limits.maxSegments ?? 250_000;
+  const maxSegments = limits.maxSegments ?? DEFAULT_MAX_SEGMENTS;
   const maxInvocations = limits.maxInvocations ?? 20_000;
   const sources = new Map<WikitextSourceId, WikitextTextSource>();
   const segments: WikitextSourceSegment[] = [];
@@ -99,20 +101,20 @@ export function createSourceGraphBuilder(limits: SourceGraphLimits = {}): Source
         return existing;
       }
       if (sources.size >= maxSources) {
-        throw overflowError("source", maxSources);
+        throw sourceGraphOverflow("source", maxSources);
       }
       sources.set(source.id, source);
       return source;
     },
     addSegment(segment) {
       if (segments.length >= maxSegments) {
-        throw overflowError("segment", maxSegments);
+        throw sourceGraphOverflow("segment", maxSegments);
       }
       segments.push(segment);
     },
     addInvocation(invocation) {
       if (invocations.length >= maxInvocations) {
-        throw overflowError("invocation", maxInvocations);
+        throw sourceGraphOverflow("invocation", maxInvocations);
       }
       invocations.push(invocation);
     },
@@ -127,39 +129,42 @@ export function createSourceGraphBuilder(limits: SourceGraphLimits = {}): Source
   } as SourceGraphBuilder;
 }
 
-/** 归一化结果与显式映射片段。 */
-interface NormalizedWithSegments {
-  readonly text: string;
-  /** 未变化的片段与换行替换片段；坐标都在输入与归一化文本中有效。 */
-  readonly segments: readonly WikitextSourceSegment[];
-}
-
 /**
  * 把 CRLF / CR 归一化为 LF，并记录边界对应关系。
  *
  * 完整 CRLF 与归一化后的 LF 可按边界精确对应；CR 与 LF 之间的内部 offset
- * 没有唯一对应点，由查询层按偏置规则处理，不在这里插值。
- * @param text 输入原文。
+ * 没有唯一对应点，不能对局部区间插值。
+ * 直接填写来源身份，避免为每个片段再构造一次占位对象。同步解析和展开
+ * 分别使用解析错误和展开错误报告超限。
  */
-export function normalizeWithSegments(text: string): NormalizedWithSegments {
-  return { text: text.replace(/\r\n?/gu, "\n"), segments: normalizationSegments(text) };
-}
-
-/** 映射只依赖换行位置，已完成归一化的调用方无需重复构造字符串。 */
-export function normalizationSegments(text: string): WikitextSourceSegment[] {
+export function normalizationSegments(
+  text: string,
+  fromId: WikitextSourceId,
+  toId: WikitextSourceId,
+  expansionLimit?: number,
+): WikitextSourceSegment[] {
   if (!text.includes("\r")) {
     return text.length === 0
       ? []
       : [
           {
             kind: "copy",
-            from: { sourceId: "", start: 0, end: text.length },
-            to: { sourceId: "", start: 0, end: text.length },
+            from: { sourceId: fromId, start: 0, end: text.length },
+            to: { sourceId: toId, start: 0, end: text.length },
             precision: "exact",
           },
         ];
   }
   const segments: WikitextSourceSegment[] = [];
+  const limit = expansionLimit ?? DEFAULT_MAX_SEGMENTS;
+  const checkSize = (additional: number): void => {
+    if (segments.length + additional <= limit) return;
+    if (expansionLimit !== undefined) throw sourceGraphOverflow("segment", limit);
+    throw new WikitextParseError(
+      "SOURCE_TOO_COMPLEX",
+      `Normalization exceeds the source segment limit of ${limit}.`,
+    );
+  };
   let inputCursor = 0;
   let outputCursor = 0;
   let index = 0;
@@ -168,11 +173,12 @@ export function normalizationSegments(text: string): WikitextSourceSegment[] {
       index++;
       continue;
     }
+    checkSize(index > inputCursor ? 2 : 1);
     if (index > inputCursor) {
       segments.push({
         kind: "copy",
-        from: { sourceId: "", start: inputCursor, end: index },
-        to: { sourceId: "", start: outputCursor, end: outputCursor + (index - inputCursor) },
+        from: { sourceId: fromId, start: inputCursor, end: index },
+        to: { sourceId: toId, start: outputCursor, end: outputCursor + (index - inputCursor) },
         precision: "exact",
       });
       outputCursor += index - inputCursor;
@@ -180,8 +186,8 @@ export function normalizationSegments(text: string): WikitextSourceSegment[] {
     const width = text[index + 1] === "\n" ? 2 : 1;
     segments.push({
       kind: "normalize",
-      from: { sourceId: "", start: index, end: index + width },
-      to: { sourceId: "", start: outputCursor, end: outputCursor + 1 },
+      from: { sourceId: fromId, start: index, end: index + width },
+      to: { sourceId: toId, start: outputCursor, end: outputCursor + 1 },
       precision: "exact",
     });
     outputCursor += 1;
@@ -189,43 +195,13 @@ export function normalizationSegments(text: string): WikitextSourceSegment[] {
     inputCursor = index;
   }
   if (inputCursor < text.length) {
+    checkSize(1);
     segments.push({
       kind: "copy",
-      from: { sourceId: "", start: inputCursor, end: text.length },
-      to: { sourceId: "", start: outputCursor, end: outputCursor + (text.length - inputCursor) },
+      from: { sourceId: fromId, start: inputCursor, end: text.length },
+      to: { sourceId: toId, start: outputCursor, end: outputCursor + (text.length - inputCursor) },
       precision: "exact",
     });
   }
   return segments;
-}
-
-/** 把占位 source id 的片段改写为真实身份。 */
-export function bindSegmentSources(
-  segments: readonly WikitextSourceSegment[],
-  fromSourceId: WikitextSourceId,
-  toSourceId: WikitextSourceId,
-  offsetTo: number = 0,
-  offsetFrom: number = 0,
-): WikitextSourceSegment[] {
-  return segments.map((segment) => ({
-    ...segment,
-    ...(segment.from === undefined
-      ? {}
-      : {
-          from: {
-            sourceId: fromSourceId,
-            start: segment.from.start + offsetFrom,
-            end: segment.from.end + offsetFrom,
-          },
-        }),
-    ...(segment.to === undefined
-      ? {}
-      : {
-          to: {
-            sourceId: toSourceId,
-            start: segment.to.start + offsetTo,
-            end: segment.to.end + offsetTo,
-          },
-        }),
-  }));
 }

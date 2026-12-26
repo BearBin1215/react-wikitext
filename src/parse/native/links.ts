@@ -5,9 +5,9 @@ import { title } from "./title";
 
 function linkPart(ctx: ScanContext, type: string, start: number, end: number): Token {
   const children =
-    start === end || type === "noinclude"
+    type === "noinclude"
       ? [text(ctx.source, start, end)]
-      : content(start, end, "link");
+      : content(start, end, type === "link-target" ? "link-target" : "link");
   return node(type, start, end, children);
 }
 
@@ -40,21 +40,46 @@ function internalLink(
   }
   const target = title(ctx, from, targetEnd, kind);
   if (!target) return undefined;
-  if (!target.name && !target.fragment && (kind !== "link" || raw.trim() || targetEnd + 1 >= to)) {
-    return undefined;
+  if (!target.name && !target.nameParts && !target.fragment) {
+    // [[|x]] 保留空目标。只有注释时等同 [[|]]，不生成没有正文和目标的链接。
+    if (kind !== "link" || raw.trim()) return undefined;
+    let label = targetEnd + 1;
+    while (label < to && ctx.source.startsWith("<!--", label)) {
+      const close = ctx.close(label);
+      if (close === undefined || close > to) break;
+      label = close;
+    }
+    if (label >= to) return undefined;
   }
   const file = gallery || target.kind === "file";
   if (!file && targetEnd < to && hasInnerLink(ctx, targetEnd + 1, to)) return undefined;
-  const children = [linkPart(ctx, "link-target", from, targetEnd)];
+  // 标题已经校验过。没有调用、转换规则或注释时，无需再次扫描内部语法。
+  const field =
+    raw.includes("{") || raw.includes("<")
+      ? linkPart(ctx, "link-target", from, targetEnd)
+      : node("link-target", from, targetEnd, [text(ctx.source, from, targetEnd)]);
+  const children = [field];
+  const props: Token["props"] = {};
+  if (target.nameParts) {
+    field.nameParts = target.nameParts;
+    props.dynamic = true;
+  } else props.name = target.name;
   if (file && targetEnd < to) {
     for (const separator of ctx.split(targetEnd + 1, to, "|")) separators.push(separator);
-    for (const param of imageParameters(ctx, separators, to, target.name, gallery))
+    // 仅末尾的静态文字可能提供 .svg 或 .pdf 等扩展名。
+    const suffix = target.name ?? target.nameParts.at(-1);
+    for (const param of imageParameters(
+      ctx,
+      separators,
+      to,
+      typeof suffix === "string" ? suffix : "",
+      gallery,
+    ))
       children.push(param);
   } else if (targetEnd < to) {
     const labelType = kind === "redirect-target" ? "noinclude" : "link-text";
     children.push(linkPart(ctx, labelType, targetEnd + 1, to));
   }
-  const props: Token["props"] = { name: target.name };
   if (file && target.prefix) props.namespace = target.prefix;
   const type = gallery && target.namespace !== 6 ? "gallery-link" : target.kind;
   return node(type, start, end, children, props);

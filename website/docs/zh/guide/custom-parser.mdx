@@ -31,6 +31,12 @@ adapter 负责将源码转换为源码语法树；源码归一化、预算合并
 | `attributes` | `{ name, value, range }` 数组。`name` 为字符串，`value` 为字符串或 `null`，区间必须位于所属节点内。无属性时填 `[]`。 |
 | `children`   | 子节点按源码顺序排列，区间必须位于父节点内，兄弟节点间不得重叠。无子节点时填 `[]`。                                  |
 
+如果适配器输出[动态名称或链接目标](../api/ast.mdx#读取动态名称和链接目标)，可在 `template-name` 或 `link-target` 上提供 `nameParts`。字符串片段应已规范化，源码区间应位于该节点内、按顺序排列且互不重叠。读取区间对应的嵌套表达式时，连续的空白和下划线会合并为一个下划线。
+
+要保留内链和重定向目标中的嵌套表达式，请将它们作为 `link-target` 的直接子节点输出，类型为 `template`、`magic-word`、`arg`、`converter` 或 `unparsed-call`。页名中的表达式也可用 `nameParts` 的区间标出。只输出普通文本时，表达式内部的 `#` 也会被视为片段分隔符。
+
+站点的标题首字母区分大小写时，可在语法树根节点设置 `props.capitalLinks: false`，使链接提示和自链接判断沿用此规则。
+
 工厂会校验上述结构以及节点数和深度。结构错误会抛出错误码为 `PARSE_FAILED` 的 `WikitextParseError`，节点数或深度超出预算时错误码为 `SOURCE_TOO_COMPLEX`。适配器直接抛出的 `WikitextParseError` 会保留原错误码，其他异常会包装为 `PARSE_FAILED`，原异常保存在 `cause` 中。
 
 语义阶段直接复用默认适配器的 token 词汇，例如：

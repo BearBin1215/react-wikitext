@@ -1,4 +1,4 @@
-import type { WikitextSyntaxNode } from "../ast/model";
+import type { SyntaxRecord } from "../ast/model";
 
 /**
  * 分类链接的剥离区间：包含分类链接自身，以及它左侧的 `\n\s*`。
@@ -24,7 +24,7 @@ const TRANSPARENT_TYPES = new Set(["category", "comment", "include", "noinclude"
  */
 function stripStart(
   source: string,
-  nodes: readonly WikitextSyntaxNode[],
+  nodes: readonly SyntaxRecord[],
   index: number,
 ): number | undefined {
   let cursor = nodes[index]!.range[0];
@@ -59,7 +59,7 @@ function stripStart(
 /** 收集当前容器内所有分类链接的剥离区间，按起点排序并合并重叠。 */
 export function categoryRemovedRanges(
   source: string,
-  nodes: readonly WikitextSyntaxNode[],
+  nodes: readonly SyntaxRecord[],
 ): RemovedRange[] {
   const ranges: RemovedRange[] = [];
   for (const [index, node] of nodes.entries()) {
@@ -90,7 +90,7 @@ export function mergeRanges(ranges: RemovedRange[], adjacent = true): RemovedRan
 
 /** 语法节点和合并后的区间均按终点有序。返回第一个终点超过 offset 的下标。 */
 export function firstRangeEndingAfter(
-  ranges: readonly RemovedRange[] | readonly WikitextSyntaxNode[],
+  ranges: readonly RemovedRange[] | readonly SyntaxRecord[],
   offset: number,
 ): number {
   let low = 0;

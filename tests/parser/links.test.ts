@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { flattenNodes } from "@/ast";
 import { createMediaWikiConfig } from "@/configs";
 import type { WikitextSyntaxNode } from "@/parse";
 import { parse } from "../helpers/parse";
@@ -37,16 +38,68 @@ describe("internal links and titles", () => {
 
   it("distinguishes parser functions inside a title from the page fragment", () => {
     const source = "{{{{#if:1|A|B}}|foo}}[[File:x{{#if:1|a|b}}.png#section|thumb]]";
-    const root = parse(source).syntax!;
-    expect(root.children.map((child) => child.props.name)).toEqual([
+    const { syntax: root, ast } = parse(source);
+    expect(root!.children.map((child) => child.props.dynamic)).toEqual([true, true]);
+    expect(flattenNodes(ast).find((n) => n.type === "template")?.name).toBe(
       "Template:{{#if:1|A|B}}",
-      "File:X{{#if:1|a|b}}.png",
-    ]);
-    expect(childrenOf(root.children[1]!.children[0]!, source)).toEqual([
+    );
+    expect(flattenNodes(ast).find((n) => n.type === "file")?.name).toBe("X{{#if:1|a|b}}.png");
+    expect(childrenOf(root!.children[1]!.children[0]!, source)).toEqual([
       ["text", "File:x"],
       ["magic-word", "{{#if:1|a|b}}"],
       ["text", ".png#section"],
     ]);
+  });
+
+  it.each([
+    ["Page{{#if:x|a|b}}#Section", "Page{{#if:x|a|b}}", "Section"],
+    ["Page{{#unknown:{{T}}}}%23Section", "Page{{#unknown:{{T}}}}", "Section"],
+    ["Page#{{T}}", "Page", "{{T}}"],
+    ["Page#{{#unknown:[[x]]}}", "Page", "{{#unknown:[[x]]}}"],
+    ["A__TOC__B#foo", "A__TOC__B", "foo"],
+    ["A__TOC__B#{{T}}", "A__TOC__B", "{{T}}"],
+    ["Page{{{k|%23}}}&#35;{{F|a&amp;b}}", "Page{{{k|%23}}}", "{{F|a&amp;b}}"],
+    [" A_&am<!--x-->p;{{T}}%<!--y-->23Z ", "A_&{{T}}", "Z"],
+    ["A-{zh-cn:#x;zh-tw:y}-{{T}}", "A-{zh-cn:#x;zh-tw:y}-{{T}}", undefined],
+  ])("splits only top-level fragments of links and redirects in %s", (raw, page, fragment) => {
+    for (const prefix of ["", "#REDIRECT "]) {
+      const { ast } = parse(prefix + "[[" + raw + "]]", { config: ZH_CONFIG });
+      const node = flattenNodes(ast).find((n) => n.type === "link" || n.type === "redirect");
+      expect(node?.type).toBe(prefix ? "redirect" : "link");
+      expect(node?.page).toBe(page);
+      expect(node?.fragment).toBe(fragment);
+    }
+  });
+
+  it("stores a converter before a call as a range without truncating the template name", () => {
+    const source = "{{A -{zh:x __ y}- {{B}} end }}";
+    const { syntax, ast } = parse(source, { config: ZH_CONFIG });
+    expect(syntax!.children[0]!.children[0]!.nameParts).toEqual([
+      "Template:A_",
+      [4, 17],
+      "_",
+      [18, 23],
+      "_end",
+    ]);
+    expect(ast.children[0]).toMatchObject({
+      type: "template",
+      name: "Template:A_-{zh:x_y}-_{{B}}_end",
+    });
+    expect(
+      parse("{{A -{zh:x}-}}", { config: ZH_CONFIG }).syntax!.children.map((n) => n.type),
+    ).toEqual(["text", "converter", "text"]);
+  });
+
+  it.each([
+    ["A/../-{zh:x}-", "text"],
+    ["A-{zh:/../}-", "text"],
+    ["A-{zh:x}-/.._#fragment", "text"],
+    ["A/..-{zh:x}-", "link"],
+    ["A-{zh:x}-../B", "link"],
+    ["A-{zh:/../}-{{T}}/../B", "link"],
+  ])("checks relative segments around converters in %s", (title, type) => {
+    const { syntax } = parse("[[" + title + "]]", { config: ZH_CONFIG });
+    expect(syntax!.children[0]!.type).toBe(type);
   });
 
   it("leaves invalid nested link delimiters as text, but respects protected references", () => {
@@ -85,6 +138,18 @@ describe("internal links and titles", () => {
 });
 
 describe("files and galleries", () => {
+  it("keeps converter ranges and the file extension used for image options", () => {
+    const source = "[[File:a -{zh:x}-.svg|lang=zh]][[File:-{zh:y}-.pdf|page=2]]";
+    const { syntax, ast } = parse(source, { config: ZH_CONFIG });
+    expect(syntax!.children.map((file) => file.children[1]!.props.name)).toEqual(["lang", "page"]);
+    expect(syntax!.children[0]!.children[0]!.nameParts).toEqual(["File:A_", [9, 17], ".svg"]);
+    expect(
+      flattenNodes(ast)
+        .filter((n) => n.type === "file")
+        .map((file) => file.name),
+    ).toEqual(["A_-{zh:x}-.svg", "-{zh:y}-.pdf"]);
+  });
+
   it("exposes only the option value through the children of a value-bearing alias", () => {
     const config = createMediaWikiConfig({ img: { $1dots: "width" } });
     const source = "[[File:A.pdf|upright 2|page 3|4页|120dots|alt=x{{T}}y|link=|thumb]]";

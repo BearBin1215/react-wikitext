@@ -1,5 +1,6 @@
 import { content, node, type ScanContext, type Token } from "./context";
-import { fieldName, functionAlias, isModifier } from "./names";
+import { fieldName } from "../../shared/template";
+import { functionAlias, isModifier } from "./names";
 import { title } from "./title";
 
 function part(type: string, start: number, end: number) {
@@ -20,6 +21,15 @@ function argument(start: number, end: number, separators: number[]): Token {
   return node("arg", start, end, children);
 }
 
+/** 配对索引已排除注释、原样标签内的花括号。遇到内层调用就停止，避免处理其完整源码。 */
+function namedParameterProps(ctx: ScanContext, start: number, end: number): Token["props"] {
+  for (let i = start; i < end; i++) {
+    if (ctx.source[i] === "{" && ctx.braces(i) && ctx.close(i)! <= end)
+      return { dynamic: true, anon: false };
+  }
+  return { name: fieldName(ctx.source.slice(start, end)), anon: false };
+}
+
 /** 匿名参数单独编号。只有允许命名参数的调用才把同层等号作为分隔符。 */
 function parameters(ctx: ScanContext, boundaries: number[], magic: string | undefined): Token[] {
   const children: Token[] = [];
@@ -33,12 +43,15 @@ function parameters(ctx: ScanContext, boundaries: number[], magic: string | unde
     }
     const named =
       !magic || (i > 1 && (magic === "switch" || magic === "invoke" || magic === "tag"));
-    const eq = named ? ctx.splitTemplate(start, end, "=", 1)[0] : undefined;
-    const name = eq === undefined ? String(++anonymous) : fieldName(ctx.source.slice(start, eq));
+    const eq = named && start < end ? ctx.splitTemplate(start, end, "=", 1)[0] : undefined;
+    const props =
+      eq === undefined
+        ? { name: String(++anonymous), anon: true }
+        : namedParameterProps(ctx, start, eq);
     const key =
       eq === undefined ? node("parameter-key", start, start) : part("parameter-key", start, eq);
     const value = part("parameter-value", eq === undefined ? start : eq + 1, end);
-    children.push(node("parameter", start, end, [key, value], { name, anon: eq === undefined }));
+    children.push(node("parameter", start, end, [key, value], props));
   }
   return children;
 }
@@ -76,15 +89,20 @@ export function scanTemplate(ctx: ScanContext, start: number, end: number): Toke
   }
   const target = magic ? undefined : title(ctx, from, nameEnd, "template");
   const name = magic ?? target?.name;
-  if (!name) return undefined;
+  if (!name && !target?.nameParts) return undefined;
   if (magic && colon !== undefined) separators.unshift(colon);
   // 调用与名称至少占三个节点。普通实参至少占四个，模块与函数字段各占两个。
   const invokeFields = magic === "invoke" ? Math.min(2, separators.length) : 0;
   ctx.requireNodes(3 + 4 * separators.length - 2 * invokeFields);
   separators.push(stop);
   const type = magic ? "magic-word" : "template";
-  const children = [part(type + "-name", from, nameEnd), ...parameters(ctx, separators, magic)];
-  const props: Token["props"] = { name, modifier };
+  const field = part(type + "-name", from, nameEnd);
+  const children = [field, ...parameters(ctx, separators, magic)];
+  const props: Token["props"] = { modifier };
+  if (target?.nameParts) {
+    field.nameParts = target.nameParts;
+    props.dynamic = true;
+  } else if (name) props.name = name;
   if (target?.prefix) props.namespace = target.prefix;
   return node(type, start, close, children, props);
 }

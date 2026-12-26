@@ -1,8 +1,11 @@
 import type { Root } from "hast";
-import { isWikitextDiagnostic } from "../ast/diagnostic";
+import { cloneTreeData } from "../ast/clone";
+import { isDiagnosticList } from "../ast/diagnostic";
 import { WikitextError } from "../ast/errors";
-import { isResolvedParseLimits } from "../ast/limits";
+import { enableQueryCache } from "../ast/nodeIndex";
+import { isSnapshotMeta } from "../ast/validateMeta";
 import { validateSourceGraph } from "../ast/sourceGraph/validate";
+import { validateSemanticTree } from "../ast/validateSemantic";
 import type { WikitextSourceGraph } from "../ast/sourceGraph/types";
 import { hastBudgetViolation } from "./budget";
 import { finalizeHast } from "./finalize";
@@ -11,7 +14,6 @@ import { TOC_AUTO_MIN_HEADINGS } from "./toc";
 import {
   AST_SCHEMA_VERSION,
   RENDER_SCHEMA_VERSION,
-  isWikitextParentNode,
   type WikitextDiagnostic,
   type WikitextHeadingIdStrategy,
   type WikitextHeadingInfo,
@@ -52,7 +54,7 @@ export interface SerializedWikitextRenderSnapshot {
 export function serializeWikitextRenderSnapshot(
   document: WikitextRenderSnapshot,
 ): SerializedWikitextRenderSnapshot {
-  const snapshot = structuredClone(document);
+  const snapshot = cloneTreeData(document, [document.ast, document.hast]);
   return {
     kind: "render",
     astSchemaVersion: AST_SCHEMA_VERSION,
@@ -150,38 +152,12 @@ function assertHeadings(value: unknown): void {
   }
 }
 
-function assertDiagnostics(value: unknown): void {
-  if (!Array.isArray(value)) {
-    invalid("Render document diagnostics are invalid.");
-  }
-  for (const entry of value as unknown[]) {
-    if (!isWikitextDiagnostic(entry)) {
-      invalid("Render document diagnostics are invalid.");
-    }
-  }
-}
-
-function assertMeta(value: unknown): asserts value is WikitextRenderMeta {
-  if (!isRecord(value)) {
+function assertMeta(value: unknown, activeLength: number): asserts value is WikitextRenderMeta {
+  if (!isRecord(value) || !isSnapshotMeta(value, activeLength)) {
     invalid("Render document meta is invalid.");
   }
-  if (
-    value.astSchemaVersion !== AST_SCHEMA_VERSION ||
-    value.renderSchemaVersion !== RENDER_SCHEMA_VERSION
-  ) {
+  if (value.renderSchemaVersion !== RENDER_SCHEMA_VERSION) {
     invalid("Unsupported render document schema version.");
-  }
-  if (
-    typeof value.parser !== "string" ||
-    typeof value.parserVersion !== "string" ||
-    typeof value.sourceNormalized !== "boolean" ||
-    typeof value.originalLength !== "number" ||
-    (value.pageName !== undefined && typeof value.pageName !== "string")
-  ) {
-    invalid("Render document meta is invalid.");
-  }
-  if (!isResolvedParseLimits(value.limits)) {
-    invalid('Render document meta "limits" is invalid.');
   }
   if (
     typeof value.headingIdStrategy !== "string" ||
@@ -234,13 +210,7 @@ export function restoreWikitextRenderSnapshot(value: unknown): WikitextRenderSna
     invalid("Render snapshot source does not match its active text source.");
   }
   const ast = value.ast;
-  if (
-    !isRecord(ast) ||
-    ast.type !== "root" ||
-    !isWikitextParentNode(ast as unknown as WikitextRoot)
-  ) {
-    invalid("Render document AST is invalid.");
-  }
+  validateSemanticTree(ast, graph, "snapshot");
   const hast = value.hast;
   if (!isRecord(hast) || hast.type !== "root" || !Array.isArray(hast.children)) {
     invalid("Render document HAST is invalid.");
@@ -254,10 +224,11 @@ export function restoreWikitextRenderSnapshot(value: unknown): WikitextRenderSna
     isRecord(value.meta) && isRecord(value.meta.labels)
       ? { ...value.meta, labels: { ...REFERENCE_LABEL_DEFAULTS, ...value.meta.labels } }
       : value.meta;
-  assertMeta(meta);
+  assertMeta(meta, active.text.length);
   assertHeadings(value.headings);
-  assertDiagnostics(value.diagnostics);
-  const diagnostics = [...(value.diagnostics as readonly WikitextDiagnostic[])];
+  if (!isDiagnosticList(value.diagnostics, graph))
+    invalid("Render document diagnostics are invalid.");
+  const diagnostics = [...value.diagnostics];
   const sanitized = sanitizeHast(hast as unknown as Root, meta.policy, diagnostics);
   const finalized = finalizeHast(sanitized, {
     policy: meta.policy,
@@ -274,13 +245,14 @@ export function restoreWikitextRenderSnapshot(value: unknown): WikitextRenderSna
   if (finalizedViolation) {
     invalid(finalizedViolation);
   }
+  enableQueryCache(ast);
   return {
     kind: "render",
     id: value.id,
     activeSourceId: value.activeSourceId,
     graph,
     source: value.source,
-    ast: ast as unknown as WikitextRoot,
+    ast,
     hast: finalized.hast,
     headings: finalized.headings,
     meta,

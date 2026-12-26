@@ -390,7 +390,8 @@ const processor = createWikitextProcessor({
   rehypePlugins: [],
 });
 processor.useWikitext(() => (tree: WikitextRoot) => {
-  void tree;
+  const capitalLinks: boolean | undefined = tree.capitalLinks;
+  void capitalLinks;
 });
 processor.useHast(() => (tree) => {
   void tree;

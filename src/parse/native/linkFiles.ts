@@ -1,5 +1,5 @@
 import type { ParserConfig } from "../../configs/types";
-import { content, node, text, type ScanContext, type Token } from "./context";
+import { content, node, type ScanContext, type Token } from "./context";
 
 interface ImageOption {
   name: string;
@@ -65,12 +65,10 @@ function imageParameter(
     const from = contentStart + prefix.length;
     const to = suffix ? contentStart + trimmed.length - suffix.length : end;
     if (from > to || !validOption(name, source.slice(from, to), filename)) continue;
-    const children = from === to ? [text(source, from, to)] : content(from, to, "link");
-    return node("image-parameter", start, end, children, { name });
+    return node("image-parameter", start, end, content(from, to, "link"), { name });
   }
   // 说明中的链接、脚注和模板仍参与正文解析；无法识别的键交由语义层按原文处理。
-  const caption = start === end ? [text(source, start, end)] : content(start, end);
-  return node("image-parameter", start, end, caption, { name: "caption" });
+  return node("image-parameter", start, end, content(start, end), { name: "caption" });
 }
 
 export function* imageParameters(

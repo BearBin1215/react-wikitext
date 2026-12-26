@@ -9,13 +9,25 @@ This page covers changes in previous releases that require action in your applic
 
 ## Built-in parser in the development version
 
-The semantic `AST_SCHEMA_VERSION` increases from `3` to `4`. Both parse and render snapshots contain a semantic AST. Restoring an older snapshot raises a `WikitextError` with code `INVALID_DOCUMENT`. Invalidate both caches, even for pages without galleries. Applications that use `/expand` must also recompile because each compilation contains a parse snapshot. Rebuild from the original page and template sources, then prepare fresh render snapshots. The other schema versions remain unchanged.
+`AST_SCHEMA_VERSION` increases from `3` to `4` and `SYNTAX_SCHEMA_VERSION` from `2` to `3`. Other schema versions stay the same. Parse and render snapshots both contain a semantic AST. Parse snapshots that retain `syntax` must also match the syntax tree version. Reparse the original page source and prepare new render snapshots, even for pages without galleries. If you use `/expand`, recompile from the original page and template sources as well.
+
+Both restore functions throw `WikitextError` with code `INVALID_DOCUMENT` for mismatched schema versions, duplicate semantic node IDs, cycles in the semantic tree, or invalid node source ranges.
 
 Plugins that visit `file` nodes and the `resolveImage` callback now also see files in galleries. Other pages appear as `paragraph` nodes containing internal links. Filter by node type when counting images and edit the file’s `children` to change its caption. See [Galleries and captions](../guide/links-and-images.mdx#galleries-and-captions) for an example.
 
-Internal links and redirect targets now recognize `%23` as a fragment separator. Custom routers should read `page` and `fragment` and preserve existing escapes. Write template titles directly as in `{{A B}}`. The parser preserves `{{A%20B}}` as text without requesting a template.
+Internal links and redirect targets now recognize `%23` as a fragment separator. The target preserves unexpanded calls and conversion rules. Any `#` or `%23` inside them stays within the expression. Custom routers should read `page` and `fragment` and preserve existing escapes.
+
+Unexpanded argument names now preserve nested markup and entity spelling just like named parameter keys. Write template titles directly as in `{{A B}}`. The parser preserves `{{A%20B}}` as text without requesting a template.
 
 Keep calling `parseWikitext` and `createWikiparser` as before. The default `meta.parser` is now `react-wikitext` and `meta.parserVersion` tracks the package version. If your application inspects the debugging syntax tree, check ranges for nested markup and empty fields. NUL and DEL no longer require reserved replacement characters.
+
+Node IDs are unique only within their own tree. If your application splits IDs on dots, traverse `children` to reconstruct paths instead. After preparation, rebuild indexes from the render snapshot’s `ast`. To preserve selection and expansion across parses, use `snapshotSelection`, `restoreSelectedId`, and `remapExpandedIds` from [`/devtools`](../api/devtools.mdx).
+
+When a semantic plugin copies a subtree, create independent nodes with `structuredClone(node)` or an equivalent deep copy. Shared node objects and cycles cause preparation to throw `WikitextPrepareError` with code `PREPARE_FAILED` at the `wikitext` stage.
+
+Syntax nodes with `props.dynamic === true` omit `props.name`. Slice the source using the range of the `template-name`, `parameter-key`, or `link-target` child. See [Reading dynamic names and link targets](../api/ast.mdx#reading-dynamic-names-and-link-targets). Semantic nodes still expose `name` and `target` as before.
+
+If `/expand` stops before it can determine a dynamic target, `invocation.name` in the [source graph](../api/expand.mdx#source-graph-and-lookup) can be an empty string. Use `getSpanText(snapshot.graph, invocation)` to display the original call.
 
 If you customize the site configuration, review [how site settings apply](../api/configs.mdx#how-site-settings-apply). Function and variable aliases must map to enabled canonical names. Invalid value types in site dictionaries cause the configuration or parser factory to throw `INVALID_CONFIG`.
 

@@ -585,6 +585,12 @@ describe("line-based paragraph breaks around block HTML", () => {
   it("does not wrap a lone unclosed inline tag in an empty paragraph", () => {
     expect(renderedParagraphs("<u><div>x</div></u>")).toEqual([]);
     expect(renderedParagraphs("文字\n\n<u><div>x</div></u>")).toEqual(["文字"]);
-    expect(render("<u><div>x</div></u>")).toContain('<div data-node-id="0.1">x</div>');
+    const snapshot = prepare("<u><div>x</div></u>");
+    const div = snapshot.ast.children.find(
+      (node) => node.type === "htmlElement" && node.tag === "div",
+    );
+    expect(renderToString(<WikitextView snapshot={snapshot} />)).toContain(
+      `<div data-node-id="${div!.id}">x</div>`,
+    );
   });
 });

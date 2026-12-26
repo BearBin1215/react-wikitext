@@ -1,11 +1,11 @@
-import type { WikitextNode, WikitextSyntaxNode } from "../ast/model";
+import type { WikitextNode, SyntaxRecord } from "../ast/model";
 import type { NormalizeBlockBuilder, NormalizeContext } from "./context";
 import { nodeLocation } from "./context";
 import { childOfType, syntaxAttributes } from "./fields";
 
 function buildCell(
   context: NormalizeContext,
-  cell: WikitextSyntaxNode,
+  cell: SyntaxRecord,
   buildBlocks: NormalizeBlockBuilder,
   depth: number,
 ): WikitextNode {
@@ -30,8 +30,8 @@ function buildCell(
 
 function buildRow(
   context: NormalizeContext,
-  row: WikitextSyntaxNode | undefined,
-  cells: readonly WikitextSyntaxNode[],
+  row: SyntaxRecord | undefined,
+  cells: readonly SyntaxRecord[],
   buildBlocks: NormalizeBlockBuilder,
   depth: number,
 ): WikitextNode {
@@ -49,7 +49,7 @@ function buildRow(
 }
 
 /** 注释与扩展标签内的 `{|`/`|}` 不是表格语法，统计前要跳过这些区间。 */
-function maskRanges(node: WikitextSyntaxNode, ranges: Array<[number, number]>): void {
+function maskRanges(node: SyntaxRecord, ranges: Array<[number, number]>): void {
   for (const child of node.children) {
     if (child.type === "comment" || child.type === "ext") {
       ranges.push([child.range[0], child.range[1]]);
@@ -59,7 +59,7 @@ function maskRanges(node: WikitextSyntaxNode, ranges: Array<[number, number]>): 
   }
 }
 
-function countTableMarkers(context: NormalizeContext, node: WikitextSyntaxNode): number {
+function countTableMarkers(context: NormalizeContext, node: SyntaxRecord): number {
   const masked: Array<[number, number]> = [];
   maskRanges(node, masked);
   masked.sort((a, b) => a[0] - b[0]);
@@ -86,18 +86,18 @@ function countTableMarkers(context: NormalizeContext, node: WikitextSyntaxNode):
 
 export function normalizeTable(
   context: NormalizeContext,
-  node: WikitextSyntaxNode,
+  node: SyntaxRecord,
   buildBlocks: NormalizeBlockBuilder,
   depth: number,
 ): WikitextNode {
   if (countTableMarkers(context, node) > 0) {
-    const location = nodeLocation(context, { syntax: node });
+    const { origin } = nodeLocation(context, { syntax: node });
     context.diagnostics.push({
       code: "NESTED_TABLE_UNSUPPORTED",
       stage: "parse",
       severity: "warning",
       message: "A nested wikitext table was degraded to a source card.",
-      ...location,
+      location: origin,
     });
     return {
       type: "unknown",
@@ -106,17 +106,17 @@ export function normalizeTable(
       value: context.source.slice(node.range[0], node.range[1]),
       block: true,
       reason: "nestedTableUnsupported",
-      ...location,
+      origin,
     };
   }
 
   const children: WikitextNode[] = [];
-  let cells: WikitextSyntaxNode[] = [];
-  let rowSyntax: WikitextSyntaxNode | undefined;
+  let cells: SyntaxRecord[] = [];
+  let rowSyntax: SyntaxRecord | undefined;
   let explicitRow = false;
 
   // 散落正文保留在原行位置；HAST 按此顺序分配引用和外链编号后再移到表格之前。
-  const collectInterstitial = (inter: WikitextSyntaxNode): void => {
+  const collectInterstitial = (inter: SyntaxRecord): void => {
     children.push(
       ...buildBlocks(inter.children, inter.range[1], depth + 1, {
         paragraphMode: "tableInter",
@@ -133,7 +133,7 @@ export function normalizeTable(
     }
   };
 
-  const collect = (child: WikitextSyntaxNode): void => {
+  const collect = (child: SyntaxRecord): void => {
     if (child.type === "table-inter") {
       flushRow();
       collectInterstitial(child);

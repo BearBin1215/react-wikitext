@@ -19,6 +19,34 @@ function deferred<T>() {
 }
 
 describe("compiler cancellation", () => {
+  it("stops waiting if the caller aborts during asynchronous release", async () => {
+    const started = deferred<void>();
+    const finish = deferred<void>();
+    const release = vi.fn(() => {
+      started.resolve();
+      return finish.promise;
+    });
+    const compiler = createWikitextCompiler({
+      parser,
+      provider: {
+        key: "test",
+        open: () => ({ key: "test", revision: "1", get: () => null, release }),
+      },
+    });
+    const controller = new AbortController();
+    const pending = compiler.compile(input, { signal: controller.signal });
+    await started.promise;
+    controller.abort("stale");
+    try {
+      await expect(pending).rejects.toMatchObject({ code: "ABORTED", cause: "stale" });
+      expect(release).toHaveBeenCalledTimes(1);
+      expect(compiler.getStats().compiles).toBe(0);
+    } finally {
+      finish.resolve();
+      await compiler.dispose();
+    }
+  });
+
   it.each(["get", "getMany"])(
     "keeps %s and its snapshots alive through nested fetches for the remaining subscriber",
     async (method) => {
@@ -73,6 +101,7 @@ describe("compiler cancellation", () => {
       await expect(survivor).resolves.toMatchObject({
         status: "complete",
         snapshot: { source: "ok" },
+        stats: { providerRequests: 1 },
       });
       expect(read).toHaveBeenCalledTimes(2);
       expect(release).toHaveBeenCalledTimes(2);

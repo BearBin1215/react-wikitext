@@ -1,5 +1,10 @@
 import { WikitextParseError } from "../../ast/errors";
-import type { WikitextSyntaxNode, WikitextSyntaxRoot } from "../../ast/model";
+import type {
+  SyntaxRecord,
+  SyntaxRootRecord,
+  WikitextSyntaxRoot,
+  WikitextPosition,
+} from "../../ast/model";
 import type { PositionIndex } from "../../ast/position";
 import type { ParserConfig } from "../../configs/types";
 import type { ScanInput } from "../factory";
@@ -20,8 +25,16 @@ function marker(ctx: ScanContext, i: number, end: number, mode: ScanMode): Token
     return converter(ctx, i, end, mode === "pre" ? "pre" : "inline");
   if (mode === "pre") return undefined;
   if (char === "<") return scanTag(ctx, i, end);
-  if (char === "{" && next === "{") return scanTemplate(ctx, i, end);
-  if (mode === "attribute") return undefined;
+  if (char === "{" && next === "{") {
+    const call = scanTemplate(ctx, i, end);
+    if (call || mode !== "link-target") return call;
+    // 未注册的调用也会保护内部的 #、竖线和百分号。保留其子项供展开阶段读取。
+    const close = ctx.close(i);
+    if (close !== undefined && close <= end && ctx.braces(i) === 2)
+      return node("unparsed-call", i, close, content(i + 2, close - 2, "link"));
+  }
+  // 链接目标里的撇号、双下划线等属于标题本身，只有标签才按行内语法处理。
+  if (mode === "attribute" || mode === "link-target") return undefined;
   if (char === "'" && next === "'") return quote(source, i, end);
   if (char === "_" && next === "_") return behaviorSwitch(ctx, i, end);
   if (char === "[" && (next === "[" || mode !== "link")) return scanLink(ctx, i, end);
@@ -124,7 +137,7 @@ function scanRange(
     } else emit(token);
     plain = i = token.end;
   }
-  if (plain < end || start === end) emit(text(source, plain, end));
+  if (plain < end) emit(text(source, plain, end));
 }
 
 function tooComplex(kind: string, limit: number): never {
@@ -134,7 +147,7 @@ function tooComplex(kind: string, limit: number): never {
   );
 }
 
-/** 只遍历当前标记已构造的固定字段。嵌套源码止于待扫描区间，空区间也会产生一个文本节点。 */
+/** 只遍历当前标记已构造的固定字段。每个待扫描区间至少生成一个子项。 */
 function minimumNodes(token: Token): number {
   const fields = token.children;
   if (!Array.isArray(fields)) return 2;
@@ -147,12 +160,20 @@ export function scanSyntax(
   config: ParserConfig,
   context: ScanInput,
   positions: PositionIndex,
-): WikitextSyntaxRoot {
+): WikitextSyntaxRoot;
+export function scanSyntax(config: ParserConfig, context: ScanInput): SyntaxRootRecord;
+export function scanSyntax(
+  config: ParserConfig,
+  context: ScanInput,
+  positions?: PositionIndex,
+): SyntaxRootRecord {
   const { source, pageName, limits } = context;
   const { maxDepth, maxSyntaxNodes: maxNodes } = limits;
-  const roots: WikitextSyntaxNode[] = [];
+  const roots: SyntaxRecord[] = [];
   const root = node("root", 0, source.length, content(0, source.length, "block"));
-  const stack = [{ token: root, id: "0", depth: 0, output: roots }];
+  if (config.capitalLinks === false) root.props.capitalLinks = false;
+  let nextId = 0;
+  const stack = [{ token: root, depth: 0, output: roots }];
   // 标记一经接收即为其固定字段和待扫描区间预留预算，包括尚未压栈的同层标记。
   let remaining = maxNodes - minimumNodes(root);
   if (remaining < 0) tooComplex("node count", maxNodes);
@@ -166,19 +187,22 @@ export function scanSyntax(
     },
   };
   while (stack.length) {
-    const { token, id, depth, output } = stack.pop()!;
+    const { token, depth, output } = stack.pop()!;
     if (depth > maxDepth) tooComplex("nesting depth", maxDepth);
     const range = [token.start, token.end] as const;
-    const children: WikitextSyntaxNode[] = [];
-    output.push({
-      id,
+    const children: SyntaxRecord[] = [];
+    // 每个节点都经过这里，按需写入可选字段，避免为对象展开创建临时对象。
+    const record: SyntaxRecord & { position?: WikitextPosition; nameParts?: Token["nameParts"] } = {
+      id: (nextId++).toString(36),
       type: token.type,
       range,
-      position: positions.position(range),
       props: token.props,
       attributes: token.attributes,
       children,
-    });
+    };
+    if (positions) record.position = positions.position(range);
+    if (token.nameParts) record.nameParts = token.nameParts;
+    output.push(record);
     let fields = token.children;
     if (!Array.isArray(fields)) {
       const { start, end, mode } = fields;
@@ -194,8 +218,8 @@ export function scanSyntax(
       fields = tokens;
     }
     for (let i = fields.length - 1; i >= 0; i--) {
-      stack.push({ token: fields[i]!, id: id + "." + i, depth: depth + 1, output: children });
+      stack.push({ token: fields[i]!, depth: depth + 1, output: children });
     }
   }
-  return roots[0] as WikitextSyntaxRoot;
+  return roots[0] as SyntaxRootRecord;
 }

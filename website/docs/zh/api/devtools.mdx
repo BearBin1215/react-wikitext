@@ -60,7 +60,7 @@ interface AstTreeDocument {
 
 解析快照 `WikitextParsedSnapshot` 与渲染快照 `WikitextRenderSnapshot` 都满足这个结构。语义树读取 `ast`；源码语法树读取 `syntax`，只有解析时设置 `retainSyntax: true` 才会保留。渲染快照由 `/hast` 的 [`prepareWikitext`](./prepare.mdx) 产生，`ast` 是插件处理后的工作树，没有 `syntax`，因此只能查看语义树。
 
-节点 id 在一份快照内唯一，不承诺跨解析稳定。默认解析器为语义树与源码语法树都生成路径式 id，同一个 id 在两棵树中可能指向不同节点，不要跨树复用选中或展开状态。
+节点 ID 只在所属树内唯一。同一个 ID 在语义树与语法树中可能指向不同节点。请按 `kind` 分别保存选中和展开状态，查找节点时传入对应的文档与 `kind`。
 
 ## AstTree
 
@@ -137,7 +137,7 @@ const document = parseWikitext(source, { retainSyntax: true });
 
 `onSelect` 给出节点，`getNodeRange(node)` 给出 `[start, end)` 区间，`getNodeSource(document, node)` 给出源码文本，可以直接用于编辑器选区。受控 `selectedId` 变化后，树会请求展开祖先并滚动到选中行；受控 `expandedIds` 需要调用方接受 `onExpandedChange` 的新集合。
 
-源码修改并重新解析后，节点 id 会变化。需要保留选区或展开集合时，使用快照辅助函数：
+重新解析后，节点 ID 可能变化。以下示例使用节点类型和源码区间恢复选中节点与展开集合。
 
 ```ts
 import { parseWikitext } from "react-wikitext/parse";

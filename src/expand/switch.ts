@@ -2,7 +2,8 @@ import { decodeHTMLStrict } from "entities";
 import type { WikitextSyntaxNode } from "../ast/model";
 import { EMPTY_OUTPUT, type WikitextOutput } from "../ast/sourceGraph/output";
 import { trimAscii, trimEndAscii, trimStartAscii } from "../shared/whitespace";
-import { findChild, stripComments } from "./syntax";
+import { stripComments } from "../shared/comments";
+import { findChild } from "./syntax";
 
 type Comparison = string | (string | symbol)[];
 
@@ -60,31 +61,33 @@ export function switchBranch(
     readValue(findChild(param, "parameter-value"));
 
   let defaultParam: WikitextSyntaxNode | undefined;
-  let found: 0 | 1 | 2 | 3 = 0;
+  let group: "unmatched" | "default" | "matched" | "unresolved" = "unmatched";
   for (let index = 1; index < params.length; index++) {
     const param = params[index]!;
     if (param.props.anon === true) {
       if (index === params.length - 1) {
         return readValue(param);
       }
+      // 已命中的匿名键直接贯穿到下一个值，同组后续键不参与判断。
+      if (group === "matched") continue;
       const text = readComparison(param);
       if (text === undefined) {
-        found = 3;
+        group = "unresolved";
         continue;
       }
-      if (text === "#default" && found < 2) {
-        found = 1;
+      if (text === "#default" && group !== "unresolved") {
+        group = "default";
         continue;
       }
       if (equalValues(text, value)) {
-        found = 2;
+        group = "matched";
       }
       continue;
     }
-    if (found === 2) {
+    if (group === "matched") {
       return readSwitchValue(param);
     }
-    if (found === 3) {
+    if (group === "unresolved") {
       return dependency();
     }
     const text = readComparison(findChild(param, "parameter-key"));
@@ -94,9 +97,9 @@ export function switchBranch(
     if (equalValues(text, value)) {
       return readSwitchValue(param);
     }
-    if (found === 1 || (typeof text === "string" && text.toLowerCase() === "#default")) {
+    if (group === "default" || (typeof text === "string" && text.toLowerCase() === "#default")) {
       defaultParam = param;
-      found = 0;
+      group = "unmatched";
     }
   }
   if (defaultParam) {

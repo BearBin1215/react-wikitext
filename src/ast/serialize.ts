@@ -1,21 +1,21 @@
+import { cloneTreeData, descendantsFirst } from "./clone";
+import { validateSemanticTree } from "./validateSemantic";
 import { validateSyntaxTree } from "./validateSyntax";
-import { isWikitextDiagnostic } from "./diagnostic";
+import { isDiagnosticList } from "./diagnostic";
 import { WikitextError } from "./errors";
-import { isSpanWithin } from "./sourceGraph/span";
-import { isResolvedParseLimits } from "./limits";
+import { isSnapshotMeta } from "./validateMeta";
+import { enableQueryCache } from "./nodeIndex";
 import {
   AST_SCHEMA_VERSION,
   SYNTAX_SCHEMA_VERSION,
-  isWikitextParentNode,
   type WikitextDiagnostic,
-  type WikitextNode,
   type WikitextParsedMeta,
   type WikitextParsedSnapshot,
   type WikitextRoot,
   type WikitextSyntaxRoot,
 } from "./model";
 import { validateSourceGraph } from "./sourceGraph/validate";
-import type { WikitextSourceGraph, WikitextSourceSpan } from "./sourceGraph/types";
+import type { WikitextSourceGraph } from "./sourceGraph/types";
 
 /**
  * 可序列化的解析快照，带有 schema 版本与判别类型。
@@ -44,7 +44,10 @@ export interface SerializedWikitextParsedSnapshot {
 export function serializeWikitextSnapshot(
   snapshot: WikitextParsedSnapshot,
 ): SerializedWikitextParsedSnapshot {
-  const copy = structuredClone(snapshot);
+  const syntaxOrder = snapshot.syntax
+    ? descendantsFirst([snapshot.syntax], snapshot.meta.limits.maxSyntaxNodes)
+    : undefined;
+  const copy = cloneTreeData(snapshot, [snapshot.ast], syntaxOrder);
   return {
     kind: "parsed",
     astSchemaVersion: AST_SCHEMA_VERSION,
@@ -58,65 +61,6 @@ export function serializeWikitextSnapshot(
     meta: copy.meta,
     diagnostics: copy.diagnostics,
   };
-}
-
-function assertAstNode(value: unknown): asserts value is WikitextNode {
-  if (!value || typeof value !== "object") {
-    throw new WikitextError("INVALID_DOCUMENT", "Serialized AST node is not an object.");
-  }
-  const node = value as { type?: unknown; id?: unknown; children?: unknown };
-  if (typeof node.type !== "string" || typeof node.id !== "string") {
-    throw new WikitextError("INVALID_DOCUMENT", "Serialized AST node is missing type or id.");
-  }
-  if (node.children !== undefined && !Array.isArray(node.children)) {
-    throw new WikitextError("INVALID_DOCUMENT", "Serialized AST node has invalid children.");
-  }
-}
-
-function assertTree(root: unknown): asserts root is WikitextRoot {
-  assertAstNode(root);
-  if (root.type !== "root" || !isWikitextParentNode(root)) {
-    throw new WikitextError("INVALID_DOCUMENT", "Serialized AST root is not a root node.");
-  }
-}
-
-function assertDiagnostics(value: unknown): asserts value is readonly WikitextDiagnostic[] {
-  if (value === undefined) {
-    return;
-  }
-  if (!Array.isArray(value)) {
-    throw new WikitextError("INVALID_DOCUMENT", "Serialized document diagnostics is not an array.");
-  }
-  for (const entry of value) {
-    if (!isWikitextDiagnostic(entry)) {
-      throw new WikitextError("INVALID_DOCUMENT", "Serialized document diagnostics is invalid.");
-    }
-  }
-}
-
-/** 校验语义节点的 origin 是否指向已有文本源与合法范围。 */
-function assertOrigins(root: WikitextRoot, graph: WikitextSourceGraph): void {
-  const texts = new Map(graph.sources.map((source) => [source.id, source.text.length]));
-  const ids = new Set<string>();
-  const stack: unknown[] = [root];
-  while (stack.length > 0) {
-    const value = stack.pop();
-    assertAstNode(value);
-    if (ids.has(value.id)) {
-      throw new WikitextError("INVALID_DOCUMENT", "Serialized AST contains a duplicate id.");
-    }
-    ids.add(value.id);
-    const origin: WikitextSourceSpan | undefined = value.origin;
-    if (origin !== undefined) {
-      const length = texts.get(origin?.sourceId);
-      if (typeof length !== "number" || !isSpanWithin(origin, length)) {
-        throw new WikitextError("INVALID_DOCUMENT", "Serialized AST node origin is invalid.");
-      }
-    }
-    if (isWikitextParentNode(value)) {
-      for (const child of value.children) stack.push(child);
-    }
-  }
 }
 
 /**
@@ -163,17 +107,19 @@ export function restoreWikitextSnapshot(value: unknown): WikitextParsedSnapshot 
     );
   }
   const meta = candidate.meta;
-  if (!meta || typeof meta !== "object" || meta.astSchemaVersion !== AST_SCHEMA_VERSION) {
+  if (!meta || !isSnapshotMeta(meta, active.text.length)) {
     throw new WikitextError("INVALID_DOCUMENT", "Serialized snapshot meta is invalid.");
   }
-  if (!isResolvedParseLimits((meta as { limits?: unknown }).limits)) {
+  validateSemanticTree(candidate.ast, graph, "snapshot", meta.limits);
+  if (
+    meta.retainSyntax !== (candidate.syntax !== undefined) ||
+    meta.syntaxSchemaVersion !== candidate.syntaxSchemaVersion
+  ) {
     throw new WikitextError(
       "INVALID_DOCUMENT",
-      "Serialized snapshot meta does not record valid effective parse limits.",
+      "Serialized syntax metadata does not match the snapshot.",
     );
   }
-  assertTree(candidate.ast);
-  assertOrigins(candidate.ast, graph);
   if (candidate.syntax !== undefined) {
     if (candidate.syntaxSchemaVersion !== SYNTAX_SCHEMA_VERSION) {
       throw new WikitextError(
@@ -192,7 +138,11 @@ export function restoreWikitextSnapshot(value: unknown): WikitextParsedSnapshot 
       "Serialized snapshot has a syntax schema version without a syntax tree.",
     );
   }
-  assertDiagnostics(candidate.diagnostics);
+  const diagnostics = candidate.diagnostics === undefined ? [] : candidate.diagnostics;
+  if (!isDiagnosticList(diagnostics, graph)) {
+    throw new WikitextError("INVALID_DOCUMENT", "Serialized snapshot diagnostics are invalid.");
+  }
+  enableQueryCache(candidate.ast);
   return {
     kind: "parsed",
     id: candidate.id,
@@ -202,6 +152,6 @@ export function restoreWikitextSnapshot(value: unknown): WikitextParsedSnapshot 
     ast: candidate.ast,
     ...(candidate.syntax ? { syntax: candidate.syntax } : {}),
     meta,
-    diagnostics: candidate.diagnostics === undefined ? [] : candidate.diagnostics,
+    diagnostics,
   };
 }

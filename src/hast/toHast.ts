@@ -31,6 +31,7 @@ import { referenceElement, referenceList, remainingReferences } from "./cite";
 import { fragmentHref, headingAnchors } from "./anchors";
 import { isReferenceSection } from "./references";
 import { applyTableLayout } from "./tableLayout";
+import { displayLinkParts, dynamicLinkParts } from "../shared/title";
 import { decodeLinkTarget } from "../shared/url";
 import { isBlankAscii } from "../shared/whitespace";
 import { BLOCK_HTML_TAGS } from "../shared/html-tags";
@@ -111,11 +112,11 @@ function categoryTitle(target: string): string {
   return target.replace(/^:/u, "").trim();
 }
 
-function categoryName(target: string): string {
+function categoryName(context: BuildContext, target: string): string {
   const title = categoryTitle(target);
   const colon = title.indexOf(":");
   const name = colon >= 0 ? title.slice(colon + 1) : title;
-  return titleText(name || title);
+  return titleText(context, name || title);
 }
 
 function categoriesFooter(
@@ -167,10 +168,10 @@ function categoriesFooter(
                 element(
                   href ? "a" : "span",
                   {
-                    title: titleText(target),
+                    title: titleText(context, target),
                     ...(href ? { href } : {}),
                   },
-                  [textNode(categoryName(category.target))],
+                  [textNode(categoryName(context, category.target))],
                   category,
                 ),
               ]);
@@ -412,32 +413,49 @@ function isEmptyLabel(children: readonly ElementContent[]): boolean {
   });
 }
 
-function internalLinkTitle(
-  context: BuildContext,
-  node: Extract<WikitextNode, { type: "link" }>,
-): string {
-  const page =
-    node.page === undefined
-      ? (context.document.meta.pageName ?? decodeLinkTarget(node.target))
-      : decodeLinkTarget(node.page);
-  return titleText(page);
+type InternalTarget = Extract<WikitextNode, { type: "link" | "redirect" }>;
+
+function internalLinkTitle(context: BuildContext, node: InternalTarget): string {
+  if (node.page !== undefined) {
+    return titleText(
+      context,
+      dynamicLinkParts(context.document.source, node, "page") ?? decodeLinkTarget(node.page),
+    );
+  }
+  if (node.type === "link" && context.document.meta.pageName !== undefined) {
+    return titleText(context, context.document.meta.pageName);
+  }
+  const parts = dynamicLinkParts(context.document.source, node, "fragment");
+  return parts
+    ? "#" + displayLinkParts(parts, fragmentSpaces)
+    : titleText(context, decodeLinkTarget(node.target));
+}
+
+function fragmentSpaces(value: string): string {
+  return value.replace(/_/gu, " ");
+}
+
+function linkFragment(context: BuildContext, node: InternalTarget): string {
+  const parts = dynamicLinkParts(context.document.source, node, "fragment");
+  const label = node.type === "redirect";
+  if (parts) return displayLinkParts(parts, label ? fragmentSpaces : undefined);
+  const text = decodeLinkTarget(node.fragment ?? "");
+  return label ? fragmentSpaces(text) : text;
 }
 
 /**
  * MediaWiki 自链接：目标页与当前页面名等价时不生成导航地址。
  * 带片段时改为页内片段链接；`Special:` 命名空间始终按普通链接处理。
  */
-function isNamedSelfLink(context: BuildContext, node: WikitextLink): boolean {
+function isNamedSelfLink(context: BuildContext, node: WikitextLink, title: string): boolean {
   const pageName = context.document.meta.pageName;
   if (node.kind !== "internal" || pageName === undefined || node.page === undefined) return false;
-  const page = decodeLinkTarget(node.page);
-  return (
-    page !== "" && !/^:?special:/iu.test(page.trim()) && titleText(page) === titleText(pageName)
-  );
+  return title !== "" && !/^special:/iu.test(title) && title === titleText(context, pageName);
 }
 
 function linkElement(context: BuildContext, node: WikitextLink): Element {
-  const self = isNamedSelfLink(context, node);
+  const title = node.kind === "internal" ? internalLinkTitle(context, node) : "";
+  const self = isNamedSelfLink(context, node, title);
   const resolved = self
     ? undefined
     : context.resolveLink?.(
@@ -458,7 +476,7 @@ function linkElement(context: BuildContext, node: WikitextLink): Element {
         ? { className: classNames("mw-selflink", "selflink"), dataNodeId: node.id }
         : {
             className: ["mw-selflink-fragment"],
-            href: fragmentHref(headingAnchors(decodeLinkTarget(node.fragment)).id),
+            href: fragmentHref(headingAnchors(linkFragment(context, node)).id),
             dataNodeId: node.id,
           };
     return element("a", properties, convertChildren(context, node.children), node);
@@ -482,9 +500,7 @@ function linkElement(context: BuildContext, node: WikitextLink): Element {
   }
 
   const missing = node.kind === "internal" && resolved?.exists === false;
-  const internalTitle = missing
-    ? `${internalLinkTitle(context, node)} ${context.labels.pageDoesNotExist}`
-    : internalLinkTitle(context, node);
+  const internalTitle = missing ? `${title} ${context.labels.pageDoesNotExist}` : title;
 
   if (href !== null) {
     const className =
@@ -863,11 +879,10 @@ function redirectElement(
   context: BuildContext,
   node: Extract<WikitextNode, { type: "redirect" }>,
 ): Element {
-  const title = titleText(decodeLinkTarget(node.page ?? node.target));
-  // 重定向标签是标题文本加片段，与 MediaWiki 一样使用规范化后的形式。
+  const title = internalLinkTitle(context, node);
   const label =
     node.page !== undefined && node.fragment !== undefined
-      ? `${title}#${decodeLinkTarget(node.fragment).replace(/_/gu, " ")}`
+      ? `${title}#${linkFragment(context, node)}`
       : title;
   const href = resolveInternalHref(context, node, node.target, node.page, node.fragment);
   return element(

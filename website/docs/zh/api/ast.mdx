@@ -41,8 +41,8 @@ interface WikitextNodeBase<TType extends string> {
 }
 ```
 
-- `id` 在单个快照内唯一，不保证跨编辑稳定。
-- `origin` 指向所属文本源与 `[start, end)`（可选 `syntaxId`）；需要行列时用 `getSourcePosition`。生成节点会省略该字段。
+- `id` 是仅在所属树内唯一的字符串。其格式和跨解析稳定性没有保证。请遍历 `children` 判断父子关系，避免从 ID 推断路径。
+- `origin` 记录文本源和 `[start, end)` 区间。可选的 `origin.syntaxId` 指向对应语法树中的节点。需要行列坐标时用 `getSourcePosition`。生成节点会省略 `origin`。
 - `data` 用于自定义扩展数据。
 - `WikitextNodeBase` 是公开类型；自定义节点可以扩展它，并把键写入 `WikitextNodeMap`，`handlers` 与查询函数会据此推导类型。
 
@@ -66,7 +66,8 @@ declare module "react-wikitext/ast" {
 
 | 节点                                                          | 关键字段                                                                                           |
 | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `root` / `paragraph` / `strong` / `emphasis`                  | `children`                                                                                         |
+| `root`                                                        | `children`，可选的 `capitalLinks` 控制标题比较时是否将首字母转为大写，默认开启                     |
+| `paragraph` / `strong` / `emphasis`                           | `children`                                                                                         |
 | `text`                                                        | `value`（已解码语义文本）                                                                          |
 | `heading`                                                     | `level` 1–6、`children`                                                                            |
 | `thematicBreak`                                               | —                                                                                                  |
@@ -107,11 +108,12 @@ declare module "react-wikitext/ast" {
 
 ```ts
 interface WikitextSyntaxNode {
-  id: string; // 路径式 id，例如 "0.0.1"
+  id: string; // 在当前语法树内唯一
   type: string; // 语法节点类型
   range: WikitextRange; // [start, end)
   position: WikitextPosition;
   props: Readonly<Record<string, WikitextPrimitive>>;
+  nameParts?: readonly (string | WikitextRange)[];
   attributes: readonly WikitextSyntaxAttribute[];
   children: readonly WikitextSyntaxNode[];
 }
@@ -122,6 +124,20 @@ interface WikitextSyntaxNode {
 - 语义节点的 `origin`、`getSourceText` 与 `findNodeAtOffset` 不依赖它。
 - `/expand` 的 `retainSyntax` 只控制语法树是否公开。
 - 需要可视化查看时，使用 [`/devtools`](./devtools.mdx) 的 `AstTree`。
+
+### 读取动态名称和链接目标
+
+内置解析器遇到包含嵌套调用的模板名、参数键或链接页名时，会在相应语法节点上将 `props.dynamic` 设为 `true`，并省略 `props.name`。链接页名中的语言转换规则也可能触发这一标记。仅在[链接片段](./prepare.mdx)中出现的调用或转换规则不会触发该标记。
+
+按下表找到对应的子节点 `field`，用 `snapshot.source.slice(...field.range)` 读取原表达式。
+
+| 语法节点                                      | 子节点          | 原文示例         |
+| --------------------------------------------- | --------------- | ---------------- |
+| `template`                                    | `template-name` | `Box{{Kind}}`    |
+| `parameter`                                   | `parameter-key` | `{{Key}}`        |
+| `link`、`category`、`file`、`redirect-target` | `link-target`   | `Page{{Suffix}}` |
+
+`template-name` 和 `link-target` 可通过 `nameParts` 记录规范化的字符串片段和引用嵌套表达式的源码区间。只需读取语义结果时，直接使用语义节点的 `name` 或 `target` 字段。
 
 ## 查询
 
@@ -224,9 +240,10 @@ import {
 } from "react-wikitext/hast";
 ```
 
-两个恢复函数都会检查结构版本、源码与当前来源的一致性、根节点、`meta` 和 `diagnostics`。校验失败时抛出 `WikitextError("INVALID_DOCUMENT")`，错误对象不含 `stage` 字段。
+两个恢复函数都会检查结构版本、源码与当前文本源的一致性、来源图片段与调用引用、语义树结构、节点 ID 的唯一性、节点来源区间、`meta` 和 `diagnostics`。校验失败时抛出 `WikitextError("INVALID_DOCUMENT")`，错误对象不含 `stage` 字段。
 
-- 恢复解析快照时会检查语义树和节点来源。若保留了 `syntax`，还会根据源码及 `meta.limits` 校验[语法树格式](../guide/custom-parser.mdx#语法树格式)、节点数和深度。
+- 解析快照的语义树按 `meta.limits` 校验。渲染快照的语义树按准备阶段的固定预算校验，最多 50,000 个节点、1,000 层。
+- 如果解析快照保留了 `syntax`，恢复时还会根据源码及 `meta.limits` 校验[语法树格式](../guide/custom-parser.mdx#语法树格式)、节点数和深度。
 - 恢复渲染快照时会检查 `headings`、渲染策略、界面文案和 HAST 预算，并重新清洗和整理 HAST。请只恢复可信来源的渲染快照。重新清洗仍会使用快照中的 `policy`、`labels` 和 `authorizedImages`。
 
 ## 版本常量
@@ -234,7 +251,7 @@ import {
 | 常量                         | 当前值 | 适用       |
 | ---------------------------- | ------ | ---------- |
 | `AST_SCHEMA_VERSION`         | `4`    | 语义 AST   |
-| `SYNTAX_SCHEMA_VERSION`      | `2`    | 源码语法树 |
+| `SYNTAX_SCHEMA_VERSION`      | `3`    | 源码语法树 |
 | `RENDER_SCHEMA_VERSION`      | `5`    | 渲染快照   |
 | `COMPILATION_SCHEMA_VERSION` | `1`    | 编译结果   |
 | `SOURCE_GRAPH_VERSION`       | `1`    | 来源图     |

@@ -137,7 +137,7 @@ describe("AstTree", () => {
     const heading = flattenNodes(doc.ast).find((node) => node.type === "heading")!;
     const text = flattenNodes(doc.ast).find((node) => node.type === "text")!;
     const onExpandedChange = vi.fn();
-    const expanded = new Set(["0", heading.id]);
+    const expanded = new Set([doc.ast.id, heading.id]);
     const { rerender } = render(
       <AstTree
         document={doc}
@@ -292,7 +292,11 @@ describe("AstTree", () => {
     const doc = parse("== H ==\ntext");
     const onExpandedChange = vi.fn();
     const { container } = render(
-      <AstTree document={doc} expandedIds={new Set(["0"])} onExpandedChange={onExpandedChange} />,
+      <AstTree
+        document={doc}
+        expandedIds={new Set([doc.ast.id])}
+        onExpandedChange={onExpandedChange}
+      />,
     );
     expect(container.textContent).toContain("heading");
     fireEvent.click(screen.getByRole("button", { name: "Collapse all" }));
@@ -360,7 +364,7 @@ describe("AstTree", () => {
     const doc = parse("== H ==\ntext");
     const { container } = render(<AstTree document={doc} />);
     fireEvent.click(screen.getByRole("button", { name: "Collapse all" }));
-    const rootLabel = container.querySelector<HTMLElement>('[data-tree-label="0"]')!;
+    const rootLabel = row(container, doc.ast.id);
     rootLabel.focus();
     fireEvent.keyDown(rootLabel, { key: "ArrowRight" });
     expect(container.textContent).toContain("heading");
@@ -392,7 +396,7 @@ describe("AstTree", () => {
     expect(document.activeElement).toBe(last);
 
     fireEvent.click(screen.getByRole("button", { name: "Collapse all" }));
-    const rootLabel = row(container, "0");
+    const rootLabel = row(container, doc.ast.id);
     rootLabel.focus();
     expect(fireEvent.keyDown(rootLabel, { key: "ArrowLeft" })).toBe(false);
     expect(document.activeElement).toBe(rootLabel);

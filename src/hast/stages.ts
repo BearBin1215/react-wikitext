@@ -10,6 +10,7 @@ import {
 } from "../ast/model";
 import { WikitextPrepareError } from "../ast/errors";
 import { cloneSemanticTree } from "../ast/ids";
+import { isSnapshotMeta } from "../ast/validateMeta";
 import { RENDER_HAST_BUDGET, hastBudgetViolation, hastNodeCount } from "./budget";
 import { omitEmptyTableFillers } from "./fillerFallback";
 import { finalizeHast, type FinalizeResult } from "./finalize";
@@ -75,6 +76,9 @@ export function assertPreparableDocument(
   }
   if (meta.astSchemaVersion !== AST_SCHEMA_VERSION) {
     invalidDocument(`Unsupported AST schema version: ${String(meta.astSchemaVersion)}.`);
+  }
+  if (!isSnapshotMeta(meta, candidate.source.length)) {
+    invalidDocument("Wikitext document meta is invalid.");
   }
   const ast = candidate.ast as { type?: unknown; children?: unknown } | undefined;
   if (!ast || ast.type !== "root" || !Array.isArray(ast.children)) {
@@ -186,7 +190,7 @@ export function createRenderDocument(
       labels: settings.labels,
       authorizedImages: [...authorizedImages],
     },
-    diagnostics: [...document.diagnostics, ...diagnostics],
+    diagnostics: [...(document.diagnostics ?? []), ...diagnostics],
   };
 }
 

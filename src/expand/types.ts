@@ -22,7 +22,7 @@ export interface WikitextCompileBudget {
   readonly maxInvocations?: number;
   /** 展开后源码长度上限；默认取解析预算的 `maxSourceLength`。 */
   readonly maxExpandedLength?: number;
-  /** 单次编译读取的模板数量上限，默认 5000。 */
+  /** 单次编译按标题去重的模板数量上限，含缺失、失败和缓存命中，默认 5000。 */
   readonly maxTemplates?: number;
 }
 
@@ -61,17 +61,17 @@ export interface WikitextCompilerFetchOptions {
   readonly batchSize?: number;
 }
 
-/** 资源上限；超限时整次编译失败，不静默丢弃映射。 */
+/** 来源图和模板字节超限时整次编译失败。诊断达到上限后停止收集。 */
 export interface WikitextCompilerLimitsOptions {
   /** 来源图文本源上限，默认 4096。 */
   readonly maxSources?: number;
-  /** 来源图片段上限，默认 250000。 */
+  /** 来源图和每个中间输出的片段上限，默认 250000。文本片段与调用出现位置（含零宽）各计一次。 */
   readonly maxSegments?: number;
   /** 调用记录上限，默认 20000。 */
   readonly maxInvocations?: number;
   /** 诊断数量上限，默认 5000。 */
   readonly maxDiagnostics?: number;
-  /** 单次编译可读取的模板源码总字节上限，默认 16 MiB。 */
+  /** 单次编译接纳的模板原文总量，每个 UTF-16 码元计两字节，默认 16 MiB。网络流量由宿主限制。 */
   readonly maxTemplateBytes?: number;
 }
 
@@ -129,7 +129,7 @@ export interface WikitextCompiler {
   compile(input: WikitextInput, options?: WikitextCompileCallOptions): Promise<WikitextCompilation>;
   /** 推进缓存代次；旧代次的未完成任务不会在返回后重新填入。 */
   invalidate(): void;
-  /** 清空缓存与统计。 */
+  /** 清空缓存与缓存命中统计，保留编译和请求的累计次数。 */
   clearCache(): void;
   /** 读取累计统计与当前缓存占用。 */
   getStats(): WikitextCompilerStats;

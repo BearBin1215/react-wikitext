@@ -9,7 +9,7 @@ export interface WikitextProviderContext {
   readonly revision: string;
   /** 页面名；可用于访问控制或日志。 */
   readonly pageName?: string;
-  /** 取消信号；编译取消或结果不再需要时中止。 */
+  /** 仅用于打开本次编译的快照。获取模板应使用各请求的 signal。 */
   readonly signal?: AbortSignal;
 }
 
@@ -33,7 +33,7 @@ export interface WikitextTemplateRequest {
   readonly callerTitle?: string;
   /** 实际调用所在的文本源与范围。 */
   readonly location: WikitextSourceSpan;
-  /** 取消信号；编译取消或结果不再需要时中止。 */
+  /** 当前共享批次的取消信号，所有订阅方都停止等待时中止。 */
   readonly signal?: AbortSignal;
 }
 
@@ -100,7 +100,7 @@ function invalid(message: string): never {
 }
 
 /** 按 Map 协议识别模板表，避免跨 realm 的 `instanceof Map` 判断失败。 */
-function isTemplateMap(value: unknown): value is ReadonlyMap<unknown, unknown> {
+export function isTemplateMap(value: unknown): value is ReadonlyMap<unknown, unknown> {
   if (value === null || typeof value !== "object") {
     return false;
   }

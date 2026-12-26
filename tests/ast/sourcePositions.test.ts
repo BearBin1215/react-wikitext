@@ -6,6 +6,7 @@ import {
   serializeWikitextSnapshot,
   type WikitextNode,
 } from "@/ast";
+import { createLineIndex } from "@/ast/position";
 import { parse } from "../helpers/parse";
 import { MINIMUM_CONFIG } from "../helpers/configs";
 
@@ -19,6 +20,30 @@ function texts(source: string): WikitextNode[] {
 }
 
 describe("semantic source positions", () => {
+  it("resolves adjacent lines and arbitrary jumps with the same UTF-16 coordinates", () => {
+    const source = "a😀\n\nX\nY\nZ\n";
+    const index = createLineIndex(source);
+    const forward = Array.from({ length: source.length + 1 }, (_, i) => i);
+    for (const offset of [
+      ...forward,
+      ...Array.from(forward, (_, i) => source.length - i),
+      7,
+      3,
+      8,
+      4,
+      4,
+      2,
+      10,
+    ]) {
+      const prefix = source.slice(0, offset).split("\n");
+      expect(index.lineAt(offset)).toBe(prefix.length - 1);
+      expect(index.point(offset)).toEqual({
+        offset,
+        line: prefix.length,
+        column: prefix.at(-1)!.length + 1,
+      });
+    }
+  });
   it.each([false, true])(
     "maps protected inline content to its own source after restore (retainSyntax=%s)",
     (retainSyntax) => {

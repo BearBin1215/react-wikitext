@@ -2,8 +2,20 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { parse, prepare, renderView } from "../helpers/parse";
 import { WikitextView } from "@/view";
-import { parseWikitext } from "@/parse";
-import { prepareWikitext } from "@/hast";
+import { createWikiparser, parseWikitext } from "@/parse";
+import { createMediaWikiConfig } from "@/configs";
+import {
+  flattenNodes,
+  restoreWikitextSnapshot,
+  serializeWikitextSnapshot,
+  type WikitextRoot,
+} from "@/ast";
+import { compileWikitext } from "../helpers/expand";
+import {
+  prepareWikitext,
+  restoreWikitextRenderSnapshot,
+  serializeWikitextRenderSnapshot,
+} from "@/hast";
 
 describe("WikitextView text and structure", () => {
   it("uses native body elements and enables the theme only when requested", () => {
@@ -92,9 +104,27 @@ describe("WikitextView links", () => {
   });
 
   it("fills empty internal link labels with pipe-trick titles", () => {
-    const html = renderView("[[Page (disambiguation)|]] [[Page|]] [[Namespace:Page (context)|]]");
-    expect(html.match(/>Page<\/span>/gu)).toHaveLength(3);
+    const html = renderView(
+      "[[Page (disambiguation)|]] [[Page|]] [[Namespace:Page (context)|]] [[Help:Page|]] [[Page(context)|]] [[Page（简写）|]]",
+    );
+    expect(html.match(/>Page<\/span>/gu)).toHaveLength(6);
     expect(html).not.toMatch(/>\s*<\/span>/u);
+  });
+
+  it("treats a comment-only label as empty and preserves explicit spaces and converters", () => {
+    const root = document.createElement("div");
+    root.innerHTML = renderView(
+      "[[A|<!--x-->]] [[B (context)|<!--x--><!--y-->]] [[C| <!--x--> ]] [[D|<!--x-->-{}-]] [[|<!--x-->]]",
+      {},
+      { resolveLink: () => ({ href: "/custom" }) },
+    );
+    expect(Array.from(root.querySelectorAll("a"), (node) => node.textContent)).toEqual([
+      "A",
+      "B",
+      "  ",
+      "",
+    ]);
+    expect(root.textContent).toContain("[[|]]");
   });
 
   it("drops the leading colon from auto-generated internal link labels", () => {
@@ -147,6 +177,42 @@ describe("WikitextView links", () => {
     expect(html).toContain(">alias</a>");
     expect(html).toContain('class="wikitext-link"');
   });
+
+  it.each([false, true])(
+    "respects capitalLinks=%s for self links, fragment links and titles after restore",
+    async (capitalLinks) => {
+      const parser = createWikiparser({ config: createMediaWikiConfig({ capitalLinks }) });
+      const source = "[[Demo]] [[demo]] [[%64emo]] [[demo#Sec]] [[Demo#Sec]]";
+      const pageName = "Demo";
+      const expanded = await compileWikitext("{{T}}", {
+        parser,
+        pageName,
+        templates: { "Template:T": source },
+      });
+      for (const parsed of [
+        parser.parse(source, { pageName }),
+        parser.parse(source, { pageName, retainSyntax: true }),
+        expanded.snapshot,
+      ]) {
+        const requests: string[] = [];
+        const snapshot = prepareWikitext(
+          restoreWikitextSnapshot(serializeWikitextSnapshot(parsed)),
+          {
+            resolveLink({ target }) {
+              requests.push(target);
+              return { href: "/target" };
+            },
+          },
+        );
+        const root = document.createElement("div");
+        root.innerHTML = renderToStaticMarkup(<WikitextView snapshot={snapshot} />);
+        expect(requests).toEqual(capitalLinks ? [] : ["demo", "%64emo", "demo#Sec"]);
+        expect(root.querySelectorAll("a.selflink")).toHaveLength(capitalLinks ? 3 : 1);
+        expect(root.querySelectorAll("a.mw-selflink-fragment")).toHaveLength(capitalLinks ? 2 : 1);
+        expect(root.querySelectorAll('a[title="demo"]')).toHaveLength(capitalLinks ? 0 : 3);
+      }
+    },
+  );
 
   it("renders self links with a fragment as in-page fragment links", () => {
     const html = renderView("[[Demo#Sec]]");
@@ -211,6 +277,85 @@ describe("WikitextView links", () => {
       expect(label?.getAttribute("href")).toBe(href);
     },
   );
+
+  it.each(["", "#REDIRECT "])("keeps nested calls out of %s link routing decisions", (prefix) => {
+    const page = "Demo{{#if:x|a|b}}";
+    const target = page + "%23Section";
+    const calls: unknown[] = [];
+    const html = renderView(
+      prefix + "[[" + target + "]]",
+      {},
+      {
+        resolveLink(request) {
+          calls.push(request);
+          return { href: "/wiki/resolved" };
+        },
+      },
+    );
+    expect(calls).toEqual([{ kind: "internal", target, page, fragment: "Section" }]);
+    expect(html).toContain('href="/wiki/resolved"');
+    expect(html).toContain(">" + page + "#Section</a>");
+  });
+
+  it("decodes only the outer text when generating labels for dynamic links", () => {
+    const root = document.createElement("div");
+    root.innerHTML = renderView("[[A%20{{lc:K%23}}%23{{F}}]] [[Page#{{#unknown:x|%23}}]]");
+    expect(root.textContent).toBe("A {{lc:K%23}}#{{F}} Page#{{#unknown:x|%23}}");
+  });
+
+  it.each(["", "#REDIRECT "])(
+    "preserves dynamic fields across both snapshots for %s links",
+    (prefix) => {
+      const source = prefix + "[[some__&am<!--x-->p;%20{{lc:%23A__B}}%23fr_ag{{F|%20}}]]";
+      const parsed = restoreWikitextSnapshot(serializeWikitextSnapshot(parseWikitext(source)));
+      const calls: unknown[] = [];
+      const prepared = prepareWikitext(parsed, {
+        resolveLink(request) {
+          calls.push(request);
+          return { href: "/custom" };
+        },
+      });
+      const snapshot = restoreWikitextRenderSnapshot(serializeWikitextRenderSnapshot(prepared));
+      const root = document.createElement("div");
+      root.innerHTML = renderToStaticMarkup(<WikitextView snapshot={snapshot} />);
+      const page = "some__&%20{{lc:%23A__B}}";
+      const fragment = "fr_ag{{F|%20}}";
+      expect(calls).toEqual([
+        { kind: "internal", target: page + "%23" + fragment, page, fragment },
+      ]);
+      const link = root.querySelector("a")!;
+      expect(link.title).toBe("Some & {{lc:%23A__B}}");
+      expect(link.textContent).toBe(
+        prefix ? "Some & {{lc:%23A__B}}#fr ag{{F|%20}}" : "some__& {{lc:%23A__B}}#fr_ag{{F|%20}}",
+      );
+    },
+  );
+
+  it("uses a static page title even when a redirect fragment is dynamic", () => {
+    const html = renderView("#REDIRECT [[some_target#fr_ag{{F|%20}}]]");
+    expect(html).toContain('title="Some target">Some target#fr ag{{F|%20}}</span>');
+  });
+
+  it.each(["", "Demo"])("preserves nested escapes in local fragments for %s", (page) => {
+    const html = renderView("[[" + page + "%23part%20{{#unknown:%41|A}}|jump]]");
+    expect(html).toContain('href="#part_{{#unknown:%2541|A}}"');
+  });
+
+  it("discards stale expression positions after plugins rewrite link fields", () => {
+    const html = renderView(
+      "#REDIRECT [[{{A}}#{{B}}]]",
+      {},
+      {
+        wikitextPlugins: [
+          () => (tree: WikitextRoot) => {
+            const redirect = flattenNodes(tree).find((node) => node.type === "redirect")!;
+            Object.assign(redirect, { target: "%61_b#c_%64", page: "%61_b", fragment: "c_%64" });
+          },
+        ],
+      },
+    );
+    expect(html).toContain('title="A b">A b#c d</span>');
+  });
 
   it("keeps Special namespace links out of the self-link path", () => {
     const html = renderView(
@@ -362,6 +507,12 @@ describe("WikitextView fallbacks", () => {
       { resolveLink: (request) => ({ href: `/wiki/${request.target}` }) },
     );
     expect(html).toContain('<a title="Target" href="/wiki/Target#section">Target#section</a>');
+  });
+
+  it("keeps nested expressions intact in a redirect label", () => {
+    const root = document.createElement("div");
+    root.innerHTML = renderView("#REDIRECT [[Page%20{{lc:%23A__B}}%23{{F|%20}}]]");
+    expect(root.querySelector(".redirectText")?.textContent).toBe("Page {{lc:%23A__B}}#{{F|%20}}");
   });
 
   it("normalizes redirect titles and labels", () => {

@@ -60,7 +60,7 @@ interface AstTreeDocument {
 
 Both a parse snapshot (`WikitextParsedSnapshot`) and a render snapshot (`WikitextRenderSnapshot`) satisfy this shape. The semantic tree reads `ast`; the source syntax tree reads `syntax`, which is retained only when parsing with `retainSyntax: true`. A render snapshot is produced by [`prepareWikitext`](./prepare.mdx) from `/hast`; its `ast` is the working tree after plugins, and it has no `syntax`, so only the semantic tree is available.
 
-Node ids are unique within one snapshot and are not stable across parses. The default parser assigns path-like ids to both trees, so the same id may identify different nodes in the semantic and syntax trees. Do not reuse selection or expansion state across trees.
+Node IDs are unique within a single tree. The same ID can refer to different nodes in the semantic and syntax trees. Store selection and expansion state separately for each `kind` and pass the corresponding document and `kind` to lookups.
 
 ## AstTree
 
@@ -137,7 +137,7 @@ const document = parseWikitext(source, { retainSyntax: true });
 
 `onSelect` provides the node, `getNodeRange(node)` provides the `[start, end)` range, and `getNodeSource(document, node)` provides the source text; use them to move the editor selection. When a controlled `selectedId` changes, the tree requests ancestor expansion and scrolls the selected row into view; with controlled `expandedIds`, the caller must accept the new set from `onExpandedChange`.
 
-Node ids change after source edits and reparsing. Use the snapshot helpers to keep a selection or expansion set:
+Node IDs may change after reparsing. The following example uses node types and source ranges to restore the selection and expanded nodes.
 
 ```ts
 import { parseWikitext } from "react-wikitext/parse";

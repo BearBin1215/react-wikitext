@@ -1,9 +1,10 @@
 import { WikitextExpandError } from "../ast/errors";
 import type { WikitextLruCache } from "./cache";
-import type {
-  WikitextTemplateRequest,
-  WikitextTemplateSnapshot,
-  WikitextTemplateSource,
+import {
+  isTemplateMap,
+  type WikitextTemplateRequest,
+  type WikitextTemplateSnapshot,
+  type WikitextTemplateSource,
 } from "./provider";
 
 interface TemplateFetchMeta {
@@ -193,13 +194,10 @@ export class TemplateFetcher {
     return batches;
   }
 
-  private taskKey(batch: readonly string[]): string {
-    return `${this.options.snapshot.key}\u0000${this.options.snapshot.revision}\u0000${batch.join("\u0000")}`;
-  }
-
-  /** 缓存条目属于 provider 的某个快照版本；模板更新必须通过新的 revision 进入。 */
-  private cacheKey(title: string): string {
-    return `${this.options.snapshot.key}\u0000${this.options.snapshot.revision}\u0000${title}`;
+  /** 来源键和版本由宿主提供，可以包含任何分隔符。批次还需保留标题边界。 */
+  private cacheKey(titles: string | readonly string[]): string {
+    const { key, revision } = this.options.snapshot;
+    return JSON.stringify([key, revision, titles]);
   }
 
   private runBatch(
@@ -208,7 +206,7 @@ export class TemplateFetcher {
     signal: AbortSignal,
   ): Promise<readonly TemplateFetchResult[]> {
     throwIfAborted(signal);
-    const key = this.taskKey(batch);
+    const key = this.cacheKey(batch);
     const { shared } = this.options;
     const existing = shared.get(key);
     if (existing && !existing.controller.signal.aborted) {
@@ -288,7 +286,7 @@ export class TemplateFetcher {
       | Readonly<Record<string, WikitextTemplateSource | null>>,
   ): readonly TemplateFetchResult[] {
     const lookup = (title: string): WikitextTemplateSource | null | undefined => {
-      if (response instanceof Map) {
+      if (isTemplateMap(response)) {
         return response.get(title);
       }
       const record = response as Readonly<Record<string, WikitextTemplateSource | null>>;
@@ -305,7 +303,12 @@ export class TemplateFetcher {
       this.options.getCache()?.set(this.cacheKey(title), null);
       return { title, ok: false, code: "TEMPLATE_NOT_FOUND", cached: false };
     }
-    if (typeof response !== "object" || typeof response.source !== "string") {
+    if (
+      typeof response !== "object" ||
+      typeof response.source !== "string" ||
+      (response.revision !== undefined && typeof response.revision !== "string") ||
+      (response.title !== undefined && typeof response.title !== "string")
+    ) {
       return {
         title,
         ok: false,

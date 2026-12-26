@@ -24,11 +24,6 @@ export function isModifier(config: ParserConfig, raw: string): boolean {
   return messages.includes(lower) || substitutions.includes(lower);
 }
 
-/** 参数键移除注释后保留完整名称，长度不受词表限制。 */
-export function fieldName(raw: string): string {
-  return raw.replace(/<!--[\s\S]*?-->/gu, "").trim();
-}
-
 /** 只读取仍有可能命中别名的可见前缀。注释和首尾空白不占用名称长度。 */
 export function functionAlias(ctx: ScanContext, start: number, end: number): string | undefined {
   const { config, source } = ctx;

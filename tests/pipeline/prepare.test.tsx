@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { Element, Root, RootContent } from "hast";
+import type { Processor } from "unified";
 import type { VFile } from "vfile";
 import { isWikitextParentNode, type WikitextNode, type WikitextRoot } from "@/ast/model";
 import { findNodeById, flattenNodes, getSourceText } from "@/ast";
@@ -139,13 +140,9 @@ describe("prepare pipeline", () => {
       wikitextPlugins: [
         () => (tree: WikitextRoot) => {
           flattenNodes(tree);
-          findNodeById(tree, "0.0");
-          const first = tree.children[0];
-          if (first) {
-            (tree as unknown as { children: WikitextNode[] }).children.unshift(
-              structuredClone(first),
-            );
-          }
+          const first = tree.children[0]!;
+          expect(findNodeById(tree, first.id)).toBe(first);
+          (tree.children as WikitextNode[]).unshift(structuredClone(first));
         },
       ],
     });
@@ -156,7 +153,8 @@ describe("prepare pipeline", () => {
     for (const node of flat) {
       expect(findNodeById(prepared.ast, node.id)).toBe(node);
     }
-    expect(findNodeById(prepared.ast, "0.0")?.id).toBe("0.0");
+    const [copy, first] = prepared.ast.children;
+    expect(copy!.id).not.toBe(first!.id);
   });
 
   it("rejects async plugins on the sync path and supports the async path", async () => {
@@ -432,6 +430,72 @@ describe("prepare pipeline", () => {
     );
   });
 
+  it("keeps prototype settings when registering a preset", () => {
+    let received: unknown;
+    let reads = 0;
+    class Preset {
+      get plugins() {
+        reads++;
+        return [
+          function (this: Processor) {
+            received = this.data("settings");
+          },
+        ];
+      }
+      get settings() {
+        return { position: false };
+      }
+    }
+    prepareWikitext(parse("x"), { wikitextPlugins: [new Preset()] });
+    expect(reads).toBe(1);
+    expect(received).toEqual({ position: false });
+  });
+
+  it.each(["sync", "async"])(
+    "round-trips %s plugin locations against the active source",
+    async (mode) => {
+      const parsed = parse("x\r\n🌲z\n", { maxSourceLength: 6 });
+      const options = {
+        wikitextPlugins: [
+          () => (_tree: WikitextRoot, file: VFile) => {
+            file.value = "changed by plugin";
+            file.message("range", { start: { line: 2, column: 1 }, end: { line: 2, column: 3 } });
+            file.message("outside", { line: 1, column: 8, offset: 7 });
+            file.message("reversed", {
+              start: { line: 2, column: 2 },
+              end: { line: 1, column: 1 },
+            });
+          },
+        ],
+        rehypePlugins: [
+          () => (_tree: Root, file: VFile) => {
+            file.message("point", { line: 2, column: 3, offset: 4 });
+            file.message("end", { line: 3, column: 1 });
+            file.message("missing line", { line: 4, column: 1 });
+            file.message("missing column", { line: 1, column: 3 });
+          },
+        ],
+      };
+      const result =
+        mode === "sync"
+          ? prepareWikitext(parsed, options)
+          : await prepareWikitextAsync(parsed, options);
+      const restored = restoreWikitextRenderSnapshot(serializeWikitextRenderSnapshot(result));
+      const sourceId = parsed.activeSourceId;
+      expect(
+        restored.diagnostics.map(({ stage, message, location }) => [stage, message, location]),
+      ).toEqual([
+        ["wikitext", "range", { sourceId, start: 2, end: 4 }],
+        ["wikitext", "outside", undefined],
+        ["wikitext", "reversed", undefined],
+        ["rehype", "point", { sourceId, start: 4, end: 4 }],
+        ["rehype", "end", { sourceId, start: 6, end: 6 }],
+        ["rehype", "missing line", undefined],
+        ["rehype", "missing column", undefined],
+      ]);
+    },
+  );
+
   it("renders custom semantic nodes through handlers and reports unhandled ones", () => {
     const unhandled = prepareWikitext(parse("x"), { wikitextPlugins: [addCallout] });
     expect(unhandled.diagnostics).toContainEqual(
@@ -458,6 +522,36 @@ describe("prepare pipeline", () => {
     expect(handled.diagnostics.some((diagnostic) => diagnostic.code === "UNKNOWN_NODE")).toBe(
       false,
     );
+    const restored = restoreWikitextRenderSnapshot(serializeWikitextRenderSnapshot(handled));
+    const callout = handled.ast.children.at(-1)!;
+    expect(findNodeById(restored.ast, callout.id)).toEqual(callout);
+  });
+
+  it.each(["missing source", "out of bounds"])(
+    "rejects invalid plugin origins before sync and async conversion (%s)",
+    async (problem) => {
+      const document = parse("x");
+      const origin =
+        problem === "missing source"
+          ? { sourceId: "missing", start: 0, end: 1 }
+          : { sourceId: document.activeSourceId, start: 0, end: 2 };
+      const plugin = () => (tree: WikitextRoot) => ({ ...tree, origin });
+      const options = { wikitextPlugins: [plugin] };
+      const failure = { code: "PREPARE_FAILED", stage: "wikitext" };
+      expect(prepareError(() => prepareWikitext(document, options))).toMatchObject(failure);
+      await expect(prepareWikitextAsync(document, options)).rejects.toMatchObject(failure);
+    },
+  );
+
+  it("rejects invalid parse metadata before creating the plugin file", () => {
+    const parsed = parse("xy");
+    for (const meta of [
+      { ...parsed.meta, pageName: 1 },
+      { ...parsed.meta, limits: { ...parsed.meta.limits, maxSourceLength: 1 } },
+    ]) {
+      const error = prepareError(() => prepareWikitext({ ...parsed, meta } as never));
+      expect(error).toMatchObject({ code: "INVALID_DOCUMENT", stage: "prepare" });
+    }
   });
 
   it("reports prepare failures with the failing stage", () => {

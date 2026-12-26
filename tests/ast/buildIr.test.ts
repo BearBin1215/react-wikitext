@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createWikiparser, parseWikitext, WikitextParseError } from "@/parse";
 import { flattenNodes, toPlainText } from "@/ast";
 import { parse } from "../helpers/parse";
+import { flattenSyntax } from "../helpers/ranges";
 
 describe("semantic AST construction", () => {
   it("records typed semantic nodes and child order", () => {
@@ -32,12 +33,23 @@ describe("semantic AST construction", () => {
     expect(toPlainText(lineBreak)).toBe("");
   });
 
-  it("uses path ids and produces unique ids", () => {
-    const doc = parse("== H ==\ntext");
-    const ids = flattenNodes(doc.ast).map((node) => node.id);
-    expect(new Set(ids).size).toBe(ids.length);
-    expect(ids[0]).toBe("0");
-    expect(ids[1]).toBe("0.0");
+  it("assigns unique ids within each tree and links origins to syntax nodes", () => {
+    const doc = parse("intro\n\n== H ==\n[[A|label]]");
+    const semantic = flattenNodes(doc.ast);
+    const syntax = flattenSyntax(doc.syntax!).map(({ node }) => node);
+    for (const nodes of [semantic, syntax]) {
+      const ids = nodes.map((node) => node.id);
+      expect(ids.every((id) => typeof id === "string" && id.length > 0)).toBe(true);
+      expect(new Set(ids).size).toBe(nodes.length);
+    }
+    const byId = new Map(syntax.map((node) => [node.id, node]));
+    for (const node of semantic) {
+      if (node.origin?.syntaxId !== undefined) {
+        expect(byId.has(node.origin.syntaxId)).toBe(true);
+      }
+    }
+    const heading = semantic.find((node) => node.type === "heading")!;
+    expect(byId.get(heading.origin!.syntaxId!)?.type).toBe("heading");
   });
 
   it("orders sibling origins without overlap", () => {

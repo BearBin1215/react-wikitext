@@ -89,10 +89,9 @@ export {
 } from "../parse/types";
 export type { ResolvedParseLimits } from "./limits";
 export { DEFAULT_MAX_SOURCE_LENGTH, normalizeSource, type NormalizedSource } from "./source";
+export { findNodeById, flattenNodes } from "./nodeIndex";
 export {
   findNodeAtOffset,
-  findNodeById,
-  flattenNodes,
   getSourceText,
   isNodeType,
   toPlainText,

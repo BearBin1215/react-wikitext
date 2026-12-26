@@ -8,11 +8,24 @@ import {
   type WikitextNode,
   type WikitextRoot,
 } from "@/ast";
-import { WikitextPrepareError } from "@/hast";
+import { prepareWikitext, prepareWikitextAsync, WikitextPrepareError } from "@/hast";
 import { createWikiparser } from "@/parse";
 import { createWikitextProcessor, getWikitextSnapshot, getWikitextRenderSnapshot } from "@/unified";
 
 const parser = createWikiparser();
+
+class PluginResource {
+  readonly active = true;
+}
+
+function removeFirstChild(tree: WikitextRoot): void {
+  const size = flattenNodes(tree).length;
+  const first = tree.children[0]!;
+  expect(findNodeById(tree, first.id)).toBe(first);
+  (tree.children as WikitextNode[]).shift();
+  expect(flattenNodes(tree).length).toBeLessThan(size);
+  expect(findNodeById(tree, first.id)).toBeUndefined();
+}
 
 function firstText(root: WikitextRoot): string | undefined {
   for (const node of flattenNodes(root)) {
@@ -48,6 +61,124 @@ function collectHastNodeIds(root: Root): string[] {
 }
 
 describe("wikitext processor", () => {
+  it("isolates a repeated registration from a concurrent run waiting for the wiki stage", async () => {
+    const observed: string[] = [];
+    const first = { nested: { value: "initial" } };
+    const report = (options: typeof first) => () => {
+      observed.push(options.nested.value);
+    };
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const processor = createWikitextProcessor({ parser })
+      .useWikitext(() => async (tree) => {
+        if (firstText(tree) === "wait") await gate;
+      })
+      .useHast([report, first]);
+    const waiting = processor.run("wait");
+    processor.useHast([report, { nested: { value: "updated" } }]);
+    await processor.run("next");
+    release();
+    await waiting;
+    expect(observed).toEqual(["updated", "initial"]);
+    expect(first.nested.value).toBe("initial");
+  });
+
+  it("merges frozen options across presets once per stage without copying plugin resources", () => {
+    const resource = new PluginResource();
+    const callback = () => resource.active;
+    const first = Object.freeze({ nested: Object.freeze({ a: 1, b: 2 }), callback, resource });
+    const calls: (typeof first)[] = [];
+    const plugin = (options: typeof first) => () => {
+      calls.push(options);
+    };
+    prepareWikitext(parser.parse("text"), {
+      wikitextPlugins: [[plugin, first], plugin, { plugins: [[plugin, { nested: { a: 3 } }]] }],
+      rehypePlugins: [
+        [plugin, first],
+        [plugin, { nested: { b: 4 } }],
+      ],
+    });
+    expect(calls.map((options) => options.nested)).toEqual([
+      { a: 3, b: 2 },
+      { a: 1, b: 4 },
+    ]);
+    expect(
+      calls.every((options) => options.callback === callback && options.resource === resource),
+    ).toBe(true);
+    expect(first.nested).toEqual({ a: 1, b: 2 });
+  });
+
+  it("preserves undefined, array slots and untouched resources across repeated registrations", async () => {
+    const resource = { connection: true };
+    const initial = Object.freeze({
+      optional: undefined,
+      list: Object.freeze([Object.freeze({ a: 1 }), undefined]),
+      nested: Object.freeze({ key: 1 }),
+      resource,
+    });
+    const calls: unknown[][] = [];
+    const report =
+      (...options: unknown[]) =>
+      () => {
+        calls.push(options);
+      };
+    const plugins = [
+      { plugins: [{ plugins: [[report, initial, "first"]] }] },
+      [report],
+      [report, { list: [{ b: 2 }] }],
+      { plugins: [[report, { nested: { next: 2 } }, "last"]] },
+      report,
+    ];
+    await prepareWikitextAsync(parser.parse("text"), {
+      wikitextPlugins: plugins,
+      rehypePlugins: plugins,
+    });
+    const merged = {
+      optional: undefined,
+      list: [{ a: 1, b: 2 }, undefined],
+      nested: { key: 1, next: 2 },
+      resource,
+    };
+    expect(calls).toStrictEqual([
+      [merged, "last"],
+      [merged, "last"],
+    ]);
+    expect((calls[0]![0] as typeof initial).resource).toBe(resource);
+    expect(calls[0]![0]).not.toBe(calls[1]![0]);
+    expect(initial.list).toStrictEqual([{ a: 1 }, undefined]);
+    expect(initial.nested).toEqual({ key: 1 });
+  });
+
+  it("replaces class instances and starts a fresh merge after non-object registrations", () => {
+    const resource = new PluginResource();
+    const previous = {
+      get unused() {
+        throw new Error("replaced options must not be read");
+      },
+    };
+    const calls: unknown[] = [];
+    const report = (options: unknown) => () => {
+      calls.push(options);
+    };
+    const next = Object.freeze({ next: true });
+    prepareWikitext(parser.parse("text"), {
+      wikitextPlugins: [
+        [report, previous],
+        [report, resource],
+      ],
+      rehypePlugins: [
+        [report, previous],
+        [report, false],
+        [report, next],
+        [report, { added: true }],
+      ],
+    });
+    expect(calls[0]).toBe(resource);
+    expect(calls[1]).toEqual({ next: true, added: true });
+  });
+
   it("runs semantic and HAST plugins, then sanitizes the result", () => {
     const processor = createWikitextProcessor({ parser });
     processor.useHast(() => (tree: Root) => {
@@ -117,6 +248,40 @@ describe("wikitext processor", () => {
     expect(firstText(original!.ast)).toBe("before");
   });
 
+  it.each(["sync", "async"])(
+    "reads current nodes before and after a %s tree replacement",
+    async (mode) => {
+      const source = parser.parse("one\n\ntwo");
+      const parsedNodes = flattenNodes(source.ast);
+      const replace = (tree: WikitextRoot) => {
+        expect(tree).not.toBe(source.ast);
+        removeFirstChild(tree);
+        const copy = structuredClone(tree);
+        expect(firstText(copy)).toBe("two");
+        const first = copy.children[0]!;
+        expect(findNodeById(copy, first.id)).toBe(first);
+        return copy;
+      };
+      const plugins = [
+        () => (mode === "sync" ? replace : async (tree: WikitextRoot) => replace(tree)),
+        () => removeFirstChild,
+        () => (tree: WikitextRoot) => {
+          expect(flattenNodes(tree)).toEqual([tree]);
+          expect(findNodeById(tree, source.ast.children[1]!.id)).toBeUndefined();
+        },
+      ];
+      const options = { wikitextPlugins: plugins };
+      const prepared =
+        mode === "sync"
+          ? prepareWikitext(source, options)
+          : await prepareWikitextAsync(source, options);
+      expect(flattenNodes(prepared.ast)).toEqual([prepared.ast]);
+      expect(flattenNodes(prepared.ast)).toBe(flattenNodes(prepared.ast));
+      expect(flattenNodes(source.ast)).toBe(parsedNodes);
+      expect(source.ast.children).toHaveLength(2);
+    },
+  );
+
   it("isolates the parsed snapshot from in-place plugin edits", () => {
     let metaBefore: string | undefined;
     let diagnosticsBefore: unknown;
@@ -147,15 +312,34 @@ describe("wikitext processor", () => {
         (tree as unknown as { children: WikitextNode[] }).children.unshift(structuredClone(first));
       }
     });
-    const prepared = processor.runSync("one\n\ntwo");
+    const prepared = processor.runSync("== First ==\n\n== Second ==");
     const ids = flattenNodes(prepared.ast).map((node) => node.id);
     expect(new Set(ids).size).toBe(ids.length);
+    expect(prepared.headings.map((heading) => heading.id)).toEqual(["First", "First_2", "Second"]);
+    for (const [index, heading] of prepared.headings.entries()) {
+      expect(findNodeById(prepared.ast, heading.nodeId)).toBe(prepared.ast.children[index]);
+    }
+    const [copy, first] = prepared.ast.children;
+    expect(copy!.origin?.syntaxId).toBeDefined();
+    expect(copy!.origin?.syntaxId).toBe(first!.origin?.syntaxId);
     for (const node of flattenNodes(prepared.ast)) {
       expect(findNodeById(prepared.ast, node.id)).toBe(node);
     }
     for (const id of collectHastNodeIds(prepared.hast)) {
       expect(findNodeById(prepared.ast, id)).toBeDefined();
     }
+  });
+
+  it.each(["shared", "cyclic"])("rejects %s node references in the wiki stage", async (kind) => {
+    const processor = createWikitextProcessor({ parser });
+    processor.useWikitext(() => (tree: WikitextRoot) => {
+      const children = tree.children as WikitextNode[];
+      children.push(kind === "cyclic" ? tree : children[0]!);
+      expect(flattenNodes(tree)).toHaveLength(3);
+    });
+    const error = { code: "PREPARE_FAILED", stage: "wikitext" };
+    expect(() => processor.runSync("text")).toThrow(expect.objectContaining(error));
+    await expect(processor.run("text")).rejects.toMatchObject(error);
   });
 
   it("rejects invalid or over-budget working trees before conversion", () => {

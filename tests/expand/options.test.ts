@@ -95,6 +95,19 @@ describe("template table provider", () => {
     expect(snapshotOf(map).get("Template:Box", request)).toMatchObject({ source: "map" });
   });
 
+  it("accepts getMany results from another realm", async () => {
+    const map = runInNewContext(
+      'new Map([["Template:Box", { title: "Template:Box", source: "ok" }]])',
+    ) as ReadonlyMap<string, { title: string; source: string }>;
+    const result = await compileWikitext("{{Box}}", {
+      provider: {
+        key: "test",
+        open: () => ({ key: "test", revision: "1", get: () => null, getMany: () => map }),
+      },
+    });
+    expect(result.snapshot.source).toBe("ok");
+  });
+
   it("rejects invalid tables at provider construction", () => {
     const invalid: readonly unknown[] = [
       undefined,

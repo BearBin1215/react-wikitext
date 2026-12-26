@@ -9,13 +9,25 @@ description: 按发布版本核对公共行为变化、缓存失效条件和迁�
 
 ## 开发版的内置解析器
 
-本次将 `AST_SCHEMA_VERSION` 从 `3` 升至 `4`。解析快照和渲染快照都含有语义 AST，恢复旧版快照会抛出错误码为 `INVALID_DOCUMENT` 的 `WikitextError`。即使页面没有画廊，也应使这两类缓存失效。使用 `/expand` 的应用还需重新编译，因为编译结果包含解析快照。请从原始页面和模板源码重新生成这些数据，再准备渲染快照。其他结构版本保持不变。
+本次将 `AST_SCHEMA_VERSION` 从 `3` 升至 `4`，`SYNTAX_SCHEMA_VERSION` 从 `2` 升至 `3`，其余结构版本保持不变。解析快照和渲染快照都包含语义 AST，保留 `syntax` 的解析快照还需匹配语法树版本。请从原始页面源码重新解析并准备渲染快照，即使页面没有画廊也需重建这两类缓存。使用 `/expand` 时，请同时用原始页面和模板源码重新编译。
+
+恢复解析快照或渲染快照时，版本不匹配、语义树中有重复 ID 或循环引用、节点来源区间无效，都会导致 `WikitextError`，错误码为 `INVALID_DOCUMENT`。
 
 画廊中的文件现在也会被遍历 `file` 节点的插件和 `resolveImage` 处理。其他页面的条目是包含内链的 `paragraph`。统计图片时请按节点类型筛选，修改图注时请编辑文件的 `children`。示例见[画廊与图注](../guide/links-and-images.mdx#画廊与图注)。
 
-内链和重定向目标中的 `%23` 现在也能分隔页名与片段。自定义路由请读取 `page` 和 `fragment`，并保留已有转义。模板标题请直接写 `{{A B}}`，`{{A%20B}}` 会保留原文，且不会请求模板。
+内链和重定向目标中的 `%23` 现在也能分隔页名与片段。未展开的调用和转换规则保留在目标里，其中的 `#` 和 `%23` 不参与分隔。自定义路由请读取 `page` 和 `fragment`，并保留已有转义。
+
+未展开的参数引用名现在与具名参数键一样保留嵌套标记和实体拼写。模板标题请直接写 `{{A B}}`，`{{A%20B}}` 会保留原文，且不会请求模板。
 
 `parseWikitext` 与 `createWikiparser` 保持原有调用方式。默认 `meta.parser` 改为 `react-wikitext`，`meta.parserVersion` 与库版本一致。若应用依赖调试语法树，请复核嵌套标记与空字段的区间。源码中的 NUL 和 DEL 无需预留替换字符。
+
+节点 ID 只在所属树内唯一。若应用曾按点号拆分 ID，请改为遍历 `children` 获取路径。准备后请用渲染快照的 `ast` 重建索引。重新解析后，可用 [`/devtools`](../api/devtools.mdx) 的 `snapshotSelection`、`restoreSelectedId` 和 `remapExpandedIds` 恢复选中与展开状态。
+
+语义插件复制子树时，请用 `structuredClone(node)` 等方式创建独立的节点。若多个位置共享同一节点对象，或树中存在循环引用，准备阶段会抛出 `WikitextPrepareError`，`code` 为 `PREPARE_FAILED`，`stage` 为 `wikitext`。
+
+读取源码语法树时，若 `props.dynamic === true`，节点会省略 `props.name`。请按 `template-name`、`parameter-key` 或 `link-target` 子节点的区间截取源码，详见[读取动态名称和链接目标](../api/ast.mdx#读取动态名称和链接目标)。语义节点的 `name` 和 `target` 读取方式不变。
+
+若 `/expand` 在确定动态目标之前停止展开，[来源图](../api/expand.mdx#来源图与定位)中的 `invocation.name` 可能为空字符串。显示调用原文时，请用 `getSpanText(snapshot.graph, invocation)`。
 
 自定义站点配置时，请核对[配置生效范围](../api/configs.mdx#配置生效范围)。函数或变量的别名需要对应已启用的规范名。站点词表的值类型有误时，配置工厂或解析器工厂会抛出 `INVALID_CONFIG`。
 

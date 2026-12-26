@@ -1,15 +1,11 @@
 import { useId, useMemo, type ReactElement } from "react";
 import type { RootContent } from "hast";
 import type { WikitextNode } from "../ast/model";
+import { getNodeIndex } from "../ast/nodeIndex";
 import { getSourceText } from "../ast/query";
 import { hastNodeId } from "../shared/hast";
 import { bridgeTagNames, createBridgeComponents } from "./bridge";
-import {
-  createHastIndex,
-  createSemanticIndex,
-  WikitextViewContext,
-  type WikitextViewContextValue,
-} from "./context";
+import { createHastIndex, WikitextViewContext, type WikitextViewContextValue } from "./context";
 import { renderHastNodes } from "./render";
 import { RenderErrorBoundary } from "./RenderErrorBoundary";
 import type { WikitextViewProps } from "./types";
@@ -107,7 +103,7 @@ export function WikitextView({
   const strategy = snapshot.meta.headingIdStrategy;
   const resolvedPrefix = resolveInstancePrefix(strategy, idPrefix, reactId);
 
-  const semanticIndex = useMemo(() => createSemanticIndex(snapshot), [snapshot]);
+  const semanticIndex = useMemo(() => getNodeIndex(snapshot.ast), [snapshot.ast]);
   const hastIndex = useMemo(() => createHastIndex(snapshot.hast), [snapshot]);
   const mapId = useMemo(
     () => (id: string) => (resolvedPrefix ? `${resolvedPrefix}${id}` : id),

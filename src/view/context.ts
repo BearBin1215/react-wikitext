@@ -1,7 +1,6 @@
 import { createContext, useContext, useMemo } from "react";
 import type { ElementContent, Root, RootContent } from "hast";
 import type { Components } from "hast-util-to-jsx-runtime";
-import { flattenNodes } from "../ast/query";
 import type { WikitextNode, WikitextRenderSnapshot } from "../ast/model";
 import { hastNodeId } from "../shared/hast";
 import type {
@@ -68,14 +67,6 @@ export function useWikitextIds(): WikitextInstanceIds {
     () => ({ toDomId: context.mapId, toHref: context.mapHref }),
     [context.mapId, context.mapHref],
   );
-}
-
-/**
- * 建立语义节点 id 到节点的索引。
- * @param snapshot 渲染快照。
- */
-export function createSemanticIndex(snapshot: WikitextRenderSnapshot): Map<string, WikitextNode> {
-  return new Map(flattenNodes(snapshot.ast).map((node) => [node.id, node] as const));
 }
 
 /**

@@ -1,4 +1,4 @@
-import type { WikitextPrimitive, WikitextSyntaxAttribute } from "../../ast/model";
+import type { SyntaxRecord, WikitextPrimitive, WikitextSyntaxAttribute } from "../../ast/model";
 import type { ParserConfig } from "../../configs/types";
 import type { ScannedTag } from "./tags";
 
@@ -9,6 +9,7 @@ export interface Token {
   end: number;
   children: Token[] | PendingRange;
   props: Record<string, WikitextPrimitive>;
+  nameParts?: SyntaxRecord["nameParts"];
   attributes: WikitextSyntaxAttribute[];
 }
 
@@ -17,6 +18,7 @@ export type ScanMode =
   | "block"
   | "template"
   | "link"
+  | "link-target"
   | "cell"
   | "attribute"
   | "pre"
@@ -30,8 +32,9 @@ interface PendingRange {
   mode: ScanMode;
 }
 
-export function content(start: number, end: number, mode: ScanMode = "inline"): PendingRange {
-  return { start, end, mode };
+/** 显式空字段包含一个零宽文本节点，省略的字段由调用方保留为空子项列表。 */
+export function content(start: number, end: number, mode: ScanMode = "inline"): Token["children"] {
+  return start === end ? [node("text", start, end, [], { data: "" })] : { start, end, mode };
 }
 
 export interface ScanContext {

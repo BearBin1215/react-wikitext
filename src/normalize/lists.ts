@@ -1,4 +1,4 @@
-import type { WikitextNode, WikitextRange, WikitextSyntaxNode } from "../ast/model";
+import type { WikitextNode, WikitextRange, SyntaxRecord } from "../ast/model";
 import { WikitextParseError } from "../ast/errors";
 import type { NormalizeBlockBuilder, NormalizeContext } from "./context";
 import { nodeLocation } from "./context";
@@ -31,9 +31,9 @@ interface ListLine {
   readonly referencePrefix?: string;
   readonly textPrefix: boolean;
   /** 列表前缀中不输出正文的节点也需要保留来源和语义。 */
-  readonly leading: readonly WikitextSyntaxNode[];
+  readonly leading: readonly SyntaxRecord[];
   /** 本行之后、下一列表行之前的注释。 */
-  readonly trailing: WikitextSyntaxNode[];
+  readonly trailing: SyntaxRecord[];
 }
 
 type VirtualItemTag = "li" | "dt" | "dd";
@@ -70,12 +70,8 @@ function listTag(char: string): VirtualBlockTag {
 }
 
 /** 行首与标记之间的语义节点不能随标记一起丢弃。 */
-function prefixNodes(
-  nodes: readonly WikitextSyntaxNode[],
-  start: number,
-  end: number,
-): WikitextSyntaxNode[] {
-  const result: WikitextSyntaxNode[] = [];
+function prefixNodes(nodes: readonly SyntaxRecord[], start: number, end: number): SyntaxRecord[] {
+  const result: SyntaxRecord[] = [];
   for (let index = firstRangeEndingAfter(nodes, start); index < nodes.length; index++) {
     const node = nodes[index]!;
     if (node.range[0] >= end) break;
@@ -93,7 +89,7 @@ function prefixNodes(
 
 function findDefinitionSeparator(
   source: string,
-  nodes: readonly WikitextSyntaxNode[],
+  nodes: readonly SyntaxRecord[],
   start: number,
   end: number,
   textPrefix: boolean,
@@ -117,7 +113,7 @@ function findDefinitionSeparator(
 /** 表格与块级 HTML 单独输出；块级标签在列表项行尾闭合。 */
 function lineContent(
   context: NormalizeContext,
-  nodes: readonly WikitextSyntaxNode[],
+  nodes: readonly SyntaxRecord[],
   range: { readonly start: number; readonly end: number },
   depth: number,
   buildBlocks: NormalizeBlockBuilder,
@@ -137,7 +133,7 @@ function lineContent(
       children.push(...normalizeInlinePieces(context, trimmed, { depth, limit: range.end }));
     }
   };
-  const pushText = (node: WikitextSyntaxNode, from: number, to: number): void => {
+  const pushText = (node: SyntaxRecord, from: number, to: number): void => {
     for (const [start, end] of visibleSpans(from, to, removed)) {
       pieces.push({
         kind: "syntax",
@@ -207,7 +203,7 @@ function assertDepth(context: NormalizeContext, depth: number): void {
 function buildBlock(
   context: NormalizeContext,
   block: VirtualBlock,
-  nodes: readonly WikitextSyntaxNode[],
+  nodes: readonly SyntaxRecord[],
   depth: number,
   buildBlocks: NormalizeBlockBuilder,
   removed: readonly RemovedRange[],
@@ -261,8 +257,8 @@ function buildBlock(
 
 export function normalizeList(
   context: NormalizeContext,
-  node: WikitextSyntaxNode,
-  nodes: readonly WikitextSyntaxNode[],
+  node: SyntaxRecord,
+  nodes: readonly SyntaxRecord[],
   buildBlocks: NormalizeBlockBuilder,
   lines: EffectiveLines,
   limit: number,
@@ -270,7 +266,7 @@ export function normalizeList(
 ): ListResult {
   const { removed } = lines;
   const collected: ListLine[] = [];
-  let pendingComments: WikitextSyntaxNode[] = [];
+  let pendingComments: SyntaxRecord[] = [];
   let endOffset = node.range[0];
   for (let offset = endOffset; offset < limit;) {
     const line = lines.at(offset);

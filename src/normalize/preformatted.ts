@@ -1,4 +1,4 @@
-import type { WikitextSyntaxNode } from "../ast/model";
+import type { SyntaxRecord } from "../ast/model";
 import { isBlankAscii } from "../shared/whitespace";
 import type { NormalizeContext } from "./context";
 import { effectiveLines, type EffectiveLine } from "./lines";
@@ -17,7 +17,7 @@ export function allowsIndentPre(tag: string): boolean {
 /** 检查容器内容是否包含缩进预格式化行。 */
 export function hasPreformattedLine(
   context: NormalizeContext,
-  nodes: readonly WikitextSyntaxNode[],
+  nodes: readonly SyntaxRecord[],
   limit: number,
 ): boolean {
   const first = nodes[0];

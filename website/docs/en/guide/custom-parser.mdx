@@ -31,6 +31,12 @@ The adapter returns a `WikitextSyntaxRoot`. Every node, including the root, must
 | `attributes` | An array of `{ name, value, range }` objects. Each name is a string, the value is a string or `null`, and the range must lie within the node. Use `[]` when empty.    |
 | `children`   | An array of children in source order. Their ranges must lie within the parent and must not overlap one another. Use `[]` for leaves.                                  |
 
+For [dynamic names or link targets](../api/ast.mdx#reading-dynamic-names-and-link-targets), adapters may provide `nameParts` on `template-name` or `link-target`. Supply normalized strings and ordered, non-overlapping source ranges within that node. When reading nested expressions from those ranges, the library collapses each run of whitespace and underscores to a single underscore.
+
+To preserve nested expressions in internal links and redirects, emit them as direct children of `link-target` with type `template`, `magic-word`, `arg`, `converter`, or `unparsed-call`. You can also mark expressions in the page name using ranges in `nameParts`. If the adapter emits only plain text, a `#` inside an expression can split the target.
+
+For sites with case-sensitive initial letters, set `props.capitalLinks` to `false` on the syntax root. Self-link comparisons and link tooltips will respect that setting.
+
 The factory checks this structure, node count, and depth. It throws `WikitextParseError` with code `PARSE_FAILED` for malformed trees or `SOURCE_TOO_COMPLEX` when the node count or depth exceeds its budget. If the adapter throws a `WikitextParseError`, the factory preserves its code. It wraps other exceptions as `PARSE_FAILED` and keeps the original in `cause`.
 
 The semantic stage reuses the default adapter's token vocabulary, for example:

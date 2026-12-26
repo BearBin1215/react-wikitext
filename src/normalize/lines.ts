@@ -1,4 +1,4 @@
-import type { WikitextRange, WikitextSyntaxNode } from "../ast/model";
+import type { WikitextRange, SyntaxRecord } from "../ast/model";
 import { isBlankAscii } from "../shared/whitespace";
 import type { NormalizeContext } from "./context";
 import { htmlTagName } from "./html";
@@ -16,12 +16,12 @@ export interface EffectiveLine {
   readonly end: number;
   readonly text: string;
   /** 本行起始的表格，包含完整的跨行语法区间。 */
-  readonly table?: WikitextSyntaxNode;
+  readonly table?: SyntaxRecord;
   readonly listPrefix?: string;
   readonly contentStart: number;
   readonly commentOnly: boolean;
   /** 可能是列表标记本身，也可能是使上游将标记解析为普通文本的引用区或分类。 */
-  readonly listStart?: WikitextSyntaxNode;
+  readonly listStart?: SyntaxRecord;
   /** 仅有引用区和空白时，同行的引用区共用一个空行位置。 */
   readonly lastReference?: number;
 }
@@ -42,21 +42,21 @@ function sourceOffset(spans: readonly WikitextRange[], index: number, endOffset:
 
 const LIST_PREFIX = /^[*#;:]+[ \t]*/u;
 
-export function isReferencesExtension(node: WikitextSyntaxNode): boolean {
+export function isReferencesExtension(node: SyntaxRecord): boolean {
   return node.type === "ext" && htmlTagName(node) === "references";
 }
 
 /** 当前容器只认外层换行。行内节点内部的换行仍留给其子树，分类剥离的换行则完全消失。 */
 export function effectiveLines(
   context: NormalizeContext,
-  nodes: readonly WikitextSyntaxNode[],
+  nodes: readonly SyntaxRecord[],
   limit: number,
   lineStartOffset?: number,
 ): EffectiveLines {
   const { positions, source } = context;
   const removed = categoryRemovedRanges(source, nodes);
   const hidden = [...removed];
-  let tables: Map<number, WikitextSyntaxNode> | undefined;
+  let tables: Map<number, SyntaxRecord> | undefined;
   const joined: RemovedRange[] = [];
   const join = (start: number, end: number): void => {
     const first = positions.lineAt(start);
@@ -77,16 +77,10 @@ export function effectiveLines(
     }
     // 表格内部的换行由表格自己处理。外层只需定位起始行，以区分缩进表格和普通列表项。
     if (node.type === "table") {
-      (tables ??= new Map()).set(node.position.start.line - 1, node);
+      (tables ??= new Map()).set(positions.lineAt(start), node);
       continue;
     }
-    if (
-      node.type !== "text" &&
-      node.type !== "heading" &&
-      node.position.start.line !== node.position.end.line
-    ) {
-      join(start, end);
-    }
+    if (node.type !== "text" && node.type !== "heading") join(start, end);
   }
   const invisible = mergeRanges(hidden);
   const runs = mergeRanges(joined, false);
@@ -110,7 +104,7 @@ export function effectiveLines(
     // 表格在预格式化之前识别，允许缩进冒号前有空白。普通列表仍要求标记位于行首。
     const listPrefix = table ? /^[ \t]*(:+)/u.exec(text)?.[1] : LIST_PREFIX.exec(text)?.[0];
     let contentStart = start;
-    let listStart: WikitextSyntaxNode | undefined;
+    let listStart: SyntaxRecord | undefined;
     let lastReference: number | undefined;
     let commentOnly = false;
     if (listPrefix) {

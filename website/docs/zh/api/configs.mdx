@@ -27,7 +27,7 @@ import type { ParserConfig, ParserConfigOverrides } from "react-wikitext/configs
 
 ### 配置生效范围
 
-- `capitalLinks: false` 保留规范标题的首字母大小写。语义链接的 `target` 仍保留作者填写的目标。
+- `capitalLinks: false` 保留规范标题的首字母大小写，自链接判断和链接提示也沿用此规则。切换此选项不会改写路由目标。
 - `html` 的三组标签合并识别。`excludes` 支持 `heading`、`hr`、`list`、`table` 与 `html`。
 - `protocol` 接受以竖线分隔的协议前缀，例如 `https://|mailto:`。方括号中的协议相对地址（如 `[//example.org 示例]`）单独识别。识别出的链接仍需通过[链接安全策略](../guide/security.mdx)。
 - `redirection` 列出文首可识别的重定向指令，如 `#REDIRECT`。

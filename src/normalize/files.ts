@@ -1,12 +1,8 @@
 import { FILE_KEY_VALUE_KEYS, isBlockFileOption, parseFileSize } from "../ast/file-options";
-import type {
-  WikitextFileCaptionKind,
-  WikitextFileParameter,
-  WikitextSyntaxNode,
-} from "../ast/model";
+import type { WikitextFileCaptionKind, WikitextFileParameter, SyntaxRecord } from "../ast/model";
 import { fileLinkRequest } from "../shared/title";
 import { nodeLocation, type NormalizeContext } from "./context";
-import { syntaxRaw, unqualifiedName } from "./fields";
+import { syntaxRaw, titleName, unqualifiedName } from "./fields";
 import { decodeRawText } from "./text";
 
 /** 普通文件还接受带空白的显式键值。画廊只接受扫描器识别出的站点选项。 */
@@ -22,7 +18,7 @@ function explicitKey(raw: string) {
 }
 
 /** 分段只需识别布局关键字。参数值和说明子树在行内转换时读取一次。 */
-export function isBlockFile(context: NormalizeContext, file: WikitextSyntaxNode): boolean {
+export function isBlockFile(context: NormalizeContext, file: SyntaxRecord): boolean {
   return file.children.some((child) => {
     if (child.type !== "image-parameter") return false;
     const key = child.props.name;
@@ -32,7 +28,7 @@ export function isBlockFile(context: NormalizeContext, file: WikitextSyntaxNode)
 }
 
 /** 非文件画廊条目不消费图片参数，只保留最后一个普通字段。 */
-export function galleryCaption(item: WikitextSyntaxNode): readonly WikitextSyntaxNode[] {
+export function galleryCaption(item: SyntaxRecord): readonly SyntaxRecord[] {
   for (let i = item.children.length - 1; i >= 0; i--) {
     const field = item.children[i]!;
     if (field.type === "image-parameter" && field.props.name === "caption") return field.children;
@@ -40,7 +36,7 @@ export function galleryCaption(item: WikitextSyntaxNode): readonly WikitextSynta
   return [];
 }
 
-function fileOption(field: WikitextSyntaxNode, raw: string, gallery: boolean) {
+function fileOption(field: SyntaxRecord, raw: string, gallery: boolean) {
   const name = typeof field.props.name === "string" ? field.props.name : "";
   if (name === "caption") {
     const key = gallery ? undefined : explicitKey(raw);
@@ -73,23 +69,22 @@ function fileOption(field: WikitextSyntaxNode, raw: string, gallery: boolean) {
 /** 保留实际内容的绝对区间，包括退回普通说明时重新显示的键或单位。 */
 function textSlice(
   context: NormalizeContext,
-  node: WikitextSyntaxNode,
+  node: SyntaxRecord,
   start: number,
   end: number,
-): WikitextSyntaxNode {
+): SyntaxRecord {
   const range = [start, end] as const;
   return {
     id: node.id,
     type: "text",
     range,
-    position: context.positions.position(range),
     props: { data: context.source.slice(start, end) },
     attributes: [],
     children: [],
   };
 }
 
-function valueNodes(context: NormalizeContext, field: WikitextSyntaxNode, prefix: number) {
+function valueNodes(context: NormalizeContext, field: SyntaxRecord, prefix: number) {
   const nodes = field.children;
   const first = nodes[0];
   if (!prefix || !first) return nodes;
@@ -98,7 +93,7 @@ function valueNodes(context: NormalizeContext, field: WikitextSyntaxNode, prefix
   return [textSlice(context, first, start, first.range[1]), ...nodes.slice(1)];
 }
 
-function wholeField(context: NormalizeContext, field: WikitextSyntaxNode) {
+function wholeField(context: NormalizeContext, field: SyntaxRecord) {
   const first = field.children[0];
   const last = field.children.at(-1);
   if (!first || !last) return [textSlice(context, field, ...field.range)];
@@ -112,13 +107,13 @@ function wholeField(context: NormalizeContext, field: WikitextSyntaxNode) {
 
 export function readFileData(
   context: NormalizeContext,
-  file: WikitextSyntaxNode,
-  plainText: (nodes: readonly WikitextSyntaxNode[]) => string,
+  file: SyntaxRecord,
+  plainText: (nodes: readonly SyntaxRecord[]) => string,
 ) {
   const parameters: WikitextFileParameter[] = [];
   const gallery = file.type === "gallery-image";
   let captionKind: WikitextFileCaptionKind = "none";
-  let captionNodes: readonly WikitextSyntaxNode[] = [];
+  let captionNodes: readonly SyntaxRecord[] = [];
   for (const field of file.children) {
     if (field.type !== "image-parameter") continue;
     const { name, explicit, prefix, raw } = fileOption(field, syntaxRaw(context, field), gallery);
@@ -152,5 +147,10 @@ export function readFileData(
     }
     parameters.push({ name, value, explicit, ...nodeLocation(context, { syntax: field }) });
   }
-  return { name: unqualifiedName(file), parameters, captionKind, captionNodes };
+  return {
+    name: unqualifiedName(file, titleName(context, file)),
+    parameters,
+    captionKind,
+    captionNodes,
+  };
 }

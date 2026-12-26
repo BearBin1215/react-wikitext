@@ -1,3 +1,4 @@
+import { cloneTreeData } from "./clone";
 import { WikitextParseError } from "./errors";
 import type { ResolvedParseLimits } from "./limits";
 import { isWikitextParentNode, type WikitextNode, type WikitextRoot } from "./model";
@@ -7,7 +8,7 @@ interface MutableIdNode {
 }
 
 /**
- * 为语义树重新分配路径式 id，保证插件复制、插入节点后仍唯一。
+ * 为语义树重新分配先序编号，保证插件复制、插入节点后仍唯一。
  * 编辑后的 id 只在一份快照内有效，不承诺跨解析稳定。
  */
 export function assignSemanticIds(
@@ -15,14 +16,14 @@ export function assignSemanticIds(
   limits?: Pick<ResolvedParseLimits, "maxSemanticNodes" | "maxDepth">,
 ): void {
   let count = 0;
-  const stack = [{ nodes: [root] as readonly WikitextNode[], index: 0, prefix: "" }];
+  const stack = [{ nodes: [root] as readonly WikitextNode[], index: 0 }];
   while (stack.length) {
     const frame = stack[stack.length - 1]!;
     if (frame.index === frame.nodes.length) {
       stack.pop();
       continue;
     }
-    if (limits && ++count > limits.maxSemanticNodes)
+    if (limits && count >= limits.maxSemanticNodes)
       throw new WikitextParseError(
         "SOURCE_TOO_COMPLEX",
         "Semantic node count exceeds the limit of " + limits.maxSemanticNodes + ".",
@@ -32,15 +33,14 @@ export function assignSemanticIds(
         "SOURCE_TOO_COMPLEX",
         "Semantic nesting depth exceeds the limit of " + limits.maxDepth + ".",
       );
-    const path = frame.prefix + frame.index;
     const node = frame.nodes[frame.index++]!;
-    (node as MutableIdNode).id = path;
+    (node as MutableIdNode).id = (count++).toString(36);
     if (isWikitextParentNode(node) && node.children.length)
-      stack.push({ nodes: node.children, index: 0, prefix: path + "." });
+      stack.push({ nodes: node.children, index: 0 });
   }
 }
 
 /** 深拷贝语义树，用于在插件处理前隔离原始快照。 */
 export function cloneSemanticTree(root: WikitextRoot): WikitextRoot {
-  return structuredClone(root);
+  return cloneTreeData(root, [root]);
 }

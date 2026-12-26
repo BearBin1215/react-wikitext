@@ -1,8 +1,9 @@
 import { decodeHTMLStrict } from "entities";
 import { WikitextExpandError, type WikitextExpandErrorCode } from "../ast/errors";
 import type { WikitextDiagnostic, WikitextSyntaxNode, WikitextSyntaxRoot } from "../ast/model";
+import { sourceGraphOverflow } from "../ast/sourceGraph/graph";
 import {
-  concatOutputs,
+  OutputBuffer,
   EMPTY_OUTPUT,
   generatedOutput,
   literalOutput,
@@ -19,6 +20,9 @@ import type {
   WikitextSourceSpan,
   WikitextTextSource,
 } from "../ast/sourceGraph/types";
+import { stripComments } from "../shared/comments";
+import { trimParameterName } from "../shared/template";
+import { ArgumentKeys, type ArgumentKey } from "./argumentKey";
 import { isBlankAscii, trimAscii } from "../shared/whitespace";
 import { evaluateExpression } from "./expression";
 import {
@@ -33,7 +37,7 @@ import {
   urlDecode,
   urlEncode,
 } from "./functions";
-import { findChild, isCallNode, isRawExtension, stripComments } from "./syntax";
+import { evaluationNodes, findChild, needsEvaluation, isRawExtension, isRawNode } from "./syntax";
 import { comparisonValue, equalValues, switchBranch } from "./switch";
 
 /** 规范化后的模板程序包含有效正文与语法树。 */
@@ -83,6 +87,8 @@ interface EvaluateContext {
   readonly reportDiagnostic: (diagnostic: WikitextDiagnostic) => void;
   readonly maxDepth: number;
   readonly maxInvocations: number;
+  readonly maxInvocationRecords: number;
+  readonly maxSegments: number;
   readonly maxLength: number;
   readonly failureMode: "preserve" | "throw";
 }
@@ -115,7 +121,8 @@ interface ArgumentSlot {
 
 interface ArgumentScope {
   readonly bindings: readonly Binding[];
-  readonly slots: Map<string, ArgumentSlot>;
+  readonly slots: Map<ArgumentKey, ArgumentSlot>;
+  readonly names: ArgumentKeys;
   keys: "unread" | "pending" | "resolved";
 }
 
@@ -212,11 +219,13 @@ export class Evaluator {
   private readonly demands = new Map<string, TemplateDemand>();
   private readonly invocations: InvocationDraft[] = [];
   private invocationsUsed = 0;
-  private produced = 0;
+  private remainingLength: number;
   private partial = false;
   private budgetDiagnosed = false;
 
-  constructor(private readonly context: EvaluateContext) {}
+  constructor(private readonly context: EvaluateContext) {
+    this.remainingLength = context.maxLength;
+  }
 
   /** 求值整份文档。 */
   evaluate(source: WikitextSyntaxRoot, textSource: WikitextTextSource): Evaluation {
@@ -226,14 +235,7 @@ export class Evaluator {
       scopeId: "scope:root",
       rawScope: new RawScope(),
     };
-    const output = this.evaluateRange(
-      frame,
-      source.range[0],
-      source.range[1],
-      source.children,
-      { depth: 0 },
-      "",
-    );
+    const output = this.evaluateContent(source, frame, { depth: 0 }, "");
     return {
       output,
       demands: this.demands,
@@ -323,7 +325,12 @@ export class Evaluator {
         invocationId: draft.id,
       });
     }
-    return tagInvocation(this.preserve(frame, node), draft.id);
+    return tagInvocation(
+      this.preserve(frame, node),
+      draft.id,
+      draft.end - draft.start,
+      this.context.maxSegments,
+    );
   }
 
   private preserve(frame: Frame, node: WikitextSyntaxNode): WikitextOutput {
@@ -336,72 +343,46 @@ export class Evaluator {
     };
   }
 
-  private evaluateRange(
+  private evaluateContent(
+    node: WikitextSyntaxNode | WikitextSyntaxRoot,
     frame: Frame,
-    start: number,
-    end: number,
-    children: readonly WikitextSyntaxNode[],
     context: CallContext,
     previousChar: string,
   ): WikitextOutput {
-    const parts: WikitextOutput[] = [];
+    const [start, end] = node.range;
+    if (!node.children.length) return this.literal(frame, start, end);
+    const parts = new OutputBuffer(this.context.maxSegments);
     let cursor = start;
     let previous = previousChar;
-    for (const child of children) {
-      if (child.range[1] <= start || child.range[0] >= end) {
-        continue;
-      }
+    for (const child of evaluationNodes(node)) {
       if (child.range[0] > cursor) {
-        parts.push(this.literal(frame, cursor, child.range[0]));
+        parts.append(this.literal(frame, cursor, child.range[0]));
+        previous = frame.source.text[child.range[0] - 1]!;
       }
-      const output = this.evaluateNode(child, frame, context, previous);
-      parts.push(output);
+      const output = isRawNode(child)
+        ? this.literal(frame, child.range[0], child.range[1], frame.rawScope.id(child))
+        : this.evaluateCall(child, frame, context, previous);
+      parts.append(output);
       const last = output.pieces.at(-1);
       if (last && last.text) {
         previous = last.text.slice(-1);
       }
-      cursor = Math.max(cursor, child.range[1]);
+      cursor = child.range[1];
     }
     if (end > cursor) {
-      parts.push(this.literal(frame, cursor, end));
+      parts.append(this.literal(frame, cursor, end));
     }
-    return concatOutputs(parts);
+    return parts;
   }
 
-  private literal(frame: Frame, start: number, end: number): WikitextOutput {
+  private literal(frame: Frame, start: number, end: number, rawId?: symbol): WikitextOutput {
     if (end <= start) {
       return EMPTY_OUTPUT;
     }
-    return literalOutput(frame.source.text.slice(start, end), this.callSpan(frame, start, end));
-  }
-
-  private evaluateNode(
-    node: WikitextSyntaxNode,
-    frame: Frame,
-    context: CallContext,
-    previousChar: string,
-  ): WikitextOutput {
-    if (isCallNode(node)) {
-      return this.evaluateCall(node, frame, context, previousChar);
-    }
-    if (node.type === "ext" && isRawExtension(stringProp(node, "name") ?? "")) {
-      const span = this.span(frame, node);
-      return literalOutput(
-        frame.source.text.slice(span.start, span.end),
-        span,
-        frame.rawScope.id(node),
-      );
-    }
-    if (node.type === "comment" || node.children.length === 0) {
-      return this.literal(frame, node.range[0], node.range[1]);
-    }
-    return this.evaluateRange(
-      frame,
-      node.range[0],
-      node.range[1],
-      node.children,
-      context,
-      previousChar,
+    return literalOutput(
+      frame.source.text.slice(start, end),
+      this.callSpan(frame, start, end),
+      rawId,
     );
   }
 
@@ -411,6 +392,9 @@ export class Evaluator {
     context: CallContext,
     previousChar: string,
   ): WikitextOutput {
+    if (this.invocations.length >= this.context.maxInvocationRecords) {
+      throw sourceGraphOverflow("invocation", this.context.maxInvocationRecords);
+    }
     const kind: WikitextInvocationKind =
       node.type === "template"
         ? "template"
@@ -459,18 +443,17 @@ export class Evaluator {
           ? this.evaluateMagicWord(node, frame, draft, inner)
           : this.evaluateArgument(node, frame, draft, inner, previousChar);
 
-    if (raw.unresolved === "pending") return PENDING_OUTPUT;
-    const text = outputText(raw);
-    let output = raw;
-    if (node.type !== "arg" && implicitNewline(text, previousChar, node.type === "template")) {
-      const newline = generatedOutput("\n", this.span(frame, node));
-      output = concatOutputs([newline, raw]);
-    }
-    const length = outputLength(output);
-    this.produced += length;
-    if (this.produced > this.context.maxLength) {
-      // 单次结果超限是可恢复失败：保留调用原文并记录诊断。
-      // 整次输出仍然超过硬上限时由编译器统一失败。
+    if (raw?.unresolved === "pending") return PENDING_OUTPUT;
+    let length = raw ? outputLength(raw) : 0;
+    const prependNewline =
+      raw &&
+      length <= this.remainingLength &&
+      node.type !== "arg" &&
+      implicitNewline(outputText(raw), previousChar, node.type === "template");
+    if (prependNewline) length++;
+    if (!raw || length > this.remainingLength) {
+      // 提前拒绝和生成后超限都耗尽本轮预算。保留的调用原文仍受整页硬上限约束。
+      this.remainingLength = -1;
       return this.budgetFailure(
         "LENGTH_BUDGET_EXCEEDED",
         `Template expansion exceeds the length limit of ${this.context.maxLength}.`,
@@ -480,11 +463,16 @@ export class Evaluator {
       );
     }
 
-    const tagged = tagInvocation(output, draft.id);
-    return {
-      ...tagged,
-      marks: [{ invocationId: draft.id, start: 0, end: length }, ...tagged.marks],
-    };
+    this.remainingLength -= length;
+    const { maxSegments } = this.context;
+    let output = raw;
+    if (prependNewline) {
+      const prefixed = new OutputBuffer(maxSegments);
+      prefixed.append(generatedOutput("\n"));
+      prefixed.append(raw);
+      output = prefixed;
+    }
+    return tagInvocation(output, draft.id, length, maxSegments);
   }
 
   private evaluateTemplate(
@@ -565,6 +553,7 @@ export class Evaluator {
     const args: ArgumentScope = {
       bindings: this.buildBindings(node, frame),
       slots: new Map(),
+      names: new ArgumentKeys(),
       keys: "unread",
     };
     const templateFrame: Frame = {
@@ -575,14 +564,7 @@ export class Evaluator {
       rawScope: args.bindings.length ? new RawScope() : frame.rawScope.child(title),
       args,
     };
-    return this.evaluateRange(
-      templateFrame,
-      program.syntax.range[0],
-      program.syntax.range[1],
-      program.syntax.children,
-      context,
-      "",
-    );
+    return this.evaluateContent(program.syntax, templateFrame, context, "");
   }
 
   private resolveTemplateName(
@@ -594,7 +576,7 @@ export class Evaluator {
     if (!nameNode) {
       return { text: "" };
     }
-    const dynamic = nameNode.children.some(isCallNode);
+    const dynamic = needsEvaluation(nameNode);
     if (!dynamic) {
       const text = stripComments(
         frame.source.text.slice(nameNode.range[0], nameNode.range[1]),
@@ -603,14 +585,7 @@ export class Evaluator {
       const title = parsed === undefined ? text : parsed;
       return { text, ...(title ? { title } : {}) };
     }
-    const evaluated = this.evaluateRange(
-      frame,
-      nameNode.range[0],
-      nameNode.range[1],
-      nameNode.children,
-      context,
-      "",
-    );
+    const evaluated = this.evaluateContent(nameNode, frame, context, "");
     if (evaluated.unresolved) return evaluated.unresolved;
     const text = plainText(evaluated, true).trim();
     if (!text) {
@@ -635,11 +610,11 @@ export class Evaluator {
         key = stringProp(parameter, "name") ?? String(anonymous);
       } else {
         keyNode = findChild(parameter, "parameter-key");
-        if (!keyNode || !keyNode.children.some(isCallNode)) {
+        if (!keyNode || !needsEvaluation(keyNode)) {
           key =
             stringProp(parameter, "name") ??
             (keyNode
-              ? trimAscii(
+              ? trimParameterName(
                   stripComments(caller.source.text.slice(keyNode.range[0], keyNode.range[1])),
                 )
               : "");
@@ -664,7 +639,7 @@ export class Evaluator {
   /** 参数名在首次读取时才求值，未使用的模板参数不触发解析。 */
   private resolveArgument(
     frame: Frame,
-    name: string,
+    keyToRead: ArgumentKey,
     draft: InvocationDraft,
     context: CallContext,
   ): ArgumentSlot | "pending" | undefined {
@@ -675,16 +650,9 @@ export class Evaluator {
     if (args.keys === "unread") {
       args.keys = "resolved";
       for (const binding of args.bindings) {
-        let key = binding.key;
+        let key: ArgumentKey | undefined = binding.key;
         if (binding.keyNode) {
-          const evaluated = this.evaluateRange(
-            binding.caller,
-            binding.keyNode.range[0],
-            binding.keyNode.range[1],
-            binding.keyNode.children,
-            context,
-            "",
-          );
+          const evaluated = this.evaluateContent(binding.keyNode, binding.caller, context, "");
           if (evaluated.unresolved === "pending") {
             // 键名可能覆盖任何已绑定的参数，不能提前读取旧值或默认值。
             args.keys = "pending";
@@ -700,7 +668,7 @@ export class Evaluator {
             this.partial = true;
             continue;
           }
-          key = trimAscii(plainText(evaluated, true));
+          key = args.names.read(evaluated).key;
         }
         if (key !== undefined) {
           // 与站点一致：后出现的同名参数覆盖先前的，包括具名覆盖匿名。
@@ -712,7 +680,7 @@ export class Evaluator {
         }
       }
     }
-    return args.keys === "pending" ? "pending" : args.slots.get(name);
+    return args.keys === "pending" ? "pending" : args.slots.get(keyToRead);
   }
 
   private evaluateArgument(
@@ -723,17 +691,10 @@ export class Evaluator {
     previousChar: string,
   ): WikitextOutput {
     const nameNode = findChild(node, "arg-name");
-    let name = "";
+    let key: ArgumentKey = "";
     if (nameNode) {
-      if (nameNode.children.some(isCallNode)) {
-        const evaluated = this.evaluateRange(
-          frame,
-          nameNode.range[0],
-          nameNode.range[1],
-          nameNode.children,
-          context,
-          "",
-        );
+      if (needsEvaluation(nameNode)) {
+        const evaluated = this.evaluateContent(nameNode, frame, context, "");
         if (evaluated.unresolved === "pending") return PENDING_OUTPUT;
         if (evaluated.unresolved) {
           return this.recover(
@@ -744,32 +705,30 @@ export class Evaluator {
             node,
           );
         }
-        name = trimAscii(plainText(evaluated, true));
+        const resolved = (frame.args?.names ?? new ArgumentKeys()).read(evaluated);
+        draft.name = resolved.name;
+        key = resolved.key;
       } else {
-        name = trimAscii(
+        key = trimParameterName(
           stripComments(frame.source.text.slice(nameNode.range[0], nameNode.range[1])),
         );
+        draft.name = key;
       }
     }
-    draft.name = name;
 
-    const slot = this.resolveArgument(frame, name, draft, context);
+    const slot = this.resolveArgument(frame, key, draft, context);
     if (slot === "pending") return PENDING_OUTPUT;
     if (slot) {
-      slot.cached ??= this.evaluateNode(slot.node, slot.frame, context, ARGUMENT_PREVIOUS_CHAR);
-      return slot.trim ? trimOutput(slot.cached) : slot.cached;
+      if (!slot.cached) {
+        const value = this.evaluateContent(slot.node, slot.frame, context, ARGUMENT_PREVIOUS_CHAR);
+        slot.cached = slot.trim ? trimOutput(value) : value;
+      }
+      return slot.cached;
     }
 
     const defaultNode = findChild(node, "arg-default");
     if (defaultNode) {
-      return this.evaluateRange(
-        frame,
-        defaultNode.range[0],
-        defaultNode.range[1],
-        defaultNode.children,
-        context,
-        previousChar,
-      );
+      return this.evaluateContent(defaultNode, frame, context, previousChar);
     }
     // 既没有实参也没有默认值：原文保留，整次编译标记为 partial。
     draft.status = "preserved";
@@ -778,12 +737,13 @@ export class Evaluator {
     return this.preserve(frame, node);
   }
 
+  /** 参数求值也会消耗额度。函数在生成结果前检查剩余额度，超限时返回 undefined。 */
   private evaluateMagicWord(
     node: WikitextSyntaxNode,
     frame: Frame,
     draft: InvocationDraft,
     context: CallContext,
-  ): WikitextOutput {
+  ): WikitextOutput | undefined {
     const name = (stringProp(node, "name") ?? "").toLowerCase();
     const modifier = stringProp(node, "modifier") ?? "";
     draft.name = name;
@@ -797,10 +757,10 @@ export class Evaluator {
       );
     }
     if (name === "!") {
-      return generatedOutput("|", this.span(frame, node));
+      return generatedOutput("|");
     }
     if (name === "=") {
-      return generatedOutput("=", this.span(frame, node));
+      return generatedOutput("=");
     }
     if (!MAGIC_WORD_FUNCTIONS.has(name)) {
       return this.recover(
@@ -824,7 +784,7 @@ export class Evaluator {
       if (cached) {
         return cached;
       }
-      const output = this.evaluateNode(param, frame, context, "");
+      const output = this.evaluateContent(param, frame, context, "");
       pending ||= output.unresolved === "pending";
       values.set(param, output);
       return output;
@@ -857,7 +817,6 @@ export class Evaluator {
             frame,
             node,
           );
-    const result = (text: string): WikitextOutput => generatedOutput(text, anchor);
 
     if (name === "if") {
       if (params.length <= 1) {
@@ -912,9 +871,9 @@ export class Evaluator {
         this.diagnose("EXPRESSION_ERROR", `Expression could not be evaluated: ${text}`, anchor, {
           invocationId: draft.id,
         });
-        return result(errorOutput(`Expression error: ${text}`));
+        return generatedOutput(errorOutput(`Expression error: ${text}`));
       }
-      if (name === "expr") return result(value);
+      if (name === "expr") return generatedOutput(value);
       const branch = Number(value) !== 0 ? params[1] : params[2];
       return readValue(branch);
     }
@@ -924,7 +883,7 @@ export class Evaluator {
       if (text === undefined) {
         return dependency();
       }
-      return result(String(codePointLength(text)));
+      return generatedOutput(String(codePointLength(text)));
     }
 
     if (name === "sub") {
@@ -941,7 +900,7 @@ export class Evaluator {
         return dependency();
       }
       const length = lengthText ? Number.parseInt(lengthText, 10) : undefined;
-      return result(
+      return generatedOutput(
         substring(
           text,
           start,
@@ -960,7 +919,14 @@ export class Evaluator {
       const limitText = readArg(3);
       if (limitText === undefined) return dependency();
       const limit = limitText ? Number.parseInt(limitText, 10) : -1;
-      return result(replaceText(text, from, to, Number.isFinite(limit) ? limit : -1));
+      const output = replaceText(
+        text,
+        from,
+        to,
+        Number.isFinite(limit) ? limit : -1,
+        this.remainingLength,
+      );
+      return output === undefined ? undefined : generatedOutput(output);
     }
 
     if (name === "titleparts") {
@@ -971,7 +937,7 @@ export class Evaluator {
       const count = readNumberArg(1);
       const first = readNumberArg(2);
       if (count === undefined || first === undefined) return dependency();
-      return result(titleParts(text, count, first));
+      return generatedOutput(titleParts(text, count, first));
     }
 
     if (name === "padleft" || name === "padright") {
@@ -982,7 +948,14 @@ export class Evaluator {
       const length = readNumberArg(1);
       const padding = readArg(2);
       if (length === undefined || padding === undefined) return dependency();
-      return result(pad(text, length, padding, name === "padleft" ? "left" : "right"));
+      const output = pad(
+        text,
+        length,
+        padding,
+        name === "padleft" ? "left" : "right",
+        this.remainingLength,
+      );
+      return output === undefined ? undefined : generatedOutput(output);
     }
 
     if (name === "urlencode" || name === "urldecode") {
@@ -990,7 +963,17 @@ export class Evaluator {
       if (text === undefined) {
         return dependency();
       }
-      return result(name === "urlencode" ? urlEncode(text) : urlDecode(text));
+      if (name === "urldecode") return generatedOutput(urlDecode(text));
+      const encoded = urlEncode(text);
+      return encoded === undefined
+        ? this.recover(
+            "UNSUPPORTED_CALL",
+            "urlencode received malformed UTF-16.",
+            draft,
+            frame,
+            node,
+          )
+        : generatedOutput(encoded);
     }
 
     if (
@@ -1004,20 +987,12 @@ export class Evaluator {
       if (text === undefined) {
         return dependency();
       }
-      const characters = Array.from(text);
-      const first = characters[0] ?? "";
-      const rest = characters.slice(1).join("");
-      const value =
-        name === "lc"
-          ? text.toLowerCase()
-          : name === "uc"
-            ? text.toUpperCase()
-            : name === "lcfirst"
-              ? first.toLowerCase() + rest
-              : name === "ucfirst"
-                ? first.toUpperCase() + rest
-                : text.trim();
-      return result(value);
+      if (name === "lc") return generatedOutput(text.toLowerCase());
+      if (name === "uc") return generatedOutput(text.toUpperCase());
+      if (name === "trim") return generatedOutput(text.trim());
+      const first = text.slice(0, text.codePointAt(0)! > 0xffff ? 2 : 1);
+      const changed = name === "lcfirst" ? first.toLowerCase() : first.toUpperCase();
+      return generatedOutput(changed + text.slice(first.length));
     }
 
     if (name === "tag") {
@@ -1031,7 +1006,13 @@ export class Evaluator {
       }
       const attributes: Array<{ name: string; value: string }> = [];
       for (const param of params.slice(2)) {
-        const key = stringProp(param, "name");
+        let key = stringProp(param, "name");
+        const field = findChild(param, "parameter-key");
+        if (field && needsEvaluation(field)) {
+          const evaluated = readValue(field);
+          if (evaluated.unresolved) return dependency();
+          key = trimParameterName(plainText(evaluated, true));
+        }
         if (!key) {
           continue;
         }
@@ -1051,11 +1032,7 @@ export class Evaluator {
           node,
         );
       }
-      return generatedOutput(
-        output,
-        anchor,
-        isRawExtension(tagName) ? frame.rawScope.id(node) : undefined,
-      );
+      return generatedOutput(output, isRawExtension(tagName) ? frame.rawScope.id(node) : undefined);
     }
 
     return switchBranch(params, readComparison, readValue, dependency);

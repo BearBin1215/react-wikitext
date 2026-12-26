@@ -1,8 +1,10 @@
 import { WikitextParseError } from "../ast/errors";
 import { assignSemanticIds } from "../ast/ids";
+import { enableQueryCache } from "../ast/nodeIndex";
 import {
   AST_SCHEMA_VERSION,
   SYNTAX_SCHEMA_VERSION,
+  type SyntaxRootRecord,
   type WikitextDiagnostic,
   type WikitextRoot,
   type WikitextSyntaxRoot,
@@ -11,7 +13,6 @@ import { buildSemanticTree } from "../normalize/build";
 import { resolveParseLimits, type ResolvedParseLimits } from "../ast/limits";
 import { normalizeSource } from "../ast/source";
 import {
-  bindSegmentSources,
   createSourceGraphBuilder,
   hashText,
   inputSourceId,
@@ -47,7 +48,7 @@ function semanticNodeCounter(limit: number): () => void {
 }
 
 function buildAst(
-  syntax: WikitextSyntaxRoot,
+  syntax: SyntaxRootRecord,
   source: string,
   sourceId: string,
   limits: ResolvedParseLimits,
@@ -63,6 +64,7 @@ function buildAst(
       sourceId,
     });
     assignSemanticIds(ast, limits);
+    enableQueryCache(ast);
     return ast;
   } catch (error) {
     if (error instanceof WikitextParseError) {
@@ -116,6 +118,7 @@ export interface ScanInput extends WikitextParserContext {
 interface SyntaxCompiler {
   readonly name: string;
   readonly version: string;
+  scanForBuild?(context: ScanInput): SyntaxRootRecord;
   scan(context: ScanInput, positions: PositionIndex): WikitextSyntaxRoot;
 }
 
@@ -141,14 +144,15 @@ export function createParser(
   };
 
   /** 在已归一化源码上编译语法树；`parse` 与 `compile` 共用同一条实现。 */
-  const compileNormalized = (
+  const compileNormalized = <T extends SyntaxRootRecord>(
+    scan: (context: ScanInput, positions: PositionIndex) => T,
     source: string,
     pageName: string | undefined,
     limits: ResolvedParseLimits,
     positions = createPositionIndex(source),
-  ): WikitextSyntaxRoot => {
+  ): T => {
     try {
-      return adapter.scan(
+      return scan(
         {
           source,
           ...(pageName === undefined ? {} : { pageName }),
@@ -182,7 +186,7 @@ export function createParser(
         compileOptions.key ?? pageName ?? "page",
         compileOptions.revision ?? hashText(source),
       );
-    const syntax = compileNormalized(normalized.source, pageName, limits);
+    const syntax = compileNormalized(adapter.scan, normalized.source, pageName, limits);
     return { source: normalized.source, syntax, sourceId, limits };
   };
 
@@ -240,18 +244,32 @@ export function createParser(
         text: normalized.source,
         ...(pageName === undefined ? {} : { title: pageName }),
       });
-      for (const segment of bindSegmentSources(
-        normalizationSegments(source),
-        inputId,
-        normalizedId,
-      )) {
+      for (const segment of normalizationSegments(source, inputId, normalizedId)) {
         builder.addSegment(segment);
       }
 
       const positions = createPositionIndex(normalized.source);
-      const syntax = compileNormalized(normalized.source, pageName, limits, positions);
+      const syntax = retainSyntax
+        ? compileNormalized(adapter.scan, normalized.source, pageName, limits, positions)
+        : undefined;
+      const records =
+        syntax ??
+        compileNormalized(
+          adapter.scanForBuild ?? adapter.scan,
+          normalized.source,
+          pageName,
+          limits,
+          positions,
+        );
       const diagnostics: WikitextDiagnostic[] = [];
-      const ast = buildAst(syntax, normalized.source, normalizedId, limits, diagnostics, positions);
+      const ast = buildAst(
+        records,
+        normalized.source,
+        normalizedId,
+        limits,
+        diagnostics,
+        positions,
+      );
 
       return {
         kind: "parsed",
@@ -260,7 +278,7 @@ export function createParser(
         graph: builder.finalize(),
         source: normalized.source,
         ast,
-        ...(retainSyntax ? { syntax } : {}),
+        ...(syntax ? { syntax } : {}),
         meta: {
           astSchemaVersion: AST_SCHEMA_VERSION,
           ...(retainSyntax ? { syntaxSchemaVersion: SYNTAX_SCHEMA_VERSION } : {}),

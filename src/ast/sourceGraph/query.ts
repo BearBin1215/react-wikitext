@@ -1,15 +1,11 @@
 import { WikitextError } from "../errors";
 import { createLineIndex, type LineIndex } from "../position";
 import { isSpanWithin } from "./span";
-import {
-  isWikitextParentNode,
-  type WikitextNode,
-  type WikitextParsedSnapshot,
-  type WikitextRenderSnapshot,
-} from "../model";
+import { findNodeById, flattenNodes } from "../nodeIndex";
+import { route, type SegmentIndex, type Overlap } from "./relations";
+import { type WikitextParsedSnapshot, type WikitextRenderSnapshot } from "../model";
 import type {
   WikitextMapOptions,
-  WikitextMappingCoverage,
   WikitextMappingMatch,
   WikitextMappingPrecision,
   WikitextMappingResult,
@@ -20,8 +16,6 @@ import type {
   WikitextTextSource,
 } from "./types";
 
-/** 单次映射最多展开的中间跳数；超过视为无法映射。 */
-const MAX_MAPPING_HOPS = 16;
 /** 默认返回的匹配数量上限。 */
 const DEFAULT_MATCH_LIMIT = 64;
 /** 默认返回的渲染节点数量上限。 */
@@ -29,7 +23,6 @@ const DEFAULT_NODE_LIMIT = 128;
 
 interface SourceIndex {
   readonly sources: ReadonlyMap<WikitextSourceId, WikitextTextSource>;
-  readonly segments: ReadonlyMap<WikitextSourceId, readonly number[]>;
   readonly lines: Map<WikitextSourceId, LineIndex>;
   readonly all: readonly WikitextTextSource[];
 }
@@ -41,24 +34,7 @@ function buildIndex(graph: WikitextSourceGraph): SourceIndex {
   for (const source of graph.sources) {
     sources.set(source.id, source);
   }
-  const segments = new Map<WikitextSourceId, number[]>();
-  const add = (id: WikitextSourceId, position: number): void => {
-    const list = segments.get(id);
-    if (list) {
-      list.push(position);
-    } else {
-      segments.set(id, [position]);
-    }
-  };
-  for (const [position, segment] of graph.segments.entries()) {
-    if (segment.from) {
-      add(segment.from.sourceId, position);
-    }
-    if (segment.to) {
-      add(segment.to.sourceId, position);
-    }
-  }
-  return { sources, segments, lines: new Map(), all: graph.sources };
+  return { sources, lines: new Map(), all: graph.sources };
 }
 
 function indexOf(graph: WikitextSourceGraph): SourceIndex {
@@ -133,67 +109,105 @@ export function getSpanText(graph: WikitextSourceGraph, span: WikitextSourceSpan
   if (!source) {
     return "";
   }
-  if (span.start < 0 || span.end > source.text.length || span.end < span.start) {
+  if (!isSpanWithin(span, source.text.length)) {
     return "";
   }
   return source.text.slice(span.start, span.end);
 }
 
-function intersect(
-  span: WikitextSourceSpan,
-  other: WikitextSourceSpan,
-): WikitextSourceSpan | undefined {
-  if (span.sourceId !== other.sourceId) {
-    return undefined;
-  }
-  const start = Math.max(span.start, other.start);
-  const end = Math.min(span.end, other.end);
-  if (end < start) {
-    return undefined;
-  }
-  if (end === start && !(span.start === span.end && other.start === other.end)) {
-    return undefined;
-  }
-  return { sourceId: span.sourceId, start, end };
-}
-
-/** 将已相交的子范围投影到对应片段，长度不同时保留整个目标片段。 */
-function projectOverlap(
-  overlap: WikitextSourceSpan,
+/** 只有精确且等长的片段可以按偏移投影。CRLF 必须整段映射，调用始终关联完整输出。 */
+function project(
+  start: number,
+  end: number,
   from: WikitextSourceSpan,
   to: WikitextSourceSpan,
 ): WikitextSourceSpan {
-  const fromLength = from.end - from.start;
-  const toLength = to.end - to.start;
-  if (fromLength === toLength) {
-    return {
-      sourceId: to.sourceId,
-      start: to.start + (overlap.start - from.start),
-      end: to.start + (overlap.end - from.start),
-    };
-  }
-  // 长度不同（CRLF 折叠、生成内容）时只能按整个片段对应，不做比例插值。
-  return { ...to };
+  if (from.end - from.start !== to.end - to.start) return to;
+  const delta = to.start - from.start;
+  return { sourceId: to.sourceId, start: start + delta, end: end + delta };
 }
 
-interface Frontier {
-  readonly span: WikitextSourceSpan;
-  readonly precision: WikitextMappingPrecision;
-  /** 已经对应到的原始输入片段；用于计算覆盖率。 */
-  readonly origin: WikitextSourceSpan;
-  readonly invocationId?: string;
-  readonly occurrenceId?: string;
+function advance(
+  current: WikitextMappingMatch,
+  { segment, from, to, start, end }: Overlap,
+): WikitextMappingMatch {
+  const exact = segment.precision === "exact";
+  const invocationId = segment.invocationId ?? current.invocationId;
+  const occurrenceId = segment.occurrenceId ?? current.occurrenceId;
+  return {
+    from:
+      current.precision === "exact" ? project(start, end, current.to, current.from) : current.from,
+    to: exact ? project(start, end, from, to) : to,
+    precision: exact ? current.precision : "enclosing-invocation",
+    ...(invocationId === undefined ? {} : { invocationId }),
+    ...(occurrenceId === undefined ? {} : { occurrenceId }),
+  };
+}
+
+/** 每一步只用调用关系补全精确片段之间的缺口，避免通过外层调用关联到无关模板。 */
+function* projectStep(
+  index: SegmentIndex,
+  current: WikitextMappingMatch,
+  includeCoarse: boolean,
+): Generator<WikitextMappingMatch> {
+  const span = current.to;
+  if (current.precision === "enclosing-invocation") {
+    const to = index.enclosingSpan(span);
+    if (to) {
+      yield { ...current, to };
+      return;
+    }
+  }
+  const gaps: WikitextSourceSpan[] = [];
+  let cursor = span.start;
+  let hasCoarse = false;
+  for (const overlap of index.overlaps(span)) {
+    const { segment, from, to, start, end } = overlap;
+    if (segment.precision !== "exact") {
+      hasCoarse = true;
+      continue;
+    }
+    if (from.end - from.start !== to.end - to.start && (start !== from.start || end !== from.end))
+      continue;
+    if (includeCoarse && start > cursor)
+      gaps.push({ sourceId: span.sourceId, start: cursor, end: start });
+    cursor = Math.max(cursor, end);
+    yield advance(current, overlap);
+  }
+  if (!includeCoarse || !hasCoarse) return;
+  if (cursor < span.end || span.start === span.end)
+    gaps.push({ sourceId: span.sourceId, start: cursor, end: span.end });
+  for (const gap of gaps) {
+    for (const overlap of index.overlaps(gap)) {
+      if (overlap.segment.precision !== "exact") yield advance(current, overlap);
+    }
+  }
+}
+
+/** 只按需展开下一步的匹配。重复实参沿不同输出位置分别投影。 */
+function* mappings(
+  path: readonly SegmentIndex[],
+  span: WikitextSourceSpan,
+  includeCoarse: boolean,
+) {
+  const initial: WikitextMappingMatch = { from: span, to: span, precision: "exact" };
+  if (!path.length) {
+    yield initial;
+    return;
+  }
+  const stack = [projectStep(path[0]!, initial, includeCoarse)];
+  while (stack.length) {
+    const step = stack.at(-1)!.next();
+    if (step.done) stack.pop();
+    else if (stack.length === path.length) yield step.value;
+    else stack.push(projectStep(path[stack.length]!, step.value, includeCoarse));
+  }
 }
 
 /**
- * 把范围投影到目标文本源。
- *
- * 可证明边界对应时返回 `exact`，包括整段换行归一化。经过粗粒度调用时返回
- * `enclosing-invocation`。多段结果按源码顺序返回，重复出现位置全部保留。
- * @param graph 来源图。
- * @param span 输入范围。
- * @param options 目标源、结果上限与是否允许粗粒度片段。
- * @throws 输入范围的源不存在或越界时抛 `WikitextError`（`INVALID_DOCUMENT`）。
+ * 把范围投影到目标文本源。可证明边界对应时返回 exact，包括整段换行归一化。
+ * 经过调用的关联只精确到调用。保留同一实参的多次出现，按目标源码顺序返回。
+ * @throws 文本源不存在或输入范围越界时抛 WikitextError（INVALID_DOCUMENT）。
  */
 export function mapSourceSpan(
   graph: WikitextSourceGraph,
@@ -204,113 +218,29 @@ export function mapSourceSpan(
   assertSpan(index, span);
   const target = options.targetSourceId ?? findSourceByRole(graph, "input")?.id ?? span.sourceId;
   if (!index.sources.has(target)) {
-    throw new Error(`Unknown target source "${target}".`);
+    throw new WikitextError("INVALID_DOCUMENT", 'Unknown target source "' + target + '".');
   }
+  const path = route(graph, span.sourceId, target);
   const limit = options.limit ?? DEFAULT_MATCH_LIMIT;
-  const includeCoarse = options.includeCoarse ?? true;
-  if (span.sourceId === target) {
-    return {
-      matches: [
-        {
-          from: span,
-          to: span,
-          precision: "exact",
-        },
-      ],
-      unmapped: [],
-      coverage: "complete",
-      truncated: false,
-    };
-  }
-
   const matches: WikitextMappingMatch[] = [];
-  const seen = new Set<string>();
   let truncated = false;
-  let frontier: Frontier[] = [{ span, origin: span, precision: "exact" }];
-  const visited = new Set<string>([`${span.sourceId}:${span.start}:${span.end}:exact`]);
-
-  for (let hop = 0; hop < MAX_MAPPING_HOPS && frontier.length > 0; hop++) {
-    const next: Frontier[] = [];
-    for (const item of frontier) {
-      const positions = index.segments.get(item.span.sourceId) ?? [];
-      for (const position of positions) {
-        const segment = graph.segments[position]!;
-        if (!includeCoarse && segment.precision !== "exact") {
-          continue;
-        }
-        // 多阶段组合不得提升精度：任一跳不是精确片段，结果都是粗粒度关联。
-        const precision: WikitextMappingPrecision =
-          segment.precision === "exact" ? item.precision : "enclosing-invocation";
-        // 纯删除片段没有输出范围，纯生成片段没有输入范围，都不产生对应关系。
-        if (!segment.from || !segment.to) {
-          continue;
-        }
-        for (const from of [segment.from, segment.to]) {
-          const overlap = intersect(item.span, from);
-          if (!overlap) {
-            continue;
-          }
-          const to = from === segment.from ? segment.to : segment.from;
-          const candidate = projectOverlap(overlap, from, to);
-          const invocationId = segment.invocationId ?? item.invocationId;
-          const occurrenceId = segment.occurrenceId ?? item.occurrenceId;
-          // 后续步骤可能只保留当前片段的一部分。精确路径可反推输入边界，粗粒度调用只能整体关联。
-          const origin =
-            item.precision === "exact"
-              ? projectOverlap(overlap, item.span, item.origin)
-              : item.origin;
-          if (candidate.sourceId === target) {
-            const key = `${candidate.start}:${candidate.end}:${precision}:${invocationId ?? ""}:${occurrenceId ?? ""}`;
-            if (!seen.has(key)) {
-              if (matches.length >= limit) {
-                truncated = true;
-                continue;
-              }
-              seen.add(key);
-              matches.push({
-                from: origin,
-                to: candidate,
-                precision,
-                ...(invocationId === undefined ? {} : { invocationId }),
-                ...(occurrenceId === undefined ? {} : { occurrenceId }),
-              });
-            }
-            continue;
-          }
-          const visitKey = `${candidate.sourceId}:${candidate.start}:${candidate.end}:${precision}`;
-          if (visited.has(visitKey)) {
-            continue;
-          }
-          visited.add(visitKey);
-          next.push({
-            span: candidate,
-            precision,
-            origin,
-            ...(invocationId === undefined ? {} : { invocationId }),
-            ...(occurrenceId === undefined ? {} : { occurrenceId }),
-          });
-        }
+  if (path) {
+    for (const match of mappings(path, span, options.includeCoarse ?? true)) {
+      if (matches.length >= limit) {
+        truncated = true;
+        break;
       }
+      matches.push(match);
     }
-    if (matches.length > 0) {
-      break;
-    }
-    frontier = next;
   }
-
-  // 可证明的精确对应优先于粗粒度关联：同一层既有精确结果时丢弃联动结果。
-  const preferred = matches.some((match) => match.precision === "exact")
-    ? matches.filter((match) => match.precision === "exact")
-    : matches;
-  // oxlint-disable-next-line unicorn/no-array-sort -- 产物 target 为 ES2022。
-  const ordered = [...preferred].sort((left, right) => left.to.start - right.to.start);
+  // oxlint-disable-next-line unicorn/no-array-sort -- 本地数组，产物 target 为 ES2022。
+  matches.sort((left, right) => left.to.start - right.to.start);
   const unmapped = subtract(
     span,
-    ordered.map((match) => match.from),
+    matches.map((match) => match.from),
   );
-  const coverage: WikitextMappingCoverage =
-    ordered.length === 0 ? "none" : unmapped.length === 0 ? "complete" : "partial";
-  return { matches: ordered, unmapped, coverage, truncated };
+  const coverage = !matches.length ? "none" : !unmapped.length ? "complete" : "partial";
+  return { matches, unmapped, coverage, truncated };
 }
 
 /** 用已知目标范围从原范围中减去，得到未映射部分。 */
@@ -324,20 +254,9 @@ function subtract(
     .filter(([start, end]) => end > start)
     // oxlint-disable-next-line unicorn/no-array-sort -- 产物 target 为 ES2022。
     .sort((left, right) => left[0] - right[0]);
-  const merged: Array<readonly [number, number]> = [];
-  for (const range of ranges) {
-    const previous = merged.at(-1);
-    if (previous && range[0] <= previous[1]) {
-      if (range[1] > previous[1]) {
-        merged[merged.length - 1] = [previous[0], range[1]];
-      }
-    } else {
-      merged.push(range);
-    }
-  }
   const result: WikitextSourceSpan[] = [];
   let cursor = span.start;
-  for (const [start, end] of merged) {
+  for (const [start, end] of ranges) {
     if (start > cursor) {
       result.push({ sourceId: span.sourceId, start: cursor, end: start });
     }
@@ -356,28 +275,6 @@ export interface WikitextNodeLocation {
   readonly precision: WikitextMappingPrecision;
 }
 
-/** 快照中的语义节点索引；按 ast 根缓存。 */
-const nodeIndexCache = new WeakMap<object, ReadonlyMap<string, WikitextNode>>();
-
-function nodeIndex(root: WikitextNode): ReadonlyMap<string, WikitextNode> {
-  const cached = nodeIndexCache.get(root);
-  if (cached) {
-    return cached;
-  }
-  const index = new Map<string, WikitextNode>();
-  const visit = (node: WikitextNode): void => {
-    index.set(node.id, node);
-    if (isWikitextParentNode(node)) {
-      for (const child of node.children) {
-        visit(child);
-      }
-    }
-  };
-  visit(root);
-  nodeIndexCache.set(root, index);
-  return index;
-}
-
 /**
  * 把渲染节点定位到目标文本源。
  *
@@ -391,7 +288,7 @@ export function locateRenderedNode(
   nodeId: string,
   options: WikitextMapOptions = {},
 ): WikitextMappingResult {
-  const node = nodeIndex(snapshot.ast).get(nodeId);
+  const node = findNodeById(snapshot.ast, nodeId);
   const origin = node?.origin;
   if (!origin) {
     return { matches: [], unmapped: [], coverage: "none", truncated: false };
@@ -420,23 +317,25 @@ export function findRenderedNodes(
   const includeCoarse = options.includeCoarse ?? true;
   const nodes: WikitextNodeLocation[] = [];
   let truncated = false;
-  for (const node of nodeIndex(snapshot.ast).values()) {
+  assertSpan(indexOf(snapshot.graph), span);
+  const paths = new Map<string, readonly SegmentIndex[] | undefined>();
+  for (const node of flattenNodes(snapshot.ast)) {
     const origin = node.origin;
-    if (!origin) {
-      continue;
-    }
-    const result = mapSourceSpan(
-      snapshot.graph,
-      { sourceId: origin.sourceId, start: origin.start, end: origin.end },
-      { targetSourceId: span.sourceId, limit: 8 },
-    );
-    for (const match of result.matches) {
-      if (!includeCoarse && match.precision !== "exact") {
-        continue;
-      }
+    if (!origin) continue;
+    if (!paths.has(origin.sourceId))
+      paths.set(origin.sourceId, route(snapshot.graph, origin.sourceId, span.sourceId));
+    const path = paths.get(origin.sourceId);
+    if (!path) continue;
+    let seen: Set<string> | undefined;
+    const { sourceId, start, end } = origin;
+    for (const match of mappings(path, { sourceId, start, end }, includeCoarse)) {
       if (match.to.end <= span.start || match.to.start >= span.end) {
         continue;
       }
+      seen ??= new Set();
+      const key = match.to.start + ":" + match.to.end + ":" + match.precision;
+      if (seen.has(key)) continue;
+      seen.add(key);
       if (nodes.length >= limit) {
         truncated = true;
         break;
@@ -448,6 +347,6 @@ export function findRenderedNodes(
     }
   }
   // oxlint-disable-next-line unicorn/no-array-sort -- 产物 target 为 ES2022。
-  const ordered = [...nodes].sort((left, right) => left.span.start - right.span.start);
+  const ordered = nodes.sort((left, right) => left.span.start - right.span.start);
   return { nodes: ordered, truncated };
 }

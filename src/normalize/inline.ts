@@ -4,7 +4,7 @@ import type {
   WikitextNode,
   WikitextOrigin,
   WikitextReference,
-  WikitextSyntaxNode,
+  SyntaxRecord,
   WikitextTemplateParameter,
 } from "../ast/model";
 import { toPlainText } from "../ast/query";
@@ -20,16 +20,17 @@ import {
 } from "./html";
 import {
   childOfType,
-  splitTarget,
   syntaxAttributes,
   syntaxRaw,
   syntaxText,
   syntaxTextDecoded,
+  titleName,
   unqualifiedName,
 } from "./fields";
 import { readFileData, galleryCaption } from "./files";
 import { needsBlockNormalization } from "./block-policy";
-import { decodeLinkTarget } from "../shared/url";
+import { fieldName } from "../shared/template";
+import { readLinkTarget } from "./links";
 import { isBlankAscii, trimEndAscii, trimStartAscii } from "../shared/whitespace";
 import { poemChildren } from "./poem";
 import { decodeRawText, decodeText } from "./text";
@@ -38,11 +39,11 @@ import { decodeRawText, decodeText } from "./text";
 type SyntaxPiece =
   | {
       readonly kind: "syntax";
-      readonly syntax: WikitextSyntaxNode;
+      readonly syntax: SyntaxRecord;
       readonly text: string;
       readonly start: number;
     }
-  | { readonly kind: "syntax"; readonly syntax: WikitextSyntaxNode };
+  | { readonly kind: "syntax"; readonly syntax: SyntaxRecord };
 
 export type InlinePiece =
   | SyntaxPiece
@@ -64,7 +65,7 @@ interface InlineOptions {
 }
 
 type InlineBuilder = (
-  nodes: readonly WikitextSyntaxNode[],
+  nodes: readonly SyntaxRecord[],
   options?: Pick<InlineOptions, "quoteLinesEnd">,
 ) => WikitextNode[];
 
@@ -78,7 +79,7 @@ export function isTextSyntaxPiece(
   return piece.kind === "syntax" && "text" in piece;
 }
 
-export function syntaxPiece(syntax: WikitextSyntaxNode): SyntaxPiece {
+export function syntaxPiece(syntax: SyntaxRecord): SyntaxPiece {
   return syntax.type === "text"
     ? { kind: "syntax", syntax, text: syntaxText(syntax), start: syntax.range[0] }
     : { kind: "syntax", syntax };
@@ -112,7 +113,7 @@ export function enclosingOrigin(nodes: readonly WikitextNode[]): WikitextOrigin 
 function makeText(
   context: NormalizeContext,
   value: string,
-  syntax: WikitextSyntaxNode,
+  syntax: SyntaxRecord,
   range?: { readonly start: number; readonly end: number },
 ): WikitextNode {
   if (range) {
@@ -169,7 +170,7 @@ function appendTextByLine(
 function appendSourceText(
   state: InlineState,
   raw: string,
-  syntax: WikitextSyntaxNode,
+  syntax: SyntaxRecord,
   start: number,
 ): void {
   appendTextByLine(state, raw, (segment, offset) => {
@@ -239,7 +240,7 @@ function rememberParagraphFormats(
 interface HtmlFrame extends ParagraphFormat {
   readonly kind: "html";
   readonly children: WikitextNode[];
-  readonly syntax?: WikitextSyntaxNode;
+  readonly syntax?: SyntaxRecord;
 }
 
 /** 引号状态机的元素帧：`emphasis` 对应 `''`，`strong` 对应 `'''`。 */
@@ -271,7 +272,7 @@ interface InlineState {
   readonly banned: string[];
   quote: QuoteState;
   readonly quoteLinesEnd: boolean;
-  readonly apostrophes: ReadonlySet<WikitextSyntaxNode> | undefined;
+  readonly apostrophes: ReadonlySet<SyntaxRecord> | undefined;
 }
 
 /**
@@ -281,7 +282,7 @@ interface InlineState {
 function containerChildren(
   context: NormalizeContext,
   state: InlineState,
-  nodes: readonly WikitextSyntaxNode[],
+  nodes: readonly SyntaxRecord[],
   blockOptions?: NormalizeBlockOptions,
 ): WikitextNode[] {
   if (needsBlockNormalization(nodes)) {
@@ -547,17 +548,17 @@ function findApostrophes(
   context: NormalizeContext,
   pieces: readonly InlinePiece[],
   quoteLinesEnd: boolean,
-): ReadonlySet<WikitextSyntaxNode> | undefined {
+): ReadonlySet<SyntaxRecord> | undefined {
   const hasMarkers = pieces.some(
     (piece) =>
       piece.kind === "syntax" &&
       (piece.syntax.type === "quote" || piece.syntax.type === "converter"),
   );
   if (!hasMarkers) return undefined;
-  let result: Set<WikitextSyntaxNode> | undefined;
+  let result: Set<SyntaxRecord> | undefined;
   let oddBold = false;
   let oddItalic = false;
-  let candidate: WikitextSyntaxNode | undefined;
+  let candidate: SyntaxRecord | undefined;
   let priority = 0;
   let suffix = "";
 
@@ -616,7 +617,7 @@ function findApostrophes(
   return result;
 }
 
-function handleQuote(state: InlineState, syntax: WikitextSyntaxNode): void {
+function handleQuote(state: InlineState, syntax: SyntaxRecord): void {
   if (state.apostrophes?.has(syntax)) {
     appendSourceText(state, "'", syntax, syntax.range[0]);
     quoteRun(state, 2);
@@ -655,7 +656,7 @@ function closeHtmlFrame(state: InlineState, tag: string): void {
   }
 }
 
-function handleHtml(state: InlineState, syntax: WikitextSyntaxNode): void {
+function handleHtml(state: InlineState, syntax: SyntaxRecord): void {
   const tag = htmlTagName(syntax);
   const kind = classifyHtmlTag(tag);
   const closing = isClosingHtml(syntax);
@@ -732,7 +733,7 @@ export function hasVisibleContent(nodes: readonly WikitextNode[]): boolean {
   );
 }
 
-function linkLabel(state: InlineState, label: WikitextSyntaxNode | undefined): WikitextNode[] {
+function linkLabel(state: InlineState, label: SyntaxRecord | undefined): WikitextNode[] {
   if (!label) return [];
   const children = state.inline(
     label.children,
@@ -745,42 +746,25 @@ function linkLabel(state: InlineState, label: WikitextSyntaxNode | undefined): W
   return children;
 }
 
-/** MediaWiki 的 pipe trick：`[[Page (context)|]]` 显示 Page，命名空间不进入标签。 */
-function pipeTrickLabel(target: string): string | undefined {
-  if (target.includes("#")) {
-    return undefined;
-  }
-  const text = target.startsWith(":") ? target.slice(1) : target;
-  const colon = text.indexOf(":");
-  const page = text.slice(colon >= 0 ? colon + 1 : 0);
-  // 仅匹配后缀前的一个空白，其余交给 trim，避免在连续空白上逐个起点回溯。
-  const suffix = /(?:[ \t]\([^()]*\)|[ \t]（[^（）]*）|,[ \t][^,]*)$/u.exec(page);
-  return suffix ? page.slice(0, suffix.index).trim() || undefined : undefined;
-}
-
 function linkNode(
   context: NormalizeContext,
-  syntax: WikitextSyntaxNode,
+  syntax: SyntaxRecord,
   state: InlineState,
 ): WikitextNode {
   const targetNode = childOfType(syntax, "link-target");
-  const target = syntaxTextDecoded(targetNode ?? syntax).trim();
   const textNode = childOfType(syntax, "link-text");
   const label = linkLabel(state, textNode);
-  if (label.length === 0) {
-    // 只解码自动生成的标签，保留目标与来源。孤立的百分号不影响其余转义。
-    const decoded = decodeLinkTarget(target);
-    const labelText = (textNode && pipeTrickLabel(decoded)) ?? decoded.replace(/^:/u, "");
-    if (labelText) label.push(makeText(context, labelText, targetNode ?? syntax));
-  }
-  const { page, fragment } = splitTarget(target);
+  const { label: automatic, ...target } = readLinkTarget(
+    context,
+    targetNode ?? syntax,
+    label.some((node) => node.type !== "comment") ? undefined : textNode ? "empty" : "default",
+  );
+  if (automatic) label.unshift(makeText(context, automatic, targetNode ?? syntax));
   return {
     type: "link",
     id: "",
     kind: "internal",
-    target,
-    ...(page === undefined ? {} : { page }),
-    ...(fragment === undefined ? {} : { fragment }),
+    ...target,
     children: label,
     ...nodeLocation(context, { syntax }),
   };
@@ -788,7 +772,7 @@ function linkNode(
 
 function externalLinkNode(
   context: NormalizeContext,
-  syntax: WikitextSyntaxNode,
+  syntax: SyntaxRecord,
   state: InlineState,
 ): WikitextNode {
   const urlNode = childOfType(syntax, "ext-link-url");
@@ -804,7 +788,7 @@ function externalLinkNode(
   };
 }
 
-function freeExternalLinkNode(context: NormalizeContext, syntax: WikitextSyntaxNode): WikitextNode {
+function freeExternalLinkNode(context: NormalizeContext, syntax: SyntaxRecord): WikitextNode {
   const target = syntaxTextDecoded(syntax).trim();
   return {
     type: "link",
@@ -818,7 +802,7 @@ function freeExternalLinkNode(context: NormalizeContext, syntax: WikitextSyntaxN
 
 function templateParameters(
   context: NormalizeContext,
-  syntax: WikitextSyntaxNode,
+  syntax: SyntaxRecord,
   state: InlineState,
 ): WikitextTemplateParameter[] {
   const parameters: WikitextTemplateParameter[] = [];
@@ -835,7 +819,12 @@ function templateParameters(
     parameters.push({
       type: "templateParameter",
       id: "",
-      name: typeof child.props.name === "string" ? child.props.name : "",
+      name:
+        typeof child.props.name === "string"
+          ? child.props.name
+          : child.props.dynamic
+            ? fieldName(syntaxRaw(context, childOfType(child, "parameter-key")))
+            : "",
       anonymous,
       ...(anonymous ? { index: anonymousIndex } : {}),
       children: value ? containerChildren(context, state, value.children) : [],
@@ -847,15 +836,15 @@ function templateParameters(
 
 function templateNode(
   context: NormalizeContext,
-  syntax: WikitextSyntaxNode,
+  syntax: SyntaxRecord,
   state: InlineState,
 ): WikitextNode {
-  const name = typeof syntax.props.name === "string" ? syntax.props.name : "";
+  const name = titleName(context, syntax);
   return {
     type: "template",
     id: "",
     name,
-    displayName: unqualifiedName(syntax),
+    displayName: unqualifiedName(syntax, name),
     children: templateParameters(context, syntax, state),
     ...nodeLocation(context, { syntax }),
   };
@@ -863,7 +852,7 @@ function templateNode(
 
 function parserFunctionNode(
   context: NormalizeContext,
-  syntax: WikitextSyntaxNode,
+  syntax: SyntaxRecord,
   state: InlineState,
 ): WikitextNode {
   const name = typeof syntax.props.name === "string" ? syntax.props.name : "";
@@ -878,10 +867,10 @@ function parserFunctionNode(
 
 function argumentNode(
   context: NormalizeContext,
-  syntax: WikitextSyntaxNode,
+  syntax: SyntaxRecord,
   state: InlineState,
 ): WikitextNode {
-  const name = syntaxTextDecoded(childOfType(syntax, "arg-name")).trim();
+  const name = fieldName(syntaxRaw(context, childOfType(syntax, "arg-name")));
   const defaultValue = childOfType(syntax, "arg-default");
   return {
     type: "argument",
@@ -894,7 +883,7 @@ function argumentNode(
 
 function fileNode(
   context: NormalizeContext,
-  syntax: WikitextSyntaxNode,
+  syntax: SyntaxRecord,
   state: InlineState,
 ): WikitextFile {
   const data = readFileData(context, syntax, (nodes) =>
@@ -914,7 +903,7 @@ function fileNode(
 
 function referenceNode(
   context: NormalizeContext,
-  syntax: WikitextSyntaxNode,
+  syntax: SyntaxRecord,
   state: InlineState,
 ): WikitextReference {
   const attributes = syntaxAttributes(syntax);
@@ -942,8 +931,8 @@ function referenceNode(
   };
 }
 
-function preSource(context: NormalizeContext, inner: WikitextSyntaxNode): string {
-  const read = (node: WikitextSyntaxNode): string => {
+function preSource(context: NormalizeContext, inner: SyntaxRecord): string {
+  const read = (node: SyntaxRecord): string => {
     const pieces = node.type === "converter" && protectedPieces(context, node);
     if (!pieces) return syntaxRaw(context, node);
     return pieces.map((piece) => ("text" in piece ? piece.text : read(piece.syntax))).join("");
@@ -956,7 +945,7 @@ function preSource(context: NormalizeContext, inner: WikitextSyntaxNode): string
 
 function extensionNode(
   context: NormalizeContext,
-  syntax: WikitextSyntaxNode,
+  syntax: SyntaxRecord,
   state: InlineState,
   name: string,
 ): WikitextNode {
@@ -1006,7 +995,7 @@ function extensionNode(
   };
 }
 
-function unknownNode(context: NormalizeContext, syntax: WikitextSyntaxNode): WikitextNode {
+function unknownNode(context: NormalizeContext, syntax: SyntaxRecord): WikitextNode {
   return {
     type: "unknown",
     id: "",
@@ -1020,7 +1009,7 @@ function unknownNode(context: NormalizeContext, syntax: WikitextSyntaxNode): Wik
 /** 无标志时只接受单段正文，R 标志则将整组规则视为原文。 */
 function protectedPieces(
   context: NormalizeContext,
-  syntax: WikitextSyntaxNode,
+  syntax: SyntaxRecord,
 ): SyntaxPiece[] | undefined {
   const [flags, ...rules] = syntax.children;
   const firstRule = rules[0];
@@ -1056,10 +1045,7 @@ function protectedPieces(
   return pieces;
 }
 
-function inlineConversion(
-  state: InlineState,
-  syntax: WikitextSyntaxNode,
-): WikitextNode | undefined {
+function inlineConversion(state: InlineState, syntax: SyntaxRecord): WikitextNode | undefined {
   const { context } = state;
   switch (syntax.type) {
     case "include":
@@ -1092,7 +1078,7 @@ function inlineConversion(
       return value ? makeText(context, value, syntax) : undefined;
     }
     case "category": {
-      const target = typeof syntax.props.name === "string" ? syntax.props.name : "";
+      const target = titleName(context, syntax);
       const sortKey = syntaxTextDecoded(childOfType(syntax, "link-text")).trim();
       return {
         type: "category",
@@ -1270,7 +1256,7 @@ export function trimInlinePieces(
 /** 行内语法节点入口；`depth/limit` 用于容器内的块级回落。 */
 export function normalizeInlineSyntax(
   context: NormalizeContext,
-  nodes: readonly WikitextSyntaxNode[],
+  nodes: readonly SyntaxRecord[],
   options: InlineOptions,
 ): WikitextNode[] {
   return normalizeInlinePieces(context, nodes.map(syntaxPiece), options);

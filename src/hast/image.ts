@@ -99,7 +99,8 @@ function imageAnchor(
 ): FileLinkAnchor | null | undefined {
   const request = fileLinkRequest(value);
   if (!request) return request;
-  const title = request.kind === "internal" ? (tooltip ?? titleText(request.page ?? "")) : tooltip;
+  const title =
+    request.kind === "internal" ? (tooltip ?? titleText(context, request.page ?? "")) : tooltip;
   const resolved = context.resolveLink?.(request, {
     document: context.document,
     ast: context.ast,

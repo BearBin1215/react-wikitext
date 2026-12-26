@@ -96,7 +96,8 @@ Plugin lists are structured arrays. Elements can be plugin functions or `[plugin
 - The synchronous API throws `WikitextPrepareError` with `ASYNC_PLUGIN_IN_SYNC_PATH` when it sees an async plugin.
 - The async API supports async plugins; preparation must finish before React renders.
 - The prepared working tree still has fixed budgets: 50,000 nodes and depth 1,000. These cannot be changed through parse options.
-- Nodes are renumbered after plugins; earlier `flattenNodes` results or id indexes are not updated automatically.
+- Semantic plugins must provide a distinct node object for each position in the tree. Return an independent mutable copy when replacing the tree. Keep the `ast` of an existing snapshot read-only. Use `structuredClone(node)` to copy a subtree. An `origin` must refer to a valid span in the current source graph. Generated nodes can omit it. Shared nodes, cycles, and invalid origins raise `WikitextPrepareError` with code `PREPARE_FAILED` at the `wikitext` stage.
+- Preparation reassigns node IDs after semantic plugins run. Rebuild any saved `flattenNodes` results or ID indexes from the render snapshot’s `ast`.
 - A handler returning `undefined` falls back to the built-in rule; `null` explicitly drops the node.
 
 ## Resolvers
@@ -133,7 +134,9 @@ interface WikitextResolvedLink {
 | `{ target }`        | Override the window target                                    |
 | `{ exists: false }` | Add the MediaWiki red-link `new` class and missing-page title |
 
-Double-bracket internal links and redirect targets split at the first `#` or `%23`. For `[[A%20B%23C%20D]]`, the request has `target` set to `A%20B%23C%20D`, `page` to `A%20B`, and `fragment` to `C%20D`. Empty fields are omitted. Internal targets in a file’s `link=` option are percent-decoded once before reaching the resolver.
+Double-bracket internal links and redirect targets split at the first `#` or `%23` outside nested calls and language conversion rules. Without expansion, `[[Page{{#if:x|a|b}}#Section]]` has `page` set to `Page{{#if:x|a|b}}` and `fragment` set to `Section`.
+
+For `[[A%20B%23C%20D]]`, the request has `target` set to `A%20B%23C%20D`, `page` to `A%20B`, and `fragment` to `C%20D`. Empty fields are omitted. Internal targets in a file’s `link=` option are percent-decoded once before reaching the resolver.
 
 For a page-less fragment such as `[[#H|jump]]` or `[[%23H|jump]]`, the request omits `page` and sets `fragment` to the heading target. Returning `undefined` creates a local in-view fragment link; an object with `href` can provide custom routing, and `null` explicitly disables navigation. Local fragments remain safe and are retained even when `policy.allowRelativeLinks` is disabled.
 
@@ -286,7 +289,7 @@ const payload = serializeWikitextRenderSnapshot(prepared);
 const restored = restoreWikitextRenderSnapshot(payload);
 ```
 
-Restore validates AST / render schema versions, the root, HAST structure, and the fixed node budget, then runs final sanitization and finalization again. It still does not make arbitrary third-party HAST safe to pass to the view.
+Restoration checks the AST and render schema versions, semantic tree structure, unique node IDs, node origins, HAST structure, and fixed HAST budgets. It then sanitizes and finalizes the HAST again. Restore snapshots only from trusted sources.
 
 ## Diagnostics
 

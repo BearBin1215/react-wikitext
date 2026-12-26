@@ -96,7 +96,8 @@ interface WikitextTocOptions {
 - 同步接口遇到异步插件抛 `WikitextPrepareError`，错误码 `ASYNC_PLUGIN_IN_SYNC_PATH`。
 - 异步接口支持异步插件；React 渲染前应完成准备。
 - 准备后的工作树仍受固定预算约束：50,000 节点、深度 1,000。该值不能通过解析选项修改。
-- 插件处理后的节点会重新编号；此前持有的 `flattenNodes` 结果或 id 索引不会自动更新。
+- 语义插件应为树中的每个位置提供独立的节点对象。替换整棵树时请提供独立的可变副本，快照中的 `ast` 应保持只读。复制子树时可用 `structuredClone(node)`。`origin` 必须指向当前来源图内的有效范围，生成节点可省略。共享节点、循环引用或无效来源范围会在 `wikitext` 阶段触发 `WikitextPrepareError`，错误码为 `PREPARE_FAILED`。
+- 语义插件运行后，准备阶段会重新分配节点 ID。若插件曾保存 `flattenNodes` 的结果或 ID 索引，请根据渲染快照的 `ast` 重建。
 - `handlers` 返回 `undefined` 表示回退到内建规则，返回 `null` 表示显式丢弃节点。
 
 ## 解析回调
@@ -135,7 +136,9 @@ interface WikitextResolvedLink {
 | `{ target }`        | 覆盖窗口目标                                       |
 | `{ exists: false }` | 追加 MediaWiki 红链 `new` class 与“页面不存在”标题 |
 
-普通双括号内链和重定向目标以第一个 `#` 或 `%23` 为分隔符。`[[A%20B%23C%20D]]` 传入的 `target` 为 `A%20B%23C%20D`，`page` 为 `A%20B`，`fragment` 为 `C%20D`。空字段省略。文件 `link=` 的内部目标会先解码一层百分号转义，再传给回调。
+普通双括号内链和重定向目标以嵌套调用和语言转换规则之外的第一个 `#` 或 `%23` 为分隔符。`[[Page{{#if:x|a|b}}#Section]]` 未展开时，`page` 为 `Page{{#if:x|a|b}}`，`fragment` 为 `Section`。
+
+`[[A%20B%23C%20D]]` 传入的 `target` 为 `A%20B%23C%20D`，`page` 为 `A%20B`，`fragment` 为 `C%20D`。空字段省略。文件 `link=` 的内部目标会先解码一层百分号转义，再传给回调。
 
 对于 `[[#H|跳转]]` 或 `[[%23H|跳转]]` 这样的省略页名片段，回调请求省略 `page`，并将 `fragment` 设为标题片段。返回 `undefined` 时，库生成指向当前视图的本地片段链接；返回带 `href` 的对象可提供自定义路由，返回 `null` 可明确关闭导航。本地片段会经过安全校验，即使 `policy.allowRelativeLinks` 关闭也保留。
 
@@ -288,7 +291,7 @@ const payload = serializeWikitextRenderSnapshot(prepared);
 const restored = restoreWikitextRenderSnapshot(payload);
 ```
 
-恢复函数校验 AST 与渲染快照的结构版本、根节点、HAST 结构与固定节点预算，并重新执行最终清洗与整理。仍不能把任意第三方 HAST 直接交给视图。
+恢复函数会校验 AST 与渲染快照的结构版本、语义树结构、节点 ID 的唯一性、节点来源区间、HAST 结构与固定预算，并重新执行清洗与整理。请只恢复可信来源的快照。
 
 ## 诊断
 

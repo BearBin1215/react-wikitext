@@ -55,7 +55,12 @@ export function createWikiparser(options: CreateWikiparserOptions = {}): Wikitex
   const configKey = hashText(JSON.stringify(config));
   const name = "react-wikitext";
   return createParser(
-    { name, version, scan: (context, positions) => scanSyntax(config, context, positions) },
+    {
+      name,
+      version,
+      scanForBuild: (context) => scanSyntax(config, context),
+      scan: (context, positions) => scanSyntax(config, context, positions),
+    },
     {
       defaults: options.defaults,
       key: `${name}@${version}:${configKey}`,

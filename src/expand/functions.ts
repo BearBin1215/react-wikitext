@@ -54,24 +54,28 @@ export function substring(input: string, start: number, length?: number): string
   return characters.slice(from, from + length).join("");
 }
 
-/** `#padleft` / `#padright`：用指定填充字符按码点补到目标长度。 */
+/** 按码点填充，先核对完整轮次与末尾前缀占用的 UTF-16 额度。超限时返回 undefined。 */
 export function pad(
   input: string,
   length: number,
   padding: string,
   side: "left" | "right",
-): string {
-  const characters = Array.from(input);
-  const paddingCharacters = Array.from(padding);
-  if (characters.length >= length || paddingCharacters.length === 0) {
-    return input;
+  maxLength: number,
+): string | undefined {
+  if (input.length > maxLength) return undefined;
+  if (!padding || length <= 0) return input;
+  if (length > maxLength) return undefined;
+  const missing = length - codePointLength(input);
+  if (missing <= 0) return input;
+
+  const width = codePointLength(padding);
+  const repeats = Math.floor(missing / width);
+  let end = 0;
+  for (let rest = missing % width; rest > 0; rest--) {
+    end += padding.codePointAt(end)! > 0xffff ? 2 : 1;
   }
-  const missing = length - characters.length;
-  const filler: string[] = [];
-  for (let index = 0; index < missing; index++) {
-    filler.push(paddingCharacters[index % paddingCharacters.length]!);
-  }
-  const paddingValue = filler.join("");
+  if (input.length + padding.length * repeats + end > maxLength) return undefined;
+  const paddingValue = padding.repeat(repeats) + padding.slice(0, end);
   return side === "left" ? `${paddingValue}${input}` : `${input}${paddingValue}`;
 }
 
@@ -83,32 +87,41 @@ export function pad(
  * @param search 查找串。
  * @param replacement 替换串。
  * @param limit 最多替换次数；负数表示不限制。
+ * @param maxLength 剩余 UTF-16 额度。超限时返回 undefined。
  */
 export function replaceText(
   input: string,
   search: string,
   replacement: string,
   limit: number,
-): string {
+  maxLength: number,
+): string | undefined {
   const needle = search === "" ? " " : search;
-  if (limit < 0) {
-    return input.split(needle).join(replacement);
-  }
-  if (limit === 0) {
-    return input;
-  }
-  let result = "";
+  const delta = replacement.length - needle.length;
+  const maxCount = limit < 0 ? input.length : limit;
+  // 增长时可在首次超限处停止。缩短时须允许后续匹配把长度降回额度内。
+  let length = input.length;
+  let count = 0;
   let cursor = 0;
-  let replaced = 0;
-  for (;;) {
+  while (count < maxCount) {
     const found = input.indexOf(needle, cursor);
-    if (found < 0 || replaced >= limit) {
-      return result + input.slice(cursor);
-    }
+    if (found < 0) break;
+    length += delta;
+    if (delta >= 0 && length > maxLength) return undefined;
+    cursor = found + needle.length;
+    count++;
+  }
+  if (length > maxLength) return undefined;
+  if (count === 0) return input;
+
+  let result = "";
+  cursor = 0;
+  for (let index = 0; index < count; index++) {
+    const found = input.indexOf(needle, cursor);
     result += input.slice(cursor, found) + replacement;
     cursor = found + needle.length;
-    replaced++;
   }
+  return result + input.slice(cursor);
 }
 
 /**
@@ -129,9 +142,13 @@ export function isErrorOutput(text: string): boolean {
   );
 }
 
-/** `#urlencode`：使用与浏览器一致的标准百分号编码。 */
-export function urlEncode(input: string): string {
-  return encodeURIComponent(input);
+/** `#urlencode` 按标准进行百分号编码，未配对的代理码元无法编码。 */
+export function urlEncode(input: string): string | undefined {
+  try {
+    return encodeURIComponent(input);
+  } catch {
+    return undefined;
+  }
 }
 
 /** `#urldecode`：非法序列保留原文。 */

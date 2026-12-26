@@ -1,4 +1,5 @@
 import type { WikitextLink, WikitextNode } from "../ast/model";
+import { displayLinkParts } from "../shared/title";
 import type { BuildContext } from "./primitives";
 import { sanitizeHref } from "./sanitize";
 import type { WikitextResolvedLink } from "./types";
@@ -6,17 +7,19 @@ import type { WikitextResolvedLink } from "./types";
 /** MediaWiki 标题文本中等价于空白的字符：下划线、各类空格与行分隔符。 */
 const TITLE_SPACES = /[ _\u00A0\u1680\u180E\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+/gu;
 
+function titleLiteral(value: string): string {
+  return value.replace(/[\u200E\u200F\u202A-\u202E]+/gu, "").replace(TITLE_SPACES, " ");
+}
+
 /**
  * 把 wikitext 目标转成 MediaWiki 的标题显示文本：下划线与连续空白折叠为单个空格，
- * 去掉前导冒号与 bidi 覆盖字符，首字母大写。命名空间别名的规范化依赖站点配置，这里不做。
+ * 去掉前导冒号与 bidi 覆盖字符，按站点配置处理首字母。命名空间别名的规范化依赖站点配置，这里不做。
  */
-export function titleText(target: string): string {
-  const text = target
-    .replace(/[\u200E\u200F\u202A-\u202E]+/gu, "")
-    .replace(TITLE_SPACES, " ")
-    .trim()
-    .replace(/^:/u, "")
-    .trim();
+export function titleText(context: BuildContext, target: string | readonly string[]): string {
+  const title =
+    typeof target === "string" ? titleLiteral(target) : displayLinkParts(target, titleLiteral);
+  const text = title.trim().replace(/^:/u, "").trim();
+  if (context.ast.capitalLinks === false) return text;
   const first = text.codePointAt(0);
   if (first === undefined) {
     return "";

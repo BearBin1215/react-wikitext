@@ -35,6 +35,14 @@ describe("templates and parser functions", () => {
     expect(html).toContain("fallback");
   });
 
+  it("shows nested argument names without evaluating their markup or entities", () => {
+    const root = document.createElement("div");
+    root.innerHTML = render("{{{ a<!--hide-->{{lc:K}} &amp; |fallback}}}");
+    expect(root.querySelector(".wikitext-argument")?.textContent).toBe(
+      "{{{a{{lc:K}} &amp;}}} ← fallback",
+    );
+  });
+
   it("renders nested templates inside parameters as inline badges", () => {
     const html = render("{{Outer|p={{Inner|x}}}}");
     expect(html).toContain("Template not expanded: Outer");

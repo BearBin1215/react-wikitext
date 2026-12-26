@@ -41,8 +41,8 @@ interface WikitextNodeBase<TType extends string> {
 }
 ```
 
-- `id` is unique within a snapshot and is not promised to be stable across edits.
-- `origin` points at its text source and `[start, end)` (optionally `syntaxId`); use `getSourcePosition` for line/column. Generated nodes omit it.
+- `id` is an opaque string unique within its tree. It may change on the next parse. Traverse `children` to determine parent and child relationships.
+- `origin` identifies a text source and a `[start, end)` range. The optional `origin.syntaxId` refers to a node in the corresponding syntax tree. Use `getSourcePosition` for line and column numbers. Generated nodes omit `origin`.
 - `data` holds extension data.
 - `WikitextNodeBase` is a public type; custom nodes can extend it and add their key to `WikitextNodeMap`, and `handlers` plus query helpers will infer the concrete node type.
 
@@ -64,34 +64,35 @@ After the augmentation, register a matching converter during preparation; otherw
 
 ## Node types
 
-| Node                                                          | Key fields                                                                                             |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `root` / `paragraph` / `strong` / `emphasis`                  | `children`                                                                                             |
-| `text`                                                        | `value` (decoded semantic text)                                                                        |
-| `heading`                                                     | `level` 1–6, `children`                                                                                |
-| `thematicBreak`                                               | —                                                                                                      |
-| `lineBreak`                                                   | — (generated from blank-line runs; no origin)                                                          |
-| `preformatted`                                                | `children` (preformatted text from leading spaces; keeps newlines and indentation)                     |
-| `link`                                                        | `kind: "internal" \| "external" \| "bareExternal"`, `target`, optional `page` / `fragment`, `children` |
-| `file`                                                        | `name`, `parameters`, `captionKind`, `attributes`, optional `block`, `children`                        |
-| `list`                                                        | `ordered`, `children`                                                                                  |
-| `listItem`                                                    | `children`                                                                                             |
-| `definitionList` / `definitionTerm` / `definitionDescription` | `children`                                                                                             |
-| `table` / `tableRow` / `tableCell`                            | `attributes`; cells also have `kind: "th" \| "td"`                                                     |
-| `tableCaption`                                                | `attributes`, `children` (may include block nodes)                                                     |
-| `template`                                                    | `name`, `displayName`, optional `block`, `children` (`templateParameter`)                              |
-| `templateParameter`                                           | `name`, `anonymous`, optional `index`, `children`                                                      |
-| `parserFunction`                                              | `name`, optional `block`, `children`                                                                   |
-| `argument`                                                    | `name`, `children` (default value)                                                                     |
-| `extension`                                                   | `name`, `attributes`, `selfClosing`, `block`, optional `raw`, `children`                               |
-| `reference`                                                   | optional `name` / `group`, `attributes`, optional `raw`, `children`                                    |
-| `category`                                                    | `target`, optional `sortKey`                                                                           |
-| `behaviorSwitch`                                              | `name`                                                                                                 |
-| `redirect`                                                    | `target`, optional `page` / `fragment`                                                                 |
-| `htmlElement`                                                 | `tag`, `attributes`, `selfClosing`, `block`, optional `blocked`, `children`                            |
-| `code`                                                        | `value`, optional `language`                                                                           |
-| `comment`                                                     | `value`                                                                                                |
-| `unknown`                                                     | `parserType`, `value`, `block`, optional `reason`                                                      |
+| Node                                                          | Key fields                                                                                                    |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `root`                                                        | `children`, optional `capitalLinks` to capitalize the first letter when comparing titles (enabled by default) |
+| `paragraph` / `strong` / `emphasis`                           | `children`                                                                                                    |
+| `text`                                                        | `value` (decoded semantic text)                                                                               |
+| `heading`                                                     | `level` 1–6, `children`                                                                                       |
+| `thematicBreak`                                               | —                                                                                                             |
+| `lineBreak`                                                   | — (generated from blank-line runs; no origin)                                                                 |
+| `preformatted`                                                | `children` (preformatted text from leading spaces; keeps newlines and indentation)                            |
+| `link`                                                        | `kind: "internal" \| "external" \| "bareExternal"`, `target`, optional `page` / `fragment`, `children`        |
+| `file`                                                        | `name`, `parameters`, `captionKind`, `attributes`, optional `block`, `children`                               |
+| `list`                                                        | `ordered`, `children`                                                                                         |
+| `listItem`                                                    | `children`                                                                                                    |
+| `definitionList` / `definitionTerm` / `definitionDescription` | `children`                                                                                                    |
+| `table` / `tableRow` / `tableCell`                            | `attributes`; cells also have `kind: "th" \| "td"`                                                            |
+| `tableCaption`                                                | `attributes`, `children` (may include block nodes)                                                            |
+| `template`                                                    | `name`, `displayName`, optional `block`, `children` (`templateParameter`)                                     |
+| `templateParameter`                                           | `name`, `anonymous`, optional `index`, `children`                                                             |
+| `parserFunction`                                              | `name`, optional `block`, `children`                                                                          |
+| `argument`                                                    | `name`, `children` (default value)                                                                            |
+| `extension`                                                   | `name`, `attributes`, `selfClosing`, `block`, optional `raw`, `children`                                      |
+| `reference`                                                   | optional `name` / `group`, `attributes`, optional `raw`, `children`                                           |
+| `category`                                                    | `target`, optional `sortKey`                                                                                  |
+| `behaviorSwitch`                                              | `name`                                                                                                        |
+| `redirect`                                                    | `target`, optional `page` / `fragment`                                                                        |
+| `htmlElement`                                                 | `tag`, `attributes`, `selfClosing`, `block`, optional `blocked`, `children`                                   |
+| `code`                                                        | `value`, optional `language`                                                                                  |
+| `comment`                                                     | `value`                                                                                                       |
+| `unknown`                                                     | `parserType`, `value`, `block`, optional `reason`                                                             |
 
 Extension tags use `extension` nodes. The `raw` field holds the decoded text inside the tag. For `<references>`, `children` contains the `reference` definitions inside the list.
 
@@ -107,11 +108,12 @@ With `retainSyntax: true`, the parse snapshot includes `syntax`:
 
 ```ts
 interface WikitextSyntaxNode {
-  id: string; // path id, e.g. "0.0.1"
+  id: string; // unique within this syntax tree
   type: string; // syntax node type
   range: WikitextRange; // [start, end)
   position: WikitextPosition;
   props: Readonly<Record<string, WikitextPrimitive>>;
+  nameParts?: readonly (string | WikitextRange)[];
   attributes: readonly WikitextSyntaxAttribute[];
   children: readonly WikitextSyntaxNode[];
 }
@@ -122,6 +124,20 @@ The syntax tree exposes the parser’s tokens and source ranges for debugging. P
 - Semantic node `origin`, `getSourceText`, and `findNodeAtOffset` do not depend on it.
 - `/expand`'s `retainSyntax` only controls whether the syntax tree is published.
 - To visualize it, use `AstTree` from [`/devtools`](./devtools.mdx).
+
+### Reading dynamic names and link targets
+
+When a template name, parameter key, or linked page name contains a nested call, the built-in parser sets `props.dynamic` to `true` on the corresponding syntax node and omits `props.name`. Language conversion rules in the linked page name can also set this flag. Calls and conversion rules confined to the [link fragment](./prepare.mdx) leave the flag unset.
+
+Find the child `field` by type using the table below. Use `snapshot.source.slice(...field.range)` to read the original expression.
+
+| Syntax node                                   | Child           | Example source   |
+| --------------------------------------------- | --------------- | ---------------- |
+| `template`                                    | `template-name` | `Box{{Kind}}`    |
+| `parameter`                                   | `parameter-key` | `{{Key}}`        |
+| `link`, `category`, `file`, `redirect-target` | `link-target`   | `Page{{Suffix}}` |
+
+The optional `nameParts` field on `template-name` and `link-target` contains normalized strings and source ranges for nested expressions. For the semantic result, read `name` or `target` directly from the semantic node.
 
 ## Queries
 
@@ -224,9 +240,10 @@ import {
 } from "react-wikitext/hast";
 ```
 
-Both restore functions check schema versions, agreement between the source and the active text source, the root, `meta`, and `diagnostics`. Invalid input raises `WikitextError("INVALID_DOCUMENT")` without a `stage` field.
+Both restore functions check schema versions, agreement between the source and the active text source, source segments and invocation references, semantic tree structure, unique node IDs, node origins, `meta`, and `diagnostics`. Invalid input raises `WikitextError("INVALID_DOCUMENT")` without a `stage` field.
 
-- Restoring a parse snapshot checks the semantic tree and node origins. When `syntax` is present, the function also checks the [syntax tree shape](../guide/custom-parser.mdx#syntax-tree-shape), node count, and depth against the source and `meta.limits`.
+- Parse snapshots use `meta.limits` for the semantic tree. Render snapshots use the fixed preparation limits of 50,000 nodes and 1,000 levels.
+- For parse snapshots that retain `syntax`, restoration also checks the [syntax tree shape](../guide/custom-parser.mdx#syntax-tree-shape), node count, and depth against the source and `meta.limits`.
 - Restoring a render snapshot checks `headings`, rendering policy, labels, and HAST budgets, then sanitizes and finalizes the HAST again. Restore render snapshots only from trusted sources. Sanitization still uses the snapshot’s `policy`, `labels`, and `authorizedImages`.
 
 ## Version constants
@@ -234,7 +251,7 @@ Both restore functions check schema versions, agreement between the source and t
 | Constant                     | Current value | Applies to         |
 | ---------------------------- | ------------- | ------------------ |
 | `AST_SCHEMA_VERSION`         | `4`           | Semantic AST       |
-| `SYNTAX_SCHEMA_VERSION`      | `2`           | Source syntax tree |
+| `SYNTAX_SCHEMA_VERSION`      | `3`           | Source syntax tree |
 | `RENDER_SCHEMA_VERSION`      | `5`           | Render snapshot    |
 | `COMPILATION_SCHEMA_VERSION` | `1`           | Compilation        |
 | `SOURCE_GRAPH_VERSION`       | `1`           | Source graph       |

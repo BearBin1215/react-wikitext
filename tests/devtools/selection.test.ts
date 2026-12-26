@@ -146,14 +146,29 @@ describe("selection restoration", () => {
     expect(restored).toBe(flattenNodes(newDoc.ast).find((node) => node.type === "text")?.id);
   });
 
+  it.each(["semantic", "syntax"] as const)("restores %s tree state after ids change", (kind) => {
+    const doc = parse("== H ==");
+    const previous = structuredClone(doc);
+    const oldRoot = kind === "semantic" ? previous.ast : previous.syntax!;
+    const root = kind === "semantic" ? doc.ast : doc.syntax!;
+    const oldHeading = oldRoot.children[0]!;
+    const heading = root.children[0]!;
+    (oldHeading as { id: string }).id = "legacy.0";
+    const selection = snapshotSelection(previous, oldHeading.id, kind);
+    expect(restoreSelectedId(doc, selection, kind)).toBe(heading.id);
+    expect(remapExpandedIds(previous, doc, new Set([oldHeading.id]), kind)).toEqual(
+      new Set([heading.id]),
+    );
+  });
+
   it("remaps expanded ids by type and range", () => {
     const oldDoc = parse("== H ==\ntext");
     const heading = findSemantic(oldDoc, "heading");
-    const expanded = new Set(["0", heading!.id]);
+    const expanded = new Set([oldDoc.ast.id, heading!.id]);
     const newDoc = parse("prefix\n== H ==\ntext");
     const remapped = remapExpandedIds(oldDoc, newDoc, expanded);
     const newHeading = findSemantic(newDoc, "heading");
-    expect(remapped.has("0")).toBe(true);
+    expect(remapped.has(newDoc.ast.id)).toBe(true);
     expect(remapped.has(newHeading!.id)).toBe(true);
   });
 });

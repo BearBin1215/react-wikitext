@@ -24,7 +24,8 @@ export interface RangeDifference {
   zeroLength: boolean;
 }
 
-function flattenSyntax(
+/** 对照样本使用子节点下标组成的路径，独立于解析器分配的节点 ID。 */
+export function flattenSyntax(
   root: WikitextSyntaxNode,
   path = "0",
 ): Array<{ node: WikitextSyntaxNode; path: string }> {
@@ -54,7 +55,7 @@ function compareSyntaxRanges(
       differences.push({
         path: expected?.path ?? actual?.path ?? String(index),
         type: expected?.node.type ?? "missing",
-        actualPath: actual?.node.id ?? "missing",
+        actualPath: actual?.path ?? "missing",
         actualType: actual?.node.type ?? "missing",
         expected: expected?.node.range ?? [-1, -1],
         actual: actual?.node.range ? [actual.node.range[0], actual.node.range[1]] : [-1, -1],
@@ -67,7 +68,6 @@ function compareSyntaxRanges(
     const expectedType = expected.node.type;
     if (
       expected.path !== actual.path ||
-      expected.path !== actual.node.id ||
       expectedType !== actual.node.type ||
       expectedRange[0] !== actualRange[0] ||
       expectedRange[1] !== actualRange[1]
@@ -75,7 +75,7 @@ function compareSyntaxRanges(
       differences.push({
         path: expected.path,
         type: expectedType,
-        actualPath: actual.node.id,
+        actualPath: actual.path,
         actualType: actual.node.type,
         expected: expectedRange,
         actual: actualRange,

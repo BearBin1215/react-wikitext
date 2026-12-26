@@ -24,14 +24,6 @@ export function assemble(
         ...(piece.invocationId === undefined ? {} : { invocationId: piece.invocationId }),
         occurrenceId: `${piece.invocationId ?? "page"}#${occurrence++}`,
       });
-    } else if (piece.anchor) {
-      builder.addSegment({
-        kind: "invocation",
-        from: piece.anchor,
-        to,
-        precision: "enclosing-invocation",
-        ...(piece.invocationId === undefined ? {} : { invocationId: piece.invocationId }),
-      });
     } else {
       builder.addSegment({ kind: "generated", to, precision: "enclosing-invocation" });
     }
@@ -39,19 +31,23 @@ export function assemble(
   }
 }
 
+/** 同一实参的输出可能被多次引用。按出现顺序归集范围，再按求值顺序登记调用。 */
 export function recordInvocations(
   builder: SourceGraphBuilder,
   drafts: readonly InvocationDraft[],
   marks: readonly WikitextOutputMark[],
   expandedId: string,
 ): void {
+  const groups = new Map<string, WikitextSourceSpan[]>();
+  for (const { invocationId, start, end } of marks) {
+    const output = { sourceId: expandedId, start, end };
+    const group = groups.get(invocationId);
+    if (group) group.push(output);
+    else groups.set(invocationId, [output]);
+  }
+
   for (const draft of drafts) {
-    const outputs: WikitextSourceSpan[] = [];
-    for (const mark of marks) {
-      if (mark.invocationId === draft.id) {
-        outputs.push({ sourceId: expandedId, start: mark.start, end: mark.end });
-      }
-    }
+    const outputs = groups.get(draft.id) ?? [];
     builder.addInvocation({
       id: draft.id,
       kind: draft.kind,
@@ -66,16 +62,15 @@ export function recordInvocations(
       ...(draft.templateTitle === undefined ? {} : { templateTitle: draft.templateTitle }),
       ...(draft.reason === undefined ? {} : { reason: draft.reason }),
     });
-    if (outputs.length > 0) {
-      // 调用级关联：点击模板正文输出时可以回到页面调用位置，精度为粗粒度。
-      const start = Math.min(...outputs.map((output) => output.start));
-      const end = Math.max(...outputs.map((output) => output.end));
+    // 同一实参两次出现之间的文字不属于它，空输出也只关联自己的位置。
+    for (const [index, to] of outputs.entries()) {
       builder.addSegment({
         kind: "invocation",
         from: { sourceId: draft.sourceId, start: draft.start, end: draft.end },
-        to: { sourceId: expandedId, start, end },
+        to,
         precision: "enclosing-invocation",
         invocationId: draft.id,
+        ...(outputs.length > 1 ? { occurrenceId: `${draft.id}@${index}` } : {}),
       });
     }
   }
