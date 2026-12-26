@@ -18,7 +18,9 @@ Server preparation keeps parsing on the server. The client receives a snapshot c
 
 ## Prepare and transfer a snapshot
 
-Parse source on the server, prepare a render snapshot, and serialize it as plain data. The client restores it for `WikitextView`:
+Clients can read page and template sources in the snapshot. Check the [recipient’s read permissions](./security.mdx#serialized-snapshots) before sending it.
+
+Parse the source on the server, prepare a render snapshot, and serialize it as plain data. The client restores it for `WikitextView`.
 
 ```tsx
 // lib/wikitext.ts
@@ -54,7 +56,7 @@ Restoration validates structural versions, the root node, HAST structure, and no
 
 The root entry and `/view` use React Context and hooks and require a Client Component boundary. The current build also marks the root, `/view`, `/preview`, `/worker`, and `/devtools` entries with `"use client"`. Keep their imports in client modules when using React Server Components. `/parse` and `/hast` do not load React and can prepare snapshots on the server.
 
-Load source and prepare the payload in a Server Component, then pass it to the `Article` client component above:
+Props passed from a Server Component to a Client Component reach the browser. The `payload` prop on `Article` below includes the full snapshot. Use this pattern only when readers may access all source text in the snapshot.
 
 ```tsx
 // app/wiki/[title]/page.tsx

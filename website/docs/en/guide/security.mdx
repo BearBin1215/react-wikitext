@@ -70,6 +70,8 @@ Generate page URLs from trusted mappings or validated titles. Do not insert unch
 
 `serializeWikitextRenderSnapshot` produces plain data. `restoreWikitextRenderSnapshot` validates structural versions, snapshot shape, and node budgets, then re-sanitizes. Restore only snapshots from a trusted server or cache. Do not pass arbitrary third-party HAST directly to `WikitextView`.
 
+Before sending a snapshot, check that the recipient may read the full page and template sources. Both parsed and render snapshots retain the source graph. Text hidden by `<noinclude>` in a template can still appear in the serialized data after sanitization. If readers may only see the rendered content, render the permitted output on the server and keep the full snapshot there. Partition shared caches by read permissions as well.
+
 ### Changing sanitization policy
 
 The defaults target untrusted source. Expanding `extraTags` or reducing `stripTags` broadens the permitted output; enabling relative images changes media URL validation. `allowPluginImages` does not also authorize source HTML images. When enabling `allowSourceImages`, the parser configuration must also recognize `img` tags. Confirm your application's threat model before changing policy.
@@ -95,6 +97,7 @@ The defaults target untrusted source. Expanding `extraTags` or reducing `stripTa
 - [ ] Review component overrides, handlers, and plugins as trusted code.
 - [ ] Check resolver destinations, permissions, and CSP hosts.
 - [ ] Restore serialized snapshots only from trusted sources.
+- [ ] Send snapshots only to users who can read the full page and template sources.
 - [ ] Keep the default policy for untrusted input; do not loosen sanitization for styling.
 
 ## Related

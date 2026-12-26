@@ -83,9 +83,9 @@ processor.useWikitext(pluginForSemanticTree).useHast(pluginForHastTree);
 - `useWikitext`: runs on the semantic tree before HAST conversion; may add or remove semantic nodes.
 - `useHast`: runs after HAST conversion but before sanitization and finalization.
 
-Both methods return the processor for chaining. Each run uses the plugin lists registered when the run starts. Plugins added during a run take effect on the next call.
+Both methods return the processor for chaining. Each run uses the plugin lists registered when the run starts. A new plugin factory registered during a run takes effect on the next call.
 
-You can register the same plugin factory in both stages with separate options. If you register it more than once within a stage, unified updates the existing registration’s options and runs the plugin once.
+You can register the same plugin factory in both stages with separate options. If you register it twice within one stage, the plugin runs once. When both options are plain objects, unified merges the second into the first in place. This can affect a run already in progress. Finish registering plugins before starting concurrent runs. Use separate processors and options objects for different configurations.
 
 ## Running and errors
 

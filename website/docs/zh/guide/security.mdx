@@ -70,6 +70,8 @@ wiki 文件只有在 `resolveImage` 返回通过 URL 校验的资源后才会输
 
 `serializeWikitextRenderSnapshot` 会生成普通数据；`restoreWikitextRenderSnapshot` 会校验结构版本、快照形状和节点预算，并重新清洗。只恢复来自可信服务端或可信缓存的快照，不要把任意第三方 HAST 直接传给 `WikitextView`。
 
+发送快照前，确认接收方有权读取页面和模板的完整源码。解析快照与渲染快照都保留来源图。即使正文已清洗，模板中被 `<noinclude>` 隐藏的文字仍可能出现在序列化数据中。若读者只能查看正文，请在服务端渲染可公开的内容，并将完整快照留在服务端。共享缓存也应按读取权限隔离。
+
 ### 调整清洗策略
 
 安全策略面向不可信源码。放宽 `extraTags` 或减少 `stripTags` 会扩大可输出范围；允许相对图片会改变媒体 URL 校验；`allowPluginImages` 不会同时授权源码 HTML 图片。启用 `allowSourceImages` 时，parser 配置还必须识别 `img` 标签。修改策略前应先确认应用的威胁模型。
@@ -95,6 +97,7 @@ wiki 文件只有在 `resolveImage` 返回通过 URL 校验的资源后才会输
 - [ ] 将组件覆盖、handler 与插件视为可信代码并审查。
 - [ ] 验证 resolver 返回地址的目标、权限和 CSP 域名。
 - [ ] 只恢复可信来源的序列化快照。
+- [ ] 只向有权读取页面和模板完整源码的用户发送快照。
 - [ ] 对不可信输入保留默认策略，不为样式需求放宽清洗。
 
 ## 相关

@@ -18,7 +18,9 @@ description: 在服务端准备 wikitext 快照，并在客户端恢复和渲染
 
 ## 在服务端准备并传输快照
 
-服务端解析源码、准备渲染快照并序列化为普通数据；客户端恢复后交给 `WikitextView`：
+客户端可以读取快照中的页面和模板源码。请先核对[接收方的读取权限](./security.mdx#序列化快照)。
+
+服务端解析源码，准备渲染快照并序列化为普通数据。客户端恢复快照后交给 `WikitextView` 渲染。
 
 ```tsx
 // lib/wikitext.ts
@@ -54,7 +56,7 @@ export function Article({ payload }: { payload: unknown }) {
 
 根入口与 `/view` 使用 React Context 和 Hook，只能从客户端组件使用。当前构建还会为根入口、`/view`、`/preview`、`/worker` 和 `/devtools` 产物添加 `"use client"` 指令；React Server Components 工程中，应将这些入口的导入放在客户端模块内。`/parse` 和 `/hast` 不加载 React，可以在服务端准备快照。
 
-在 Server Component 中加载内容并准备 payload，再传递给上面的 `Article` 客户端组件：
+Server Component 传给客户端组件的属性会发送到浏览器。以下示例通过 `Article` 的 `payload` 属性传输完整快照，只适用于读者有权读取全部相关源码的页面。
 
 ```tsx
 // app/wiki/[title]/page.tsx
