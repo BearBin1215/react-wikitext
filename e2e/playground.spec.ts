@@ -40,7 +40,6 @@ test("loads the default source through the worker without external requests", as
   await expect(page.locator(".wikitext-tree")).toContainText("root");
   expect(Number(await app(page).getAttribute("data-node-count"))).toBeGreaterThan(0);
   expect(Number(await app(page).getAttribute("data-duration"))).toBeGreaterThanOrEqual(0);
-  // 解析完成说明首屏资源请求已全部发出，无需额外的固定等待。
   expect(externalRequests).toEqual([]);
   expect(consoleErrors).toEqual([]);
 });
@@ -87,7 +86,6 @@ test("switches scenes and intercepts unsafe links and attributes", async ({ page
   await expect(div).toHaveAttribute("title", "保留 class/title");
   expect(await div.getAttribute("class")).toContain("safe");
   expect(await div.getAttribute("id")).toBeNull();
-  // 白名单声明保留；未知属性与含 url() 的声明整条丢弃，不会触发远程请求。
   const style = await div.getAttribute("style");
   expect(style).toContain("color");
   expect(style).not.toContain("position");
@@ -187,9 +185,11 @@ test("expands mock templates, reports records, and falls back on demand", async 
   await page.getByTestId("pg-tab-diagnostics").click();
   const diagnostics = page.getByTestId("pg-diagnostics");
   await expect(diagnostics).toContainText("展开记录");
-  await expect(diagnostics).toContainText("TEMPLATE_NOT_FOUND");
-  await expect(diagnostics).toContainText("TEMPLATE_LOOP");
-  await expect(diagnostics).toContainText("展开诊断（真实来源）");
+  await expect(diagnostics.getByText("TEMPLATE_NOT_FOUND", { exact: true })).toHaveCount(1);
+  const loop = diagnostics.getByRole("listitem").filter({ hasText: "TEMPLATE_LOOP" });
+  await expect(loop).toHaveCount(1);
+  await expect(loop.locator("span")).toHaveText(["expand", "Template:Demo/Loop"]);
+  await expect(loop).toContainText("[0, 13)");
 
   await page.getByLabel("模拟最终解析失败").check();
   await expect(app(page)).toHaveAttribute("data-expansion", "fallback");
@@ -347,6 +347,17 @@ test("exposes headings and selected node helpers in the API panel", async ({ pag
   await expect(page.getByTestId("pg-api-json")).toContainText("Example.png");
 });
 
+test("reports a failed clipboard fallback and removes the temporary textarea", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", { value: undefined });
+    document.execCommand = () => false;
+  });
+  await open(page, { source: "basic", panel: "repro" });
+  await page.getByRole("button", { name: "复制 Markdown" }).click();
+  await expect(page.getByRole("button", { name: "复制失败" })).toBeVisible();
+  await expect(page.locator("body > textarea")).toHaveCount(0);
+});
+
 test("exports a repro and a Vitest snippet", async ({ page }) => {
   await open(page, { source: "basic" });
   await page.getByTestId("pg-tab-repro").click();
@@ -405,6 +416,55 @@ test("restores URL state and keeps drafts across reloads", async ({ page }) => {
   await page.getByTestId("pg-reset-source").click();
   await expect(app(page)).toHaveAttribute("data-dirty", "false");
   await expect(page.getByTestId("pg-editor")).not.toContainText("DRAFT-MARKER");
+});
+
+test("persists cleared settings and explicit scene overrides across reloads", async ({ page }) => {
+  await page.goto("/?source=components&panel=diagnostics&config=minimum&maxNodes=99&keep=yes#test");
+  await page.locator("summary", { hasText: "高级选项" }).click();
+  await page.getByRole("button", { name: "重置选项" }).click();
+  await page.getByLabel("自定义组件").selectOption("none");
+  await expect(page).toHaveURL(
+    ({ searchParams }) =>
+      searchParams.get("components") === "none" &&
+      !searchParams.has("config") &&
+      !searchParams.has("maxNodes"),
+  );
+  await page.reload();
+  await expect(app(page)).toHaveAttribute("data-config", "mediawiki");
+  await expect(page.getByLabel("自定义组件")).toHaveValue("none");
+  await expect(page).toHaveURL(
+    ({ searchParams, hash }) => searchParams.get("keep") === "yes" && hash === "#test",
+  );
+
+  await sourceItem(page, "limits").click();
+  const limit = page.getByLabel("源码上限");
+  await expect(limit).toHaveValue("800");
+  await limit.fill("");
+  await expect(page).toHaveURL(({ searchParams }) => searchParams.get("maxSource") === "");
+  await page.reload();
+  await expect(limit).toHaveValue("");
+  await expect(app(page)).toHaveAttribute("data-parsing", "false");
+  await expect(app(page)).toHaveAttribute("data-error-code", "");
+});
+
+test("keeps the last edit when switching scenes before autosave", async ({ page }) => {
+  await open(page, { source: "freeform" });
+  await page.getByTestId("pg-editor").locator(".cm-content").click();
+  await page.keyboard.insertText("early-switch");
+  await sourceItem(page, "basic").click();
+  await sourceItem(page, "freeform").click();
+  await expect(page.getByTestId("pg-editor")).toContainText("early-switch");
+});
+
+test("runs the same parser on the main thread when the worker fails", async ({ page }) => {
+  await page.route("**/parse.worker.ts*", (route) => route.abort());
+  await open(page, { source: "templates" });
+  await expect(app(page)).toHaveAttribute("data-worker", "false");
+  await expect(app(page)).toHaveAttribute("data-expansion", "partial");
+  await expect(page.locator(".wikitext-view")).toContainText("条件为真");
+  await sourceItem(page, "limits").click();
+  await expect(app(page)).toHaveAttribute("data-error-code", "SOURCE_TOO_LONG");
+  await expect(page.locator(".wikitext-view")).toHaveCount(0);
 });
 
 test("filters scenes", async ({ page }) => {

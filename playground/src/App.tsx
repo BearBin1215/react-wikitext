@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useRef } from "react";
 import { WikitextView } from "react-wikitext";
 import {
   AstTree,
@@ -7,9 +7,7 @@ import {
   type AstTreeKind,
   type AstTreeNode,
 } from "react-wikitext/devtools";
-import { SCENES } from "@pg/catalog";
 import { EditorPane, type EditorPaneHandle } from "@pg/editor/EditorPane";
-import type { ReproInput } from "@pg/harness/repro";
 import { RIGHT_PANELS } from "@pg/session/persistence";
 import { usePlaygroundSession } from "@pg/session/usePlaygroundSession";
 import { EXPANDED_DEPTH_OPTIONS } from "@pg/state/options";
@@ -23,7 +21,6 @@ import { SceneMenu } from "@pg/ui/SceneMenu";
 import { StatusBar } from "@pg/ui/StatusBar";
 import { TopBar } from "@pg/ui/TopBar";
 
-/** 只负责组合会话与布局；状态与派生值都在 `usePlaygroundSession` 里。 */
 export function App() {
   const session = usePlaygroundSession();
   const {
@@ -33,7 +30,6 @@ export function App() {
     prepared,
     prepareError,
     parseError,
-    expansion,
     facts,
     parsing,
     workerAvailable,
@@ -43,7 +39,6 @@ export function App() {
     selectedRange,
     semanticSelected,
     dirty,
-    mode,
   } = session;
   const editorRef = useRef<EditorPaneHandle>(null);
   const dark = useSystemDark();
@@ -59,35 +54,6 @@ export function App() {
     }
   };
 
-  const reproInput = useMemo<ReproInput>(
-    () => ({
-      scene,
-      text: state.source,
-      parseText: session.parseSource,
-      options: state.options,
-      ...(doc === undefined ? {} : { document: doc }),
-      ...(prepared === undefined ? {} : { prepared }),
-      ...(parseError === undefined ? {} : { error: parseError }),
-      ...(prepareError === undefined ? {} : { prepareError }),
-      ...(expansion === undefined ? {} : { expansion }),
-      ...(semanticSelected === undefined ? {} : { selectedNode: semanticSelected }),
-      facts,
-    }),
-    [
-      scene,
-      state.source,
-      state.options,
-      session.parseSource,
-      doc,
-      prepared,
-      parseError,
-      prepareError,
-      expansion,
-      semanticSelected,
-      facts,
-    ],
-  );
-
   return (
     <div
       className="pg-app"
@@ -102,33 +68,23 @@ export function App() {
       data-selected-range={selectedRange ? `${selectedRange[0]},${selectedRange[1]}` : ""}
       data-error-code={parseError?.code ?? parseError?.name ?? ""}
       data-config={state.options.parserConfig}
-      data-duration={facts.durationMs === undefined ? "" : String(facts.durationMs)}
-      data-node-count={facts.nodeCount === undefined ? "" : String(facts.nodeCount)}
+      data-duration={facts.durationMs ?? ""}
+      data-node-count={facts.nodeCount ?? ""}
       data-normalized={doc ? String(doc.meta.sourceNormalized) : ""}
       data-tree={state.treeKind}
       data-panel={state.panel}
       data-dirty={dirty ? "true" : "false"}
-      data-mode={mode}
-      data-expansion={expansion?.status ?? "off"}
+      data-mode={facts.mode}
+      data-expansion={facts.expansion ?? "off"}
     >
       <TopBar options={state.options} onChange={session.patchOptions} />
       <div className="pg-layout">
         <aside className="pg-sidebar">
-          <SceneMenu
-            sources={SCENES}
-            currentId={state.sourceId}
-            dirty={dirty}
-            onSelect={session.selectScene}
-          />
+          <SceneMenu current={scene} dirty={dirty} onSelect={session.selectScene} />
         </aside>
 
         <main className="pg-workbench">
-          <StatusBar
-            parsing={parsing}
-            facts={facts}
-            {...(parseError === undefined ? {} : { error: parseError })}
-            {...(expansion === undefined ? {} : { expansion })}
-          />
+          <StatusBar parsing={parsing} facts={facts} error={parseError} />
 
           <SceneBar scene={scene} options={state.options} onChange={session.patchOptions} />
 
@@ -161,7 +117,7 @@ export function App() {
                   source={state.source}
                   onChange={session.editSource}
                   onCursor={session.selectAtOffset}
-                  {...(selectedRange === undefined ? {} : { selectedRange })}
+                  selectedRange={selectedRange}
                   placeholder="在此输入 wikitext…"
                 />
               </section>
@@ -288,27 +244,37 @@ export function App() {
                   </div>
                 ) : state.panel === "api" ? (
                   <ApiPanel
-                    {...(doc === undefined ? {} : { document: doc })}
-                    {...(prepared === undefined ? {} : { prepared })}
-                    {...(semanticSelected === undefined ? {} : { node: semanticSelected })}
+                    document={doc}
+                    prepared={prepared}
+                    node={semanticSelected}
                     onSelect={(node) => handleSelect(node, "semantic")}
                   />
                 ) : state.panel === "diagnostics" ? (
                   <DiagnosticsPanel
                     facts={facts}
-                    {...(doc === undefined ? {} : { doc })}
-                    {...(prepared === undefined ? {} : { prepared })}
-                    {...(parseError === undefined ? {} : { error: parseError })}
-                    {...(prepareError === undefined ? {} : { prepareError })}
+                    doc={doc}
+                    prepared={prepared}
+                    error={parseError}
+                    prepareError={prepareError}
                     source={scene}
                     options={state.options}
                     onChange={session.patchOptions}
                     onReset={session.resetOptions}
                     parseSourceLength={session.parseSource.length}
-                    {...(expansion === undefined ? {} : { expansion })}
                   />
                 ) : (
-                  <ReproPanel {...reproInput} />
+                  <ReproPanel
+                    scene={scene}
+                    text={state.source}
+                    parseText={session.parseSource}
+                    options={state.options}
+                    document={doc}
+                    prepared={prepared}
+                    error={parseError}
+                    prepareError={prepareError}
+                    selectedNode={semanticSelected}
+                    facts={facts}
+                  />
                 )}
               </div>
             </section>

@@ -1,4 +1,3 @@
-import type { WikitextExpansionInfo } from "@pg/parse/protocol";
 import type { ParseErrorInfo } from "@pg/parse/protocol";
 import { formatDuration, formatExecution, type StatusFacts } from "./facts";
 
@@ -6,10 +5,9 @@ interface StatusBarProps {
   parsing: boolean;
   facts: StatusFacts;
   error?: ParseErrorInfo;
-  expansion?: WikitextExpansionInfo;
 }
 
-export function StatusBar({ parsing, facts, error, expansion }: StatusBarProps) {
+export function StatusBar({ parsing, facts, error }: StatusBarProps) {
   const state = parsing ? "parsing" : error ? "error" : "ready";
   const stateLabel = parsing ? "解析中…" : error ? "解析失败" : "就绪";
   return (
@@ -25,9 +23,9 @@ export function StatusBar({ parsing, facts, error, expansion }: StatusBarProps) 
       ) : null}
       <span className="pg-status__item">{facts.sourceLength} 字符</span>
       <span className="pg-status__item">{facts.configKey}</span>
-      {expansion ? (
+      {facts.expansion ? (
         <span className="pg-status__item">
-          展开 {expansion.status} · {expansion.records.length} 记录
+          展开 {facts.expansion} · {facts.records.length} 记录
         </span>
       ) : null}
       {facts.parserVersion ? (
@@ -36,8 +34,10 @@ export function StatusBar({ parsing, facts, error, expansion }: StatusBarProps) 
         </span>
       ) : null}
       {facts.normalized ? <span className="pg-status__item">已归一化 CRLF</span> : null}
-      {facts.warningCount > 0 ? (
-        <span className="pg-status__item pg-status__item--warning">诊断 {facts.warningCount}</span>
+      {facts.diagnostics.length > 0 ? (
+        <span className="pg-status__item pg-status__item--warning">
+          诊断 {facts.diagnostics.length}
+        </span>
       ) : null}
       {error ? (
         <span className="pg-status__error" role="alert">

@@ -1,12 +1,9 @@
-import { useMemo } from "react";
 import { buildReproMarkdown, buildReproTest, type ReproInput } from "@pg/harness/repro";
 import { CopyButton } from "./CopyButton";
 
 export function ReproPanel(input: ReproInput) {
-  const { markdown, testSnippet } = useMemo(
-    () => ({ markdown: buildReproMarkdown(input), testSnippet: buildReproTest(input) }),
-    [input],
-  );
+  const markdown = buildReproMarkdown(input);
+  const testSnippet = buildReproTest(input);
 
   return (
     <div className="pg-repro" data-testid="pg-repro">

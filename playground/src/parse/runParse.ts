@@ -6,16 +6,15 @@ import {
 } from "react-wikitext/expand";
 import {
   createWikiparser,
-  type WikitextParsedSnapshot,
   type WikitextParseOptions,
   type WikitextParser,
 } from "react-wikitext/parse";
 import { PARSER_CONFIGS, type ParserConfigKey } from "./configs";
 import { createFallbackParser, MOCK_TEMPLATES } from "./fixtures";
-import type { ParsePayload, ParseRequest, ParseStats, WikitextExpansionInfo } from "./protocol";
+import { serializeParseError } from "./errors";
+import type { ParsePayload, ParseRequest, ParseResponse } from "./protocol";
 
 const parsers = new Map<ParserConfigKey, WikitextParser>();
-const fallbackParsers = new Map<ParserConfigKey, WikitextParser>();
 const compilers = new Map<string, WikitextCompiler>();
 
 function parserFor(configKey: ParserConfigKey): WikitextParser {
@@ -27,25 +26,13 @@ function parserFor(configKey: ParserConfigKey): WikitextParser {
   return parser;
 }
 
-function expandParserFor(configKey: ParserConfigKey, fallback: boolean): WikitextParser {
-  if (!fallback) {
-    return parserFor(configKey);
-  }
-  let parser = fallbackParsers.get(configKey);
-  if (!parser) {
-    parser = createFallbackParser(parserFor(configKey));
-    fallbackParsers.set(configKey, parser);
-  }
-  return parser;
-}
-
-/** 校验台的编译会话；按配置与回退模式复用，换配置时新建实例。 */
 function compilerFor(configKey: ParserConfigKey, fallback: boolean): WikitextCompiler {
   const key = `${configKey}:${fallback ? "fallback" : "plain"}`;
   let compiler = compilers.get(key);
   if (!compiler) {
+    const parser = parserFor(configKey);
     compiler = createWikitextCompiler({
-      parser: expandParserFor(configKey, fallback),
+      parser: fallback ? createFallbackParser(parser) : parser,
       provider: createTemplateTableProvider({
         key: "playground:offline",
         revision: "playground-v1",
@@ -57,7 +44,6 @@ function compilerFor(configKey: ParserConfigKey, fallback: boolean): WikitextCom
   return compiler;
 }
 
-/** 解析选项的唯一映射；复现片段也复用它。 */
 export function buildParseOptions(
   request: Pick<ParseRequest, "pageName" | "maxSourceLength" | "maxNodeCount">,
 ): WikitextParseOptions {
@@ -69,64 +55,34 @@ export function buildParseOptions(
   };
 }
 
-/** 把来源图中的顶层调用映射为验收台展示记录。 */
-function expansionInfo(snapshot: WikitextParsedSnapshot): WikitextExpansionInfo {
-  const records = snapshot.graph.invocations
-    .filter((invocation) => invocation.parentId === undefined)
-    .map((invocation) => {
-      const output = invocation.outputs[0];
-      return {
-        kind: invocation.kind,
-        name: invocation.name,
-        originalRange: [invocation.start, invocation.end] as const,
-        expandedRange: output
-          ? ([output.start, output.end] as const)
-          : ([invocation.start, invocation.end] as const),
-        status: invocation.status,
-      };
-    });
-  return {
-    status: "complete",
-    records,
-    diagnostics: snapshot.diagnostics.filter((diagnostic) => diagnostic.stage === "expand"),
-  };
-}
-
-/** 执行一次 playground 解析；worker 与主线程共用同一路径。 */
-export async function runParse(request: ParseRequest): Promise<ParsePayload> {
-  const parseOptions = buildParseOptions(request);
+async function parse(request: ParseRequest): Promise<ParsePayload> {
+  const options = buildParseOptions(request);
   if (request.expandTemplates) {
-    // 展开入口单独接收 pageName，解析选项里不应再带一份。
-    const expandParseOptions = { ...parseOptions };
-    delete expandParseOptions.pageName;
-    const compilation = await compilerFor(request.configKey, request.expandFallback).compile(
+    const { pageName, ...parseOptions } = options;
+    const { snapshot, status } = await compilerFor(
+      request.configKey,
+      request.expandFallback,
+    ).compile(
       {
         key: `playground:${request.configKey}`,
         revision: hashText(request.source),
         text: request.source,
       },
-      {
-        pageName: request.pageName,
-        parseOptions: expandParseOptions,
-        retainSyntax: true,
-      },
+      { pageName, parseOptions },
     );
-    const expansion = expansionInfo(compilation.snapshot);
-    return {
-      doc: compilation.snapshot,
-      expansion: { ...expansion, status: compilation.status },
-    };
+    return { doc: snapshot, expansion: status };
   }
-  return { doc: parserFor(request.configKey).parse(request.source, parseOptions) };
+  return { doc: parserFor(request.configKey).parse(request.source, options) };
 }
 
-/** 组装统计信息；worker 与主线程使用同一格式。 */
-export function statsFor(request: ParseRequest, durationMs: number): ParseStats {
-  return {
-    durationMs: Math.round(durationMs * 10) / 10,
-    configKey: request.configKey,
-    pageName: request.pageName,
-  };
+export async function runParse(request: ParseRequest): Promise<ParseResponse> {
+  const { id } = request;
+  const start = performance.now();
+  const duration = () => Math.round((performance.now() - start) * 10) / 10;
+  try {
+    const payload = await parse(request);
+    return { id, ok: true, payload, durationMs: duration() };
+  } catch (error) {
+    return { id, ok: false, error: serializeParseError(error), durationMs: duration() };
+  }
 }
-
-export type { WikitextParsedSnapshot, WikitextExpansionInfo };

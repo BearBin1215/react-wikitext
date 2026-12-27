@@ -1,26 +1,20 @@
 import { serializeParseError } from "./errors";
-import { runParse, statsFor } from "./runParse";
+import { runParse } from "./runParse";
 import type { ParseRequest, ParseResponse } from "./protocol";
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 
 scope.addEventListener("message", async (event: MessageEvent<ParseRequest>) => {
-  const request = event.data;
-  const started = performance.now();
+  const response = await runParse(event.data);
   try {
-    const payload = await runParse(request);
-    scope.postMessage({
-      id: request.id,
-      ok: true,
-      ...payload,
-      ...statsFor(request, performance.now() - started),
-    } satisfies ParseResponse);
+    scope.postMessage(response);
   } catch (error) {
+    // 即使快照不能结构化克隆，也要把失败通知调度器。
     scope.postMessage({
-      id: request.id,
+      id: response.id,
+      durationMs: response.durationMs,
       ok: false,
       error: serializeParseError(error),
-      ...statsFor(request, performance.now() - started),
     } satisfies ParseResponse);
   }
 });

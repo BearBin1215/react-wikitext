@@ -1,15 +1,13 @@
 import { useMemo, useState, type ChangeEvent } from "react";
-import { buildSceneMenu, sceneOf, type SceneDefinition } from "@pg/catalog";
+import { SCENE_MENU, type SceneDefinition } from "@pg/catalog";
 
 interface SceneMenuProps {
-  sources: readonly SceneDefinition[];
-  currentId: string;
+  current: SceneDefinition;
   dirty: boolean;
   onSelect: (id: string) => void;
 }
 
-function matchesQuery(source: SceneDefinition, query: string): boolean {
-  const needle = query.trim().toLowerCase();
+function matchesQuery(source: SceneDefinition, needle: string): boolean {
   if (!needle) {
     return true;
   }
@@ -18,20 +16,18 @@ function matchesQuery(source: SceneDefinition, query: string): boolean {
   );
 }
 
-export function SceneMenu({ sources, currentId, dirty, onSelect }: SceneMenuProps) {
-  const groups = useMemo(() => buildSceneMenu(sources), [sources]);
+export function SceneMenu({ current, dirty, onSelect }: SceneMenuProps) {
   const [query, setQuery] = useState("");
-  const [corpusOpen, setCorpusOpen] = useState(() => sceneOf(currentId).group === "corpus");
-  const searching = query.trim().length > 0;
+  const [corpusOpen, setCorpusOpen] = useState(current.group === "corpus");
+  const needle = query.trim().toLowerCase();
   const visible = useMemo(
     () =>
-      groups
-        .map((group) => ({
-          ...group,
-          items: group.items.filter((source) => matchesQuery(source, query)),
-        }))
-        .filter((group) => group.items.length > 0),
-    [groups, query],
+      SCENE_MENU.map((group) => ({
+        id: group.id,
+        title: group.title,
+        items: group.items.filter((source) => matchesQuery(source, needle)),
+      })).filter((group) => group.items.length > 0),
+    [needle],
   );
   const total = visible.reduce((count, group) => count + group.items.length, 0);
 
@@ -52,7 +48,7 @@ export function SceneMenu({ sources, currentId, dirty, onSelect }: SceneMenuProp
       />
       {visible.map((group) => {
         const collapsible = group.id === "corpus";
-        const open = !collapsible || searching || corpusOpen;
+        const open = !collapsible || needle.length > 0 || corpusOpen;
         return (
           <section className="pg-source-group" key={group.id}>
             {collapsible ? (
@@ -72,7 +68,7 @@ export function SceneMenu({ sources, currentId, dirty, onSelect }: SceneMenuProp
             {open ? (
               <div className="pg-source-list">
                 {group.items.map((source) => {
-                  const active = source.id === currentId;
+                  const active = source.id === current.id;
                   return (
                     <button
                       key={source.id}

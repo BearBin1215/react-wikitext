@@ -15,6 +15,13 @@ const COMPONENTS_MODE_LABELS: Record<(typeof COMPONENTS_MODES)[number], string> 
   throwing: "抛错组件",
 };
 
+const CHECKBOX_LABELS = {
+  expandTemplates: "展开模板（示例模板表）",
+  expandFallback: "模拟最终解析失败",
+  linkResolver: "链接 resolver",
+  imageResolver: "图片 resolver",
+};
+
 interface SceneControlProps {
   id: SceneControlId;
   options: PlaygroundOptions;
@@ -23,60 +30,22 @@ interface SceneControlProps {
 
 function SceneControl({ id, options, onChange }: SceneControlProps) {
   switch (id) {
-    case "expand":
-      return (
-        <label className="pg-check">
-          <input
-            type="checkbox"
-            checked={options.expandTemplates}
-            onChange={(event: ChangeEvent<HTMLInputElement>) =>
-              onChange({ expandTemplates: event.target.checked })
-            }
-          />
-          <span>展开模板（示例模板表）</span>
-        </label>
-      );
+    case "expandTemplates":
     case "expandFallback":
-      return (
-        <label className="pg-check">
-          <input
-            type="checkbox"
-            checked={options.expandFallback}
-            disabled={!options.expandTemplates}
-            onChange={(event: ChangeEvent<HTMLInputElement>) =>
-              onChange({ expandFallback: event.target.checked })
-            }
-          />
-          <span>模拟最终解析失败</span>
-        </label>
-      );
     case "linkResolver":
-      return (
-        <label className="pg-check">
-          <input
-            type="checkbox"
-            checked={options.linkResolver}
-            onChange={(event: ChangeEvent<HTMLInputElement>) =>
-              onChange({ linkResolver: event.target.checked })
-            }
-          />
-          <span>链接 resolver</span>
-        </label>
-      );
     case "imageResolver":
       return (
         <label className="pg-check">
           <input
             type="checkbox"
-            checked={options.imageResolver}
-            onChange={(event: ChangeEvent<HTMLInputElement>) =>
-              onChange({ imageResolver: event.target.checked })
-            }
+            checked={options[id]}
+            disabled={id === "expandFallback" && !options.expandTemplates}
+            onChange={(event) => onChange({ [id]: event.target.checked })}
           />
-          <span>图片 resolver</span>
+          <span>{CHECKBOX_LABELS[id]}</span>
         </label>
       );
-    case "components":
+    case "componentsMode":
       return (
         <label className="pg-inline-field">
           <span>自定义组件</span>
@@ -96,7 +65,7 @@ function SceneControl({ id, options, onChange }: SceneControlProps) {
           </select>
         </label>
       );
-    case "maxSource":
+    case "maxSourceLength":
       return (
         <label className="pg-inline-field">
           <span>源码上限</span>
@@ -104,7 +73,7 @@ function SceneControl({ id, options, onChange }: SceneControlProps) {
             type="number"
             min={1}
             placeholder={String(DEFAULT_MAX_SOURCE_LENGTH)}
-            value={options.maxSourceLength === undefined ? "" : String(options.maxSourceLength)}
+            value={options.maxSourceLength ?? ""}
             onChange={(event: ChangeEvent<HTMLInputElement>) =>
               onChange({ maxSourceLength: parsePositiveInteger(event.target.value) })
             }
@@ -115,19 +84,19 @@ function SceneControl({ id, options, onChange }: SceneControlProps) {
 }
 
 export function SceneBar({ scene, options, onChange }: SceneBarProps) {
-  const expandable = scene.controls.some((id) => id === "expand" || id === "expandFallback");
+  const controls = Object.keys(scene.preset ?? {}) as SceneControlId[];
   return (
     <section className="pg-scenebar">
       <div className="pg-scenebar__intro">
         <h1>{scene.title}</h1>
         <p>{scene.description}</p>
       </div>
-      {scene.controls.length > 0 ? (
+      {controls.length > 0 ? (
         <div className="pg-scenebar__controls">
-          {scene.controls.map((id) => (
+          {controls.map((id) => (
             <SceneControl key={id} id={id} options={options} onChange={onChange} />
           ))}
-          {expandable ? (
+          {controls.includes("expandTemplates") ? (
             <p className="pg-scenebar__note">
               启用后预览使用展开后的源码；AST 树与诊断指向展开结果。
             </p>

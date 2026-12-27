@@ -1,14 +1,11 @@
 import type { WikitextParsedSnapshot, WikitextNode } from "react-wikitext/ast";
-import { flattenNodes } from "react-wikitext/query";
 import type { WikitextRenderSnapshot } from "react-wikitext/hast";
-import type { WikitextExpansionInfo } from "@pg/parse/protocol";
-import { DEFAULT_MAX_SOURCE_LENGTH } from "react-wikitext/parse";
 import { SCENE_GROUP_LABELS, SOURCE_GROUPS, type SceneDefinition } from "@pg/catalog";
 import { CONFIG_PRESETS } from "@pg/parse/configs";
 import { buildParseOptions } from "@pg/parse/runParse";
 import type { ParseErrorInfo } from "@pg/parse/protocol";
-import { DEFAULT_MAX_NODES, type PlaygroundOptions } from "@pg/state/options";
-import type { StatusFacts } from "@pg/ui/facts";
+import type { PlaygroundOptions } from "@pg/state/options";
+import { formatDuration, formatExecution, type StatusFacts } from "@pg/ui/facts";
 
 /** 复现信息所需的快照；所有字段来自会话派生值。 */
 export interface ReproInput {
@@ -20,7 +17,6 @@ export interface ReproInput {
   readonly prepared?: WikitextRenderSnapshot;
   readonly error?: ParseErrorInfo;
   readonly prepareError?: ParseErrorInfo;
-  readonly expansion?: WikitextExpansionInfo;
   readonly selectedNode?: WikitextNode;
   readonly facts: StatusFacts;
 }
@@ -42,11 +38,9 @@ function prepareOptionsJson(input: ReproInput): Record<string, unknown> {
 export function buildReproMarkdown(input: ReproInput): string {
   const { document, prepared, error, prepareError, selectedNode, facts } = input;
   const origin = selectedNode?.origin;
-  const selectedRange = origin ? ([origin.start, origin.end] as const) : undefined;
-  const diagnostics = prepared?.diagnostics ?? document?.diagnostics ?? [];
   const lines = [
     "## 复现信息",
-    `- 试验台模式：${facts.mode}`,
+    `- 验收台模式：${facts.mode}`,
     `- 输入源：${input.scene.id}（${SCENE_GROUP_LABELS[input.scene.sceneGroup]} / ${
       SOURCE_GROUPS[input.scene.group]
     }）— ${input.scene.title}`,
@@ -55,17 +49,17 @@ export function buildReproMarkdown(input: ReproInput): string {
         ? `${document.meta.parser} ${document.meta.parserVersion} / AST schema ${document.meta.astSchemaVersion}`
         : "—"
     }`,
-    `- 配置：${input.options.parserConfig}`,
+    `- 配置：${facts.configKey}`,
     `- 页面名：${input.options.pageName}`,
-    `- 源码上限：${input.options.maxSourceLength ?? DEFAULT_MAX_SOURCE_LENGTH}`,
-    `- 节点上限：${input.options.maxNodeCount ?? DEFAULT_MAX_NODES}`,
+    `- 源码上限：${facts.maxSourceLength}`,
+    `- 节点上限：${facts.maxNodeCount ?? "默认值"}`,
     `- 保留语法树：${document ? (document.meta.retainSyntax ? "是" : "否") : "—"}`,
-    `- 解析位置：${facts.executedInWorker ? "Web Worker" : "主线程"}`,
-    `- 解析耗时：${facts.durationMs === undefined ? "—" : `${facts.durationMs} ms`}`,
-    `- 节点数：${document ? flattenNodes(document.ast).length : "—"}`,
+    `- 解析位置：${formatExecution(facts.executedInWorker)}`,
+    `- 解析耗时：${formatDuration(facts.durationMs)}`,
+    `- 节点数：${facts.nodeCount ?? "—"}`,
     `- 源码归一化：${document ? (document.meta.sourceNormalized ? "是" : "否") : "—"}`,
-    `- 诊断数：${document ? diagnostics.length : "—"}`,
-    `- 展开状态：${input.expansion?.status ?? "未启用"}`,
+    `- 诊断数：${document ? facts.diagnostics.length : "—"}`,
+    `- 展开状态：${facts.expansion ?? "未启用"}`,
     `- 准备结果：${prepareError ? "失败" : prepared ? `成功（${prepared.headings.length} 标题）` : "—"}`,
     `- 解析错误：${error ? `${error.code ?? error.name}: ${error.message}` : "无"}`,
     `- 准备错误：${
@@ -74,7 +68,9 @@ export function buildReproMarkdown(input: ReproInput): string {
     `- 选中节点：${
       selectedNode
         ? `${selectedNode.id} (${selectedNode.type}) ${
-            selectedRange ? `[${selectedRange[0]}, ${selectedRange[1]}]` : "（生成节点，无 range）"
+            origin
+              ? `${origin.sourceId} [${origin.start}, ${origin.end})`
+              : "（生成节点，无源码区间）"
           }`
         : "无"
     }`,
@@ -123,11 +119,7 @@ export function buildReproTest(input: ReproInput): string {
     imports.push('import { flattenNodes } from "react-wikitext/query";');
   }
 
-  const parseOptions = buildParseOptions({
-    pageName: options.pageName,
-    ...(options.maxSourceLength === undefined ? {} : { maxSourceLength: options.maxSourceLength }),
-    ...(options.maxNodeCount === undefined ? {} : { maxNodeCount: options.maxNodeCount }),
-  });
+  const parseOptions = buildParseOptions(options);
   const parseOptionLines = Object.entries(parseOptions).map(
     ([key, value]) => `${key}: ${JSON.stringify(value)},`,
   );
@@ -138,9 +130,9 @@ export function buildReproTest(input: ReproInput): string {
     ...(options.imageResolver ? ["// resolveImage: 与验收台相同的图片 resolver，"] : []),
   ];
 
-  const expansionNote = input.expansion
+  const expansionNote = input.facts.expansion
     ? [
-        `  // 展开阶段状态：${input.expansion.status}；需要完整复现请用 createWikitextCompiler 与验收台的示例模板表。`,
+        `  // 展开阶段状态：${input.facts.expansion}；需要完整复现请用 createWikitextCompiler 与验收台的示例模板表。`,
       ]
     : [];
 

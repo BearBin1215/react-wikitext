@@ -6,7 +6,6 @@ import {
   getSourceText,
   getTemplateParameters,
   toPlainText,
-  type WikitextParameter,
 } from "react-wikitext/query";
 import {
   sanitizeHref,
@@ -22,32 +21,21 @@ interface ApiPanelProps {
   onSelect: (node: WikitextNode) => void;
 }
 
-function parametersJson(parameters: readonly WikitextParameter[]) {
-  return parameters.map((parameter) => ({
-    name: parameter.name,
-    anonymous: parameter.anonymous,
-    ...(parameter.index === undefined ? {} : { index: parameter.index }),
-    value: toPlainText(parameter.node),
-  }));
-}
-
-function selectedPayload(
-  document: WikitextParsedSnapshot,
-  node: WikitextNode,
-): Record<string, unknown> {
+function selectedPayload(document: WikitextParsedSnapshot, node: WikitextNode) {
   switch (node.type) {
-    case "template": {
-      return {
-        helper: "getTemplateParameters",
-        name: node.displayName,
-        parameters: parametersJson(getTemplateParameters(node)),
-      };
-    }
+    case "template":
     case "parserFunction": {
       return {
         helper: "getTemplateParameters",
-        name: node.name,
-        parameters: parametersJson(getTemplateParameters(node)),
+        name: node.type === "template" ? node.displayName : node.name,
+        parameters: getTemplateParameters(node).map(
+          ({ name, anonymous, index, node: parameter }) => ({
+            name,
+            anonymous,
+            index,
+            value: toPlainText(parameter),
+          }),
+        ),
       };
     }
     case "argument": {
@@ -62,22 +50,20 @@ function selectedPayload(
       return {
         helper: "getFileParameters",
         name: data.name,
-        ...(data.caption === undefined ? {} : { caption: data.caption }),
-        ...(data.alt === undefined ? {} : { alt: data.alt }),
-        ...(data.link === undefined
-          ? {}
-          : { link: data.link, sanitizedLink: sanitizeHref(data.link, { allowRelative: true }) }),
-        ...(data.lang === undefined ? {} : { lang: data.lang }),
-        ...(data.page === undefined ? {} : { page: data.page }),
-        ...(data.className === undefined ? {} : { className: data.className }),
-        ...(data.upright === undefined ? {} : { upright: data.upright }),
-        ...(data.width === undefined ? {} : { width: data.width }),
-        ...(data.height === undefined ? {} : { height: data.height }),
-        ...(data.format === undefined ? {} : { format: data.format }),
-        ...(data.alignment === undefined ? {} : { alignment: data.alignment }),
-        ...(data.verticalAlignment === undefined
-          ? {}
-          : { verticalAlignment: data.verticalAlignment }),
+        caption: data.caption,
+        alt: data.alt,
+        link: data.link,
+        sanitizedLink:
+          data.link === undefined ? undefined : sanitizeHref(data.link, { allowRelative: true }),
+        lang: data.lang,
+        page: data.page,
+        className: data.className,
+        upright: data.upright,
+        width: data.width,
+        height: data.height,
+        format: data.format,
+        alignment: data.alignment,
+        verticalAlignment: data.verticalAlignment,
         border: data.border,
         parameters: data.parameters.map((parameter) => ({
           name: parameter.name,
@@ -92,11 +78,9 @@ function selectedPayload(
         helper: external ? "sanitizeHref" : "link fields",
         kind: node.kind,
         target: node.target,
-        ...(node.page === undefined ? {} : { page: node.page }),
-        ...(node.fragment === undefined ? {} : { fragment: node.fragment }),
-        sanitizedHref: external
-          ? sanitizeHref(node.target)
-          : sanitizeHref(node.target, { allowRelative: true }),
+        page: node.page,
+        fragment: node.fragment,
+        sanitizedHref: sanitizeHref(node.target, { allowRelative: !external }),
       };
     }
     case "htmlElement": {
@@ -118,13 +102,11 @@ function selectedPayload(
 }
 
 export function ApiPanel({ document, prepared, node, onSelect }: ApiPanelProps) {
-  const headings = useMemo(() => prepared?.headings ?? [], [prepared]);
-
-  const payload = useMemo((): Record<string, unknown> | undefined => {
+  const payload = useMemo(() => {
     if (!document || !node) {
       return undefined;
     }
-    const base: Record<string, unknown> = {
+    const base = {
       node: {
         id: node.id,
         type: node.type,
@@ -145,7 +127,6 @@ export function ApiPanel({ document, prepared, node, onSelect }: ApiPanelProps) 
   }, [document, node]);
 
   const json = payload ? JSON.stringify(payload, null, 2) : "";
-  const helper = payload && typeof payload.helper === "string" ? payload.helper : "public helper";
 
   return (
     <div className="pg-api" data-testid="pg-api">
@@ -153,7 +134,7 @@ export function ApiPanel({ document, prepared, node, onSelect }: ApiPanelProps) 
         <h3>标题（prepared.headings）</h3>
         {!prepared ? (
           <p className="pg-note">等待准备渲染文档。</p>
-        ) : headings.length === 0 ? (
+        ) : prepared.headings.length === 0 ? (
           <p className="pg-note">当前文档没有标题。</p>
         ) : (
           <table className="pg-api__table">
@@ -165,7 +146,7 @@ export function ApiPanel({ document, prepared, node, onSelect }: ApiPanelProps) 
               </tr>
             </thead>
             <tbody>
-              {headings.map((heading) => {
+              {prepared.headings.map((heading) => {
                 const headingNode = findNodeById(prepared.ast, heading.nodeId);
                 return (
                   <tr key={heading.nodeId}>
@@ -204,7 +185,7 @@ export function ApiPanel({ document, prepared, node, onSelect }: ApiPanelProps) 
           <>
             <div className="pg-api__toolbar">
               <span className="pg-note">
-                {node.id} · {node.type} · {helper}
+                {node.id} · {node.type} · {payload?.helper}
               </span>
               <CopyButton text={json} label="复制 JSON" />
             </div>

@@ -1,5 +1,5 @@
 import type { AstTreeKind } from "react-wikitext/devtools";
-import { DEFAULT_SCENE_ID, hasScene, resolveSceneOptions, sceneOf, sourceText } from "@pg/catalog";
+import { resolveSceneOptions, sceneOf, sourceText } from "@pg/catalog";
 import { readOptions, writeOptions, type PlaygroundOptions } from "@pg/state/options";
 
 export const RIGHT_PANELS = [
@@ -11,21 +11,9 @@ export const RIGHT_PANELS = [
 
 export type RightPanel = (typeof RIGHT_PANELS)[number]["id"];
 
-const PANEL_IDS = new Set<string>(RIGHT_PANELS.map((panel) => panel.id));
 const DRAFT_PREFIX = "react-wikitext:playground:draft:";
-/** 已知的 URL 参数名；序列化时先移除再写入，未知参数保留。 */
-const LOCATION_KEYS = ["source", "panel", "node", "tree"] as const;
 
-function isRightPanel(value: string | null): value is RightPanel {
-  return value !== null && PANEL_IDS.has(value);
-}
-
-function isTreeKind(value: string | null): value is AstTreeKind {
-  return value === "semantic" || value === "syntax";
-}
-
-/** 首屏状态；所有字段都从 URL 读取，缺省时回到场景预设。 */
-export interface InitialLocation {
+export interface LocationState {
   readonly sourceId: string;
   readonly panel: RightPanel;
   readonly treeKind: AstTreeKind;
@@ -33,69 +21,33 @@ export interface InitialLocation {
   readonly options: PlaygroundOptions;
 }
 
-export function readLocation(search: string = window.location.search): InitialLocation {
-  const params = new URLSearchParams(search);
-  const requested = params.get("source");
-  const sourceId = requested !== null && hasScene(requested) ? requested : DEFAULT_SCENE_ID;
+export function readLocation(): LocationState {
+  const params = new URLSearchParams(window.location.search);
+  const sourceId = sceneOf(params.get("source")).id;
   const panel = params.get("panel");
-  const node = params.get("node");
-  const tree = params.get("tree");
   return {
-    sourceId: sceneOf(sourceId).id,
-    panel: isRightPanel(panel) ? panel : "preview",
-    treeKind: isTreeKind(tree) ? tree : "semantic",
-    ...(node ? { selectedId: node } : {}),
-    // URL 显式写出的场景参数优先，其余回到场景预设。
-    options: resolveSceneOptions(sourceId, readOptions(params), new Set(params.keys())),
+    sourceId,
+    panel: RIGHT_PANELS.find(({ id }) => id === panel)?.id ?? "preview",
+    treeKind: params.get("tree") === "syntax" ? "syntax" : "semantic",
+    selectedId: params.get("node") || undefined,
+    options: readOptions(params, resolveSceneOptions(sourceId)),
   };
 }
 
-interface LocationState {
-  readonly sourceId: string;
-  readonly panel: RightPanel;
-  readonly treeKind: AstTreeKind;
-  readonly selectedId?: string;
-  readonly options: PlaygroundOptions;
-}
-
-/**
- * 把会话状态写回地址栏。
- * 保留 hash 与未知查询参数；只有序列化结果变化时才调用 `replaceState`。
- */
 export function writeLocation(state: LocationState): void {
   const current = new URL(window.location.href);
-  const params = new URLSearchParams(current.search);
-  for (const key of LOCATION_KEYS) {
-    params.delete(key);
-  }
-  // 选项编码先清空已知键，避免关闭的开关残留旧参数。
-  const options = new URLSearchParams();
-  writeOptions(options, state.options);
-  for (const key of options.keys()) {
-    params.delete(key);
-  }
+  const params = current.searchParams;
   params.set("source", state.sourceId);
-  if (state.panel !== "preview") {
-    params.set("panel", state.panel);
+  if (state.panel === "preview") params.delete("panel");
+  else params.set("panel", state.panel);
+  if (state.selectedId) params.set("node", state.selectedId);
+  else params.delete("node");
+  if (state.treeKind === "semantic") params.delete("tree");
+  else params.set("tree", state.treeKind);
+  writeOptions(params, state.options, resolveSceneOptions(state.sourceId));
+  if (current.href !== window.location.href) {
+    window.history.replaceState(window.history.state, "", current);
   }
-  if (state.selectedId) {
-    params.set("node", state.selectedId);
-  }
-  if (state.treeKind !== "semantic") {
-    params.set("tree", state.treeKind);
-  }
-  const encoded = options.toString();
-  if (encoded) {
-    for (const [key, value] of options) {
-      params.set(key, value);
-    }
-  }
-  const search = params.toString();
-  if (search === current.search.replace(/^\?/u, "")) {
-    return;
-  }
-  current.search = search;
-  window.history.replaceState(null, "", current);
 }
 
 function readDraft(sourceId: string): string | undefined {

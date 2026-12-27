@@ -1,8 +1,23 @@
 import sampleManifest from "../../../tests/fixtures/samples/manifest.json";
 
-export type SourceGroup = "corpus" | "dev" | "boundary";
+import type { PlaygroundOptions, SCENE_DEFAULTS } from "@pg/state/options";
 
-export interface SourceDefinition {
+export const SCENE_GROUP_LABELS = {
+  basics: "基础渲染",
+  extensions: "扩展点",
+  templates: "模板",
+  boundary: "边界与性能",
+  corpus: "测试语料",
+};
+
+type SourceGroup = "corpus" | "dev" | "boundary";
+
+export type SceneControlId = keyof typeof SCENE_DEFAULTS;
+
+export interface SceneDefinition {
+  readonly sceneGroup: keyof typeof SCENE_GROUP_LABELS;
+  /** 预设字段决定当前场景提供的控件及其初始值。 */
+  readonly preset?: Partial<Pick<PlaygroundOptions, SceneControlId>>;
   readonly id: string;
   readonly group: SourceGroup;
   readonly title: string;
@@ -17,19 +32,11 @@ export const SOURCE_GROUPS: Record<SourceGroup, string> = {
   boundary: "边界与性能",
 };
 
-interface SampleManifestEntry {
-  readonly file: string;
-  readonly title: string;
-  readonly notes: string;
-}
-
-const sampleEntries = sampleManifest as readonly SampleManifestEntry[];
-
-const sampleFiles = import.meta.glob("../../../tests/fixtures/samples/*.wikitext", {
+const sampleFiles = import.meta.glob<string>("../../../tests/fixtures/samples/*.wikitext", {
   query: "?raw",
   import: "default",
   eager: true,
-}) as Record<string, string>;
+});
 
 function sampleId(path: string): string {
   const file = path.split("/").pop() ?? path;
@@ -41,24 +48,33 @@ for (const [path, source] of Object.entries(sampleFiles)) {
   samples.set(sampleId(path), source);
 }
 
-const corpusSources: SourceDefinition[] = sampleEntries.flatMap(({ file, title, notes }) => {
-  const id = file.replace(/\.wikitext$/u, "");
+const corpusSources: SceneDefinition[] = sampleManifest.flatMap(({ file, title, notes }) => {
+  const id = sampleId(file);
   const source = samples.get(id);
+  samples.delete(id);
   return source === undefined
     ? []
-    : [{ id, group: "corpus" as const, title, description: notes, source }];
+    : [
+        {
+          id,
+          sceneGroup: "corpus" as const,
+          group: "corpus" as const,
+          title,
+          description: notes,
+          source,
+        },
+      ];
 });
 
 for (const [id, source] of samples) {
-  if (!corpusSources.some((item) => item.id === id)) {
-    corpusSources.push({
-      id,
-      group: "corpus",
-      title: id,
-      description: "未登记 manifest 的测试语料",
-      source,
-    });
-  }
+  corpusSources.push({
+    id,
+    group: "corpus",
+    sceneGroup: "corpus",
+    title: id,
+    description: "未登记 manifest 的测试语料",
+    source,
+  });
 }
 
 const BASIC_SOURCE = `== 示例条目 ==
@@ -101,7 +117,7 @@ const RESOLVERS_SOURCE = `== Resolver 示例 ==
 [https://example.com 安全外链]
 `;
 
-/** `<tt>` 故意不闭合，只产生一个 unknown token，用于 Unknown 组件覆盖演示。 */
+/** `<tt>` 故意不闭合，用于演示 Unknown 组件。 */
 const COMPONENTS_SOURCE = `{{Infobox|name=示例|type=demo}}
 {{#if:1|是|否}}
 [[File:Example.png|thumb|300px|文件组件]]
@@ -153,10 +169,11 @@ const LIMITS_SOURCE = () =>
 const LARGE_SOURCE = () =>
   `== 大文档 ==\n\n${"这是一段用于观察解析耗时的合成文本。\n\n".repeat(2_500)}`;
 
-const DEV_SOURCES: readonly SourceDefinition[] = [
+const DEV_SOURCES: readonly SceneDefinition[] = [
   {
     id: "basic",
     group: "dev",
+    sceneGroup: "basics",
     title: "基础样例",
     description: "标题、段落、行内、列表、模板、文件与引用的短样例。",
     source: BASIC_SOURCE,
@@ -164,6 +181,7 @@ const DEV_SOURCES: readonly SourceDefinition[] = [
   {
     id: "html",
     group: "dev",
+    sceneGroup: "basics",
     title: "HTML 白名单",
     description: "行内与块级 HTML、属性白名单、危险属性丢弃与未知标签降级。",
     source: HTML_SOURCE,
@@ -171,6 +189,8 @@ const DEV_SOURCES: readonly SourceDefinition[] = [
   {
     id: "resolvers",
     group: "dev",
+    sceneGroup: "extensions",
+    preset: { linkResolver: true, imageResolver: true },
     title: "Resolver 样例",
     description: "开启链接/图片 resolver 后，观察内部链接和图片从占位变成真实元素。",
     source: RESOLVERS_SOURCE,
@@ -178,14 +198,17 @@ const DEV_SOURCES: readonly SourceDefinition[] = [
   {
     id: "components",
     group: "dev",
+    sceneGroup: "extensions",
+    preset: { componentsMode: "demo" },
     title: "自定义组件样例",
-    description:
-      "场景默认使用演示组件，观察 Template、ParserFunction、File、Reference、Extension 与 Unknown 覆盖；切回“无”可查看默认占位。",
+    description: "切换组件模式，比较模板、文件、扩展和未知节点的渲染结果。",
     source: COMPONENTS_SOURCE,
   },
   {
     id: "templates",
     group: "dev",
+    sceneGroup: "templates",
+    preset: { expandTemplates: true, expandFallback: false },
     title: "模板展开",
     description:
       "场景默认开启“展开模板（示例模板表）”，观察模板、函数与参数；再开启“模拟最终解析失败”观察整体回退。",
@@ -194,6 +217,8 @@ const DEV_SOURCES: readonly SourceDefinition[] = [
   {
     id: "render-error",
     group: "dev",
+    sceneGroup: "extensions",
+    preset: { componentsMode: "throwing" },
     title: "渲染错误边界",
     description: "场景默认使用抛错组件，验证块级错误边界与源码卡片；切回“无”可恢复默认占位。",
     source: RENDER_ERROR_SOURCE,
@@ -201,16 +226,18 @@ const DEV_SOURCES: readonly SourceDefinition[] = [
   {
     id: "freeform",
     group: "dev",
+    sceneGroup: "basics",
     title: "空白编辑器",
     description: "从空源码开始，适合粘贴外部 wikitext 做临时复现。",
     source: "",
   },
 ];
 
-const BOUNDARY_SOURCES: readonly SourceDefinition[] = [
+const BOUNDARY_SOURCES: readonly SceneDefinition[] = [
   {
     id: "security",
     group: "boundary",
+    sceneGroup: "boundary",
     title: "安全拦截",
     description:
       "被拒绝的 FTP 外链、协议相对链接归一化，style 白名单保留，以及危险声明、事件属性与 id 的过滤。",
@@ -219,6 +246,7 @@ const BOUNDARY_SOURCES: readonly SourceDefinition[] = [
   {
     id: "crlf",
     group: "boundary",
+    sceneGroup: "boundary",
     title: "CRLF 归一化",
     description: "解析前把 LF 源码转换成 CRLF，验证库的归一化、range 与选区对齐。",
     source: CRLF_SOURCE,
@@ -227,6 +255,8 @@ const BOUNDARY_SOURCES: readonly SourceDefinition[] = [
   {
     id: "limits",
     group: "boundary",
+    sceneGroup: "boundary",
+    preset: { maxSourceLength: 800 },
     title: "解析上限",
     description: "源码约 2 KB；场景默认把“源码上限”设为 800，触发 SOURCE_TOO_LONG。",
     source: LIMITS_SOURCE,
@@ -234,21 +264,20 @@ const BOUNDARY_SOURCES: readonly SourceDefinition[] = [
   {
     id: "large",
     group: "boundary",
+    sceneGroup: "boundary",
     title: "大文档",
     description: "约 50 KB 合成文本，用于观察 Worker 解析耗时与编辑响应。",
     source: LARGE_SOURCE,
   },
 ];
 
-export const SOURCES: readonly SourceDefinition[] = [
+export const SOURCES: readonly SceneDefinition[] = [
   ...corpusSources,
   ...DEV_SOURCES,
   ...BOUNDARY_SOURCES,
 ];
 
-export const DEFAULT_SOURCE_ID = "basic";
-
 /** 读取输入源的初始文本；函数形式用于生成大文档。 */
-export function sourceText(source: SourceDefinition): string {
+export function sourceText(source: SceneDefinition): string {
   return typeof source.source === "function" ? source.source() : source.source;
 }

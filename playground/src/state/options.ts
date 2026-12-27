@@ -19,11 +19,7 @@ export const COMPONENTS_MODES = ["none", "demo", "throwing"] as const;
 type ComponentsMode = (typeof COMPONENTS_MODES)[number];
 
 export const DEFAULT_HEADING_PREFIX = "wikitext-heading-";
-const DEFAULT_HEADING_STRATEGY: WikitextHeadingIdStrategy = "instance";
 export const EXPANDED_DEPTH_OPTIONS = [0, 1, 2, 3, 4, 5] as const;
-
-/** 验收台展示用的节点上限；与库默认值一致，库调整时需同步。 */
-export const DEFAULT_MAX_NODES = 50_000;
 
 export interface PlaygroundOptions {
   parserConfig: ParserConfigKey;
@@ -44,6 +40,15 @@ export interface PlaygroundOptions {
   componentsMode: ComponentsMode;
 }
 
+export const SCENE_DEFAULTS = {
+  expandTemplates: false,
+  expandFallback: false,
+  linkResolver: false,
+  imageResolver: false,
+  componentsMode: "none",
+  maxSourceLength: undefined,
+} satisfies Partial<PlaygroundOptions>;
+
 export const DEFAULT_OPTIONS: PlaygroundOptions = {
   parserConfig: "mediawiki",
   pageName: "Playground",
@@ -51,14 +56,10 @@ export const DEFAULT_OPTIONS: PlaygroundOptions = {
   lang: "zh-CN",
   dir: "none",
   externalLinkTarget: "_blank",
-  headingIdStrategy: DEFAULT_HEADING_STRATEGY,
+  headingIdStrategy: "instance",
   headingIdPrefix: DEFAULT_HEADING_PREFIX,
   expandedDepth: 2,
-  expandTemplates: false,
-  expandFallback: false,
-  linkResolver: false,
-  imageResolver: false,
-  componentsMode: "none",
+  ...SCENE_DEFAULTS,
 };
 
 function readChoice<T extends string>(
@@ -68,107 +69,84 @@ function readChoice<T extends string>(
   fallback: T,
 ): T {
   const value = params.get(key);
-  return value !== null && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
+  return allowed.find((choice) => choice === value) ?? fallback;
 }
 
 export function parsePositiveInteger(value: string | null): number | undefined {
-  if (value === null || value.trim() === "") {
-    return undefined;
-  }
   const number = Number(value);
   return Number.isInteger(number) && number > 0 ? number : undefined;
 }
 
-function readPositiveInt(params: URLSearchParams, key: string): number | undefined {
-  return parsePositiveInteger(params.get(key));
+function readBoolean(value: string | null, fallback: boolean): boolean {
+  return value === null ? fallback : value === "1" || value === "true";
 }
 
-function readBoolean(params: URLSearchParams, key: string): boolean {
-  const value = params.get(key);
-  return value === "1" || value === "true";
-}
-
-function readDepth(params: URLSearchParams): number {
-  const value = params.get("depth");
-  if (value === null) {
-    return DEFAULT_OPTIONS.expandedDepth;
-  }
-  const number = Number(value);
-  const allowed = EXPANDED_DEPTH_OPTIONS as readonly number[];
-  return Number.isInteger(number) && allowed.includes(number)
-    ? number
-    : DEFAULT_OPTIONS.expandedDepth;
-}
-
-export function readOptions(params: URLSearchParams): PlaygroundOptions {
-  const maxSourceLength = readPositiveInt(params, "maxSource");
-  const maxNodeCount = readPositiveInt(params, "maxNodes");
+export function readOptions(
+  params: URLSearchParams,
+  defaults: PlaygroundOptions,
+): PlaygroundOptions {
+  const depth = Number(params.get("depth") ?? defaults.expandedDepth);
   return {
-    parserConfig: readChoice(params, "config", PARSER_CONFIG_KEYS, DEFAULT_OPTIONS.parserConfig),
-    pageName: params.get("page") ?? DEFAULT_OPTIONS.pageName,
-    ...(maxSourceLength === undefined ? {} : { maxSourceLength }),
-    ...(maxNodeCount === undefined ? {} : { maxNodeCount }),
-    labelLanguage: readChoice(params, "labels", LABEL_LANGUAGES, DEFAULT_OPTIONS.labelLanguage),
-    lang: readChoice(params, "lang", VIEW_LANGS, DEFAULT_OPTIONS.lang),
-    dir: readChoice(params, "dir", VIEW_DIRS, DEFAULT_OPTIONS.dir),
+    parserConfig: readChoice(params, "config", PARSER_CONFIG_KEYS, defaults.parserConfig),
+    pageName: params.get("page") ?? defaults.pageName,
+    // 显式空值表示已清除场景预设的上限。
+    maxSourceLength: params.has("maxSource")
+      ? parsePositiveInteger(params.get("maxSource"))
+      : defaults.maxSourceLength,
+    maxNodeCount: parsePositiveInteger(params.get("maxNodes")),
+    labelLanguage: readChoice(params, "labels", LABEL_LANGUAGES, defaults.labelLanguage),
+    lang: readChoice(params, "lang", VIEW_LANGS, defaults.lang),
+    dir: readChoice(params, "dir", VIEW_DIRS, defaults.dir),
     externalLinkTarget: readChoice(
       params,
       "target",
       EXTERNAL_LINK_TARGETS,
-      DEFAULT_OPTIONS.externalLinkTarget,
+      defaults.externalLinkTarget,
     ),
     headingIdStrategy: readChoice(
       params,
       "heading",
       HEADING_STRATEGIES,
-      DEFAULT_OPTIONS.headingIdStrategy,
+      defaults.headingIdStrategy,
     ),
-    headingIdPrefix: params.get("prefix") ?? DEFAULT_OPTIONS.headingIdPrefix,
-    expandedDepth: readDepth(params),
-    expandTemplates: readBoolean(params, "expand"),
-    expandFallback: readBoolean(params, "fallback"),
-    linkResolver: readBoolean(params, "link"),
-    imageResolver: readBoolean(params, "image"),
-    componentsMode: readChoice(
-      params,
-      "components",
-      COMPONENTS_MODES,
-      DEFAULT_OPTIONS.componentsMode,
-    ),
+    headingIdPrefix: params.get("prefix") ?? defaults.headingIdPrefix,
+    expandedDepth:
+      EXPANDED_DEPTH_OPTIONS.find((value) => value === depth) ?? defaults.expandedDepth,
+    expandTemplates: readBoolean(params.get("expand"), defaults.expandTemplates),
+    expandFallback: readBoolean(params.get("fallback"), defaults.expandFallback),
+    linkResolver: readBoolean(params.get("link"), defaults.linkResolver),
+    imageResolver: readBoolean(params.get("image"), defaults.imageResolver),
+    componentsMode: readChoice(params, "components", COMPONENTS_MODES, defaults.componentsMode),
   };
 }
 
-function writeIfChanged<T extends string | number>(
+export function writeOptions(
   params: URLSearchParams,
-  key: string,
-  value: T,
-  fallback: T,
+  options: PlaygroundOptions,
+  defaults: PlaygroundOptions,
 ): void {
-  if (value !== fallback) {
-    params.set(key, String(value));
+  function write(key: string, field: keyof PlaygroundOptions): void {
+    const value = options[field];
+    if (value === defaults[field]) {
+      params.delete(key);
+    } else {
+      params.set(key, String(value ?? ""));
+    }
   }
-}
-
-export function writeOptions(params: URLSearchParams, options: PlaygroundOptions): void {
-  writeIfChanged(params, "config", options.parserConfig, DEFAULT_OPTIONS.parserConfig);
-  writeIfChanged(params, "page", options.pageName, DEFAULT_OPTIONS.pageName);
-  if (options.maxSourceLength !== undefined) {
-    params.set("maxSource", String(options.maxSourceLength));
-  }
-  if (options.maxNodeCount !== undefined) {
-    params.set("maxNodes", String(options.maxNodeCount));
-  }
-  writeIfChanged(params, "labels", options.labelLanguage, DEFAULT_OPTIONS.labelLanguage);
-  writeIfChanged(params, "lang", options.lang, DEFAULT_OPTIONS.lang);
-  writeIfChanged(params, "dir", options.dir, DEFAULT_OPTIONS.dir);
-  writeIfChanged(params, "target", options.externalLinkTarget, DEFAULT_OPTIONS.externalLinkTarget);
-  writeIfChanged(params, "heading", options.headingIdStrategy, DEFAULT_OPTIONS.headingIdStrategy);
-  writeIfChanged(params, "prefix", options.headingIdPrefix, DEFAULT_OPTIONS.headingIdPrefix);
-  writeIfChanged(params, "depth", options.expandedDepth, DEFAULT_OPTIONS.expandedDepth);
-  // 场景开关显式写 0/1：关闭状态也要能通过刷新与分享保留。
+  write("config", "parserConfig");
+  write("page", "pageName");
+  write("maxSource", "maxSourceLength");
+  write("maxNodes", "maxNodeCount");
+  write("labels", "labelLanguage");
+  write("lang", "lang");
+  write("dir", "dir");
+  write("target", "externalLinkTarget");
+  write("heading", "headingIdStrategy");
+  write("prefix", "headingIdPrefix");
+  write("depth", "expandedDepth");
+  write("components", "componentsMode");
   params.set("expand", options.expandTemplates ? "1" : "0");
   params.set("fallback", options.expandFallback ? "1" : "0");
   params.set("link", options.linkResolver ? "1" : "0");
   params.set("image", options.imageResolver ? "1" : "0");
-  writeIfChanged(params, "components", options.componentsMode, DEFAULT_OPTIONS.componentsMode);
 }

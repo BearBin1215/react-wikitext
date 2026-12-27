@@ -1,53 +1,40 @@
+import { useMemo } from "react";
+import type { WikitextCompilationStatus } from "react-wikitext/expand";
 import type { WikitextParsedSnapshot } from "react-wikitext/ast";
 import { flattenNodes } from "react-wikitext/query";
 import type { WikitextRenderSnapshot } from "react-wikitext/hast";
 import type { ParserConfigKey } from "@pg/parse/configs";
-import type { ParseStats } from "@pg/parse/protocol";
-
-/** 状态栏、诊断与复现共用的一份展示事实。 */
-export interface StatusFacts {
-  mode: "source" | "dist";
-  executedInWorker: boolean;
-  durationMs?: number;
-  nodeCount?: number;
-  sourceLength: number;
-  configKey: ParserConfigKey;
-  parser?: string;
-  parserVersion?: string;
-  normalized: boolean;
-  warningCount: number;
-}
 
 interface StatusFactsInput {
-  mode: "source" | "dist";
   executedInWorker: boolean;
+  durationMs?: number;
   doc?: WikitextParsedSnapshot;
   prepared?: WikitextRenderSnapshot;
-  stats?: ParseStats;
+  expansion?: WikitextCompilationStatus;
   configKey: ParserConfigKey;
   sourceLength: number;
+  maxNodeCount?: number;
+  maxSourceLength: number;
 }
 
-/** 由会话派生一次，传给状态栏、诊断与复现，避免各自重新组装。 */
-export function buildStatusFacts({
-  mode,
-  executedInWorker,
-  doc,
-  prepared,
-  stats,
-  configKey,
-  sourceLength,
-}: StatusFactsInput): StatusFacts {
+export type StatusFacts = ReturnType<typeof useStatusFacts>;
+
+export function useStatusFacts({ doc, prepared, expansion, ...input }: StatusFactsInput) {
+  const nodeCount = useMemo(() => (doc ? flattenNodes(doc.ast).length : undefined), [doc]);
+  const records = useMemo(
+    () => doc?.graph.invocations.filter((call) => call.parentId === undefined) ?? [],
+    [doc],
+  );
   return {
-    mode,
-    executedInWorker,
-    ...(stats ? { durationMs: stats.durationMs } : {}),
-    ...(doc ? { nodeCount: flattenNodes(doc.ast).length } : {}),
-    sourceLength,
-    configKey,
-    ...(doc ? { parser: doc.meta.parser, parserVersion: doc.meta.parserVersion } : {}),
+    ...input,
+    mode: import.meta.env.MODE === "dist" ? "dist" : "source",
+    nodeCount,
+    parser: doc?.meta.parser,
+    parserVersion: doc?.meta.parserVersion,
     normalized: doc?.meta.sourceNormalized ?? false,
-    warningCount: (prepared?.diagnostics ?? doc?.diagnostics ?? []).length,
+    diagnostics: prepared?.diagnostics ?? doc?.diagnostics ?? [],
+    expansion,
+    records,
   };
 }
 

@@ -1,9 +1,7 @@
-import type { WikitextExpansionInfo } from "@pg/parse/protocol";
 import type { WikitextRenderSnapshot } from "react-wikitext/hast";
-import { DEFAULT_MAX_SOURCE_LENGTH, type WikitextParsedSnapshot } from "react-wikitext/parse";
+import type { WikitextParsedSnapshot } from "react-wikitext/parse";
 import {
   DEFAULT_HEADING_PREFIX,
-  DEFAULT_MAX_NODES,
   EXTERNAL_LINK_TARGETS,
   HEADING_STRATEGIES,
   parsePositiveInteger,
@@ -24,11 +22,6 @@ interface DiagnosticsPanelProps {
   onChange: (patch: Partial<PlaygroundOptions>) => void;
   onReset: () => void;
   parseSourceLength: number;
-  expansion?: WikitextExpansionInfo;
-}
-
-function limitValue(value: number | undefined): string {
-  return value === undefined ? "" : String(value);
 }
 
 export function DiagnosticsPanel({
@@ -42,10 +35,12 @@ export function DiagnosticsPanel({
   onChange,
   onReset,
   parseSourceLength,
-  expansion,
 }: DiagnosticsPanelProps) {
-  // prepare 的诊断已经包含解析诊断；优先展示完整的渲染侧诊断。
-  const diagnostics = prepared?.diagnostics ?? doc?.diagnostics ?? [];
+  const { diagnostics, records, expansion } = facts;
+  const failures = [
+    ["解析错误", error],
+    ["准备错误", prepareError],
+  ] as const;
   const rows: readonly [string, string][] = [
     ["运行模式", facts.mode],
     ["输入源", `${source.id}（${source.group}）`],
@@ -64,8 +59,8 @@ export function DiagnosticsPanel({
     ["诊断数", doc ? String(diagnostics.length) : "—"],
     ["解析耗时", formatDuration(facts.durationMs)],
     ["执行位置", formatExecution(facts.executedInWorker)],
-    ["源码上限", String(options.maxSourceLength ?? DEFAULT_MAX_SOURCE_LENGTH)],
-    ["节点上限", String(options.maxNodeCount ?? DEFAULT_MAX_NODES)],
+    ["源码上限", String(facts.maxSourceLength)],
+    ["节点上限", String(facts.maxNodeCount ?? "默认值")],
     [
       "准备结果",
       prepareError ? "失败" : prepared ? `成功（${prepared.headings.length} 标题）` : "—",
@@ -74,20 +69,16 @@ export function DiagnosticsPanel({
 
   return (
     <div className="pg-diagnostics" data-testid="pg-diagnostics">
-      {error ? (
-        <section className="pg-diagnostics__error" role="alert">
-          <h3>解析错误</h3>
-          <p className="pg-diagnostics__code">{error.code ?? error.name}</p>
-          <p>{error.message}</p>
-        </section>
-      ) : null}
-      {prepareError ? (
-        <section className="pg-diagnostics__error" role="alert">
-          <h3>准备错误</h3>
-          <p className="pg-diagnostics__code">{prepareError.code ?? prepareError.name}</p>
-          <p>{prepareError.message}</p>
-        </section>
-      ) : null}
+      {failures.map(
+        ([title, failure]) =>
+          failure && (
+            <section className="pg-diagnostics__error" role="alert" key={title}>
+              <h3>{title}</h3>
+              <p className="pg-diagnostics__code">{failure.code ?? failure.name}</p>
+              <p>{failure.message}</p>
+            </section>
+          ),
+      )}
 
       <section>
         <h3>解析诊断</h3>
@@ -106,60 +97,50 @@ export function DiagnosticsPanel({
       <section>
         <h3>诊断列表</h3>
         {diagnostics.length === 0 ? (
-          <p className="pg-note">没有解析或准备阶段的诊断。</p>
+          <p className="pg-note">没有诊断。</p>
         ) : (
           <ul className="pg-diagnostics__warnings">
-            {diagnostics.map((diagnostic) => (
-              <li key={`${diagnostic.stage}:${diagnostic.code}:${diagnostic.message}`}>
-                <code>{diagnostic.severity}</code> <code>{diagnostic.code}</code>{" "}
-                <span>{diagnostic.stage}</span>
-                <p>{diagnostic.message}</p>
-              </li>
-            ))}
+            {diagnostics.map(
+              ({ severity, code, stage, message, location, templateTitle }, index) => (
+                // oxlint-disable-next-line react/no-array-index-key -- 诊断可能完全相同，列表随快照整体更新，行内无状态。
+                <li key={index}>
+                  <code>{severity}</code> <code>{code}</code> <span>{stage}</span>{" "}
+                  {templateTitle && <span>{templateTitle} </span>}
+                  {location && (
+                    <code>
+                      {location.sourceId} [{location.start}, {location.end})
+                    </code>
+                  )}
+                  <p>{message}</p>
+                </li>
+              ),
+            )}
           </ul>
         )}
       </section>
 
       {expansion ? (
-        <>
-          <section>
-            <h3>展开记录</h3>
-            {expansion.records.length === 0 ? (
-              <p className="pg-note">没有参与展开或保留的顶层调用。</p>
-            ) : (
-              <ul className="pg-diagnostics__warnings">
-                {expansion.records.map((record) => (
-                  <li key={`${record.kind}:${record.originalRange[0]}:${record.name}`}>
-                    <code>{record.status}</code> <code>{record.kind}</code>{" "}
-                    <span>{record.name || "（未命名）"}</span>
-                    <p>
-                      原始 [{record.originalRange[0]}, {record.originalRange[1]}) → 展开 [
-                      {record.expandedRange[0]}, {record.expandedRange[1]})
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-          <section>
-            <h3>展开诊断（真实来源）</h3>
-            {expansion.diagnostics.length === 0 ? (
-              <p className="pg-note">没有展开阶段的诊断。</p>
-            ) : (
-              <ul className="pg-diagnostics__warnings">
-                {expansion.diagnostics.map((diagnostic) => (
-                  <li
-                    key={`${diagnostic.code}:${diagnostic.location?.start ?? ""}:${diagnostic.message}`}
-                  >
-                    <code>{diagnostic.severity}</code> <code>{diagnostic.code}</code>{" "}
-                    {diagnostic.templateTitle ? <span>{diagnostic.templateTitle}</span> : null}
-                    <p>{diagnostic.message}</p>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        </>
+        <section>
+          <h3>展开记录</h3>
+          {records.length === 0 ? (
+            <p className="pg-note">没有参与展开或保留的顶层调用。</p>
+          ) : (
+            <ul className="pg-diagnostics__warnings">
+              {records.map((record) => (
+                <li key={record.id}>
+                  <code>{record.status}</code> <code>{record.kind}</code>{" "}
+                  <span>{record.name || "（未命名）"}</span>
+                  <p>
+                    原始 [{record.start}, {record.end}) → 展开{" "}
+                    {record.outputs.length
+                      ? record.outputs.map(({ start, end }) => `[${start}, ${end})`).join("、")
+                      : "无输出"}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       ) : null}
 
       <details className="pg-advanced" data-testid="pg-advanced">
@@ -189,8 +170,8 @@ export function DiagnosticsPanel({
               <input
                 type="number"
                 min={1}
-                placeholder={String(DEFAULT_MAX_NODES)}
-                value={limitValue(options.maxNodeCount)}
+                placeholder={String(facts.maxNodeCount ?? "默认值")}
+                value={options.maxNodeCount ?? ""}
                 onChange={(event) =>
                   onChange({ maxNodeCount: parsePositiveInteger(event.target.value) })
                 }
