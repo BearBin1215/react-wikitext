@@ -5,8 +5,8 @@ import { resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import { flattenNodes } from "@/ast";
+import { expect, it } from "vitest";
+import { flattenNodes, type WikitextParsedSnapshot } from "@/ast";
 import { createTemplateTableProvider } from "@/expand";
 import type { WikitextStageName, WikitextStageSink } from "@/instrumentation";
 import {
@@ -19,6 +19,7 @@ import { WikitextView } from "@/view";
 import { compileWikitext } from "../helpers/expand";
 import { buildFixture } from "../helpers/fixtures";
 import { MINIMUM_CONFIG, ZH_CONFIG } from "../helpers/configs";
+import { costSummary, measureCosts } from "./costs";
 import { deepInputCases, measureDeepInput } from "./deep-inputs";
 
 const OUTPUT_DIR = resolve("test-results/bench");
@@ -36,15 +37,7 @@ interface StageResult {
   readonly p75: number;
 }
 
-interface ProfiledMeasurement {
-  readonly total: StageResult;
-  readonly phases: Readonly<Record<string, StageResult>>;
-}
-
 function quantile(sorted: readonly number[], fraction: number): number {
-  if (sorted.length === 1) {
-    return sorted[0]!;
-  }
   const position = (sorted.length - 1) * fraction;
   const lower = Math.floor(position);
   const upper = Math.ceil(position);
@@ -62,54 +55,43 @@ function summarize(samples: readonly number[]): StageResult {
   };
 }
 
-async function measure(run: () => unknown | Promise<unknown>): Promise<StageResult> {
+/** 预热时不传样本编号，避免将预热阶段的耗时计入结果。 */
+async function measure(run: (sample?: number) => unknown): Promise<StageResult> {
   for (let index = 0; index < WARMUP; index++) {
     await run();
   }
   const samples: number[] = [];
   for (let index = 0; index < SAMPLES; index++) {
     const started = performance.now();
-    await run();
+    await run(index);
     samples.push(performance.now() - started);
   }
   return summarize(samples);
 }
 
-/**
- * 同时记录总耗时与阶段耗时。
- *
- * 阶段由 `src/instrumentation.ts` 的 sink 上报；未执行的阶段补 0 样本，
- * 让报告与校验器对每个阶段都拿到固定数量的样本。
- */
-async function measureProfiled(
-  run: (sink: WikitextStageSink | undefined) => unknown | Promise<unknown>,
-): Promise<ProfiledMeasurement> {
-  for (let index = 0; index < WARMUP; index++) {
-    await run(undefined);
-  }
-  const totals: number[] = [];
+/** 同一阶段可能执行多次，按样本编号累加，未执行的阶段保留 0。 */
+async function measureProfiled(run: (sink?: WikitextStageSink) => unknown) {
   const phaseSamples = new Map<WikitextStageName, number[]>();
-  for (let index = 0; index < SAMPLES; index++) {
-    const collected = new Map<WikitextStageName, number>();
-    const started = performance.now();
-    await run((stage, durationMs) => {
-      collected.set(stage, (collected.get(stage) ?? 0) + durationMs);
+  const total = await measure((index) => {
+    if (index === undefined) return run();
+    return run((stage, durationMs) => {
+      let samples = phaseSamples.get(stage);
+      if (!samples) {
+        samples = Array<number>(SAMPLES).fill(0);
+        phaseSamples.set(stage, samples);
+      }
+      samples[index] = samples[index]! + durationMs;
     });
-    totals.push(performance.now() - started);
-    for (const [stage, durationMs] of collected) {
-      const samples = phaseSamples.get(stage) ?? [];
-      samples.push(durationMs);
-      phaseSamples.set(stage, samples);
-    }
-  }
+  });
   const phases: Record<string, StageResult> = {};
   for (const [stage, samples] of phaseSamples) {
-    while (samples.length < SAMPLES) {
-      samples.push(0);
-    }
     phases[stage] = summarize(samples);
   }
-  return { total: summarize(totals), phases };
+  return { total, phases };
+}
+
+function topLevelCalls({ graph }: WikitextParsedSnapshot): number {
+  return graph.invocations.filter((call) => call.parentId === undefined).length;
 }
 
 function countTreeNodes(node: unknown): number {
@@ -175,31 +157,15 @@ async function main(): Promise<void> {
     ),
   ].join("\n\n");
 
-  const templates: Record<string, string> = {
-    "Template:Left": "| {{{1}}} || {{{2}}}\n|-\n",
-    "Template:Right": "| {{{1}}} || {{{2}}}\n|-\n",
-    "Template:Nested": "{{Left|a|{{Right|b|c}}}}",
-    "Template:List": "* {{{1}}}\n* {{{2}}}\n",
-  };
-  const repeated = `${"{{Nested}}".repeat(100)}\n${"{{List|x|y}}".repeat(100)}`;
-  const deepTemplates = Object.fromEntries(
-    Array.from({ length: 12 }, (_, index) => [
-      `Template:D${index}`,
-      index === 11 ? "end" : `{{D${index + 1}}}`,
-    ]),
-  );
-  const degraded = "{{Missing}} and {{#if:a|b}}";
-
   const fixtures: FixtureReport[] = [];
 
   const article = parser.parse(articleSource, { pageName: "Bench article" });
   const articlePrepared = prepareWikitext(article);
-  const articlePrepare = await measureProfiled((sink) => {
-    const prepared = prepareWikitext(article, sink === undefined ? {} : { profile: sink });
+  const articlePrepare = await measureProfiled((profile) => {
+    const prepared = prepareWikitext(article, { profile });
     if (prepared.hast.children.length === 0) {
       throw new Error("empty prepared document");
     }
-    return prepared;
   });
   const serializedArticle = serializeWikitextRenderSnapshot(articlePrepared);
   const articleStages = await measureParserStages(parser, articleSource, "Bench article");
@@ -256,6 +222,13 @@ async function main(): Promise<void> {
   ).join(" ");
   for (const fixture of [
     {
+      name: "dense-categories",
+      source: "a" + "\n<!-- c --> [[Category:X]]".repeat(2_400) + "\nb",
+      summary: "2400 categories interleaved with whitespace and comments",
+      pageName: "Bench categories",
+      config: ZH_CONFIG,
+    },
+    {
       name: "syntax-wide-links",
       source: Array.from({ length: 2_400 }, (_, index) => `[[Item ${index}|label]]`).join(" "),
       summary: "2400 sibling links with repeated labels",
@@ -287,7 +260,7 @@ async function main(): Promise<void> {
       degraded: false,
       sourceChars: fixture.source.length,
       sourceSummary: fixture.summary,
-      ...(await measureParserStages(instance, fixture.source, "Bench syntax")),
+      ...(await measureParserStages(instance, fixture.source, fixture.pageName ?? "Bench syntax")),
     });
   }
 
@@ -313,7 +286,6 @@ async function main(): Promise<void> {
     },
   });
 
-  // 模板表在每次采样内都会复制一次；用 1000 条记录把复制成本单独列出来。
   const largeTable = Object.fromEntries(
     Array.from({ length: 1_000 }, (_, index) => [`Template:T${index}`, `body ${index} {{{1|}}}`]),
   );
@@ -331,26 +303,30 @@ async function main(): Promise<void> {
     },
   });
 
-  const expandRepeated = await measureProfiled((sink) =>
-    compileWikitext(repeated, {
-      parser,
-      templates,
-      ...(sink === undefined ? {} : { profile: sink }),
-    }),
-  );
-  const expandRepeatedRun = await compileWikitext(repeated, { parser, templates });
-  expect(expandRepeatedRun.status).toBe("complete");
-  fixtures.push({
+  const repeated = {
     name: "expand-repeated",
+    source: `${"{{Nested}}".repeat(100)}\n${"{{List|x|y}}".repeat(100)}`,
+    templates: {
+      "Template:Left": "| {{{1}}} || {{{2}}}\n|-\n",
+      "Template:Right": "| {{{1}}} || {{{2}}}\n|-\n",
+      "Template:Nested": "{{Left|a|{{Right|b|c}}}}",
+      "Template:List": "* {{{1}}}\n* {{{2}}}\n",
+    },
+  };
+  const runRepeated = (profile?: WikitextStageSink) =>
+    compileWikitext(repeated.source, { parser, templates: repeated.templates, profile });
+  const expandRepeated = await measureProfiled(runRepeated);
+  const repeatedResult = await runRepeated();
+  expect(repeatedResult.status).toBe("complete");
+  fixtures.push({
+    name: repeated.name,
     kind: "expand",
     degraded: false,
-    sourceChars: repeated.length,
+    sourceChars: repeated.source.length,
     sourceSummary: "100 repeated nested template calls plus 100 list calls",
     nodeCounts: {
-      records: expandRepeatedRun.snapshot.graph.invocations.filter(
-        (call) => call.parentId === undefined,
-      ).length,
-      expandedChars: expandRepeatedRun.snapshot.source.length,
+      records: topLevelCalls(repeatedResult.snapshot),
+      expandedChars: repeatedResult.snapshot.source.length,
     },
     stages: {
       expand: expandRepeated.total,
@@ -360,54 +336,54 @@ async function main(): Promise<void> {
     },
   });
 
-  const expandNested = await compileWikitext("{{D0}}", {
-    parser,
-    templates: deepTemplates,
-  });
+  const nested = {
+    name: "expand-nested",
+    source: "{{D0}}",
+    templates: Object.fromEntries(
+      Array.from({ length: 12 }, (_, index) => [
+        `Template:D${index}`,
+        index === 11 ? "end" : `{{D${index + 1}}}`,
+      ]),
+    ),
+  };
+  const runNested = () => compileWikitext(nested.source, { parser, templates: nested.templates });
+  const expandNested = await runNested();
   expect(expandNested.snapshot.source).toBe("end");
   fixtures.push({
-    name: "expand-nested",
+    name: nested.name,
     kind: "expand",
     degraded: false,
-    sourceChars: "{{D0}}".length,
+    sourceChars: nested.source.length,
     sourceSummary: "12-level nested template calls",
-    nodeCounts: {
-      records: expandNested.snapshot.graph.invocations.filter((call) => call.parentId === undefined)
-        .length,
-    },
-    stages: {
-      expand: await measure(() =>
-        compileWikitext("{{D0}}", {
-          parser,
-          templates: deepTemplates,
-        }),
-      ),
-    },
+    nodeCounts: { records: topLevelCalls(expandNested.snapshot) },
+    stages: { expand: await measure(runNested) },
   });
 
-  const expandDegraded = await compileWikitext(degraded, { parser });
-  expect(expandDegraded.status).toBe("partial");
-  fixtures.push({
-    name: "expand-degraded",
-    kind: "expand",
-    degraded: true,
-    sourceChars: degraded.length,
-    sourceSummary: "missing template and unsupported parser function",
-    nodeCounts: {
-      records: expandDegraded.snapshot.graph.invocations.filter(
-        (call) => call.parentId === undefined,
-      ).length,
-      diagnostics: expandDegraded.snapshot.diagnostics.length,
-    },
-    stages: {
-      expand: await measure(async () => {
-        const result = await compileWikitext(degraded, { parser });
-        if (result.status !== "partial") {
-          throw new Error(`unexpected expanded status: ${result.status}`);
-        }
-      }),
-    },
-  });
+  async function measurePartial(name: string, source: string, sourceSummary: string) {
+    const run = async () => {
+      const result = await compileWikitext(source, { parser });
+      if (result.status !== "partial") throw new Error(name + " expected partial expansion");
+      return result;
+    };
+    const { snapshot } = await run();
+    fixtures.push({
+      name,
+      kind: "expand",
+      degraded: true,
+      sourceChars: source.length,
+      sourceSummary,
+      nodeCounts: {
+        records: topLevelCalls(snapshot),
+        diagnostics: snapshot.diagnostics.length,
+      },
+      stages: { expand: await measure(run) },
+    });
+  }
+  await measurePartial(
+    "expand-degraded",
+    "{{Missing}} and {{#if:a|b}}",
+    "missing template and conditional",
+  );
 
   // 规模统计覆盖整个矩阵，重复计时各选一组中等深度输入。
   const deepInputs = [];
@@ -425,18 +401,43 @@ async function main(): Promise<void> {
         stages: {
           compile: await measure(() => parser.compile(input.source)),
           parse: await measure(() => parser.parse(input.source)),
+          retainSyntax: await measure(() => parser.parse(input.source, { retainSyntax: true })),
         },
       });
+      await measurePartial("expand-" + input.name, input.source, "default limits, no templates");
     }
   }
 
+  const costs = await measureCosts(parser, [
+    ...deepInputCases,
+    {
+      name: "article-20k",
+      source: articleSource,
+      templates: {
+        "Template:Infobox": "{{{name}}} {{{value}}}",
+        "Template:Nested": "{{{x}}}",
+      },
+    },
+    nested,
+    repeated,
+    {
+      name: "expand-dynamic",
+      source: "{{A{{Suffix}}|{{B}}}}",
+      templates: {
+        "Template:Suffix": "name",
+        "Template:Aname": "{{{1}}}{{{1}}}",
+        "Template:B": "b",
+      },
+    },
+  ]);
   const packageJson = JSON.parse(readFileSync("package.json", "utf8")) as {
     name: string;
     version: string;
   };
 
+  const processors = cpus();
   const report = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     generatedAt: new Date().toISOString(),
     package: { name: packageJson.name, version: packageJson.version },
     git: {
@@ -448,14 +449,15 @@ async function main(): Promise<void> {
       platform: platform(),
       release: release(),
       arch: arch(),
-      cpu: cpus()[0]?.model ?? "unknown",
-      cpus: cpus().length,
+      cpu: processors[0]?.model ?? "unknown",
+      cpus: processors.length,
       totalMemoryMb: Math.round(totalmem() / 1024 / 1024),
     },
     parser: { name: parser.name, version: parser.version },
     sampling: { warmup: WARMUP, samples: SAMPLES, unit: "ms" },
     fixtures,
     deepInputs,
+    costs,
   };
 
   writeFileSync(REPORT_PATH, `${JSON.stringify(report, null, 2)}\n`);
@@ -510,14 +512,9 @@ async function main(): Promise<void> {
       `| ${row.name} | ${row.sourceChars} | ${row.semanticNodes} | ${row.semanticIdChars} | ${row.originSyntaxIdChars} | ${row.semanticTemplateNameChars} | ${row.displayNameChars} | ${row.parsedJsonBytes} |`,
     );
   }
+  lines.push(...costSummary(costs));
   writeFileSync(SUMMARY_PATH, `${lines.join("\n")}\n`);
   console.log(`Benchmark report written to ${REPORT_PATH}`);
 }
 
-describe("performance report", () => {
-  it(
-    "measures compile, build, parse, prepare, render and expand and writes a report",
-    main,
-    600_000,
-  );
-});
+it("measures compile, build, parse, prepare, render and expand and writes a report", main);

@@ -10,6 +10,8 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    pool: "forks",
+    execArgv: ["--expose-gc"],
     include: ["tests/performance/report.measure.ts"],
     testTimeout: 600_000,
   },

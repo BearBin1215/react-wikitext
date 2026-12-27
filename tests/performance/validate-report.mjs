@@ -9,6 +9,13 @@ function fail(message) {
   process.exit(1);
 }
 
+function checkCounts(record, keys, label, minimum = 0) {
+  for (const key of keys) {
+    if (!Number.isSafeInteger(record?.[key]) || record[key] < minimum)
+      fail(`invalid ${label}.${key}`);
+  }
+}
+
 let report;
 try {
   report = JSON.parse(readFileSync(REPORT, "utf8"));
@@ -16,7 +23,7 @@ try {
   fail(`cannot read ${REPORT}: ${error instanceof Error ? error.message : String(error)}`);
 }
 
-if (report.schemaVersion !== 1) {
+if (report.schemaVersion !== 2) {
   fail(`unexpected schemaVersion ${report.schemaVersion}`);
 }
 for (const section of ["package", "git", "environment", "parser", "sampling", "fixtures"]) {
@@ -34,11 +41,12 @@ if (!report.git.commit) {
   fail("missing commit identity");
 }
 
+const syntaxStages = ["compile", "build"];
+const deepStages = ["compile", "parse", "retainSyntax"];
 const required = {
   "article-20k": [
     "parse",
-    "compile",
-    "build",
+    ...syntaxStages,
     "prepare",
     "prepare-clone",
     "prepare-plugin",
@@ -49,13 +57,16 @@ const required = {
     "restore",
     "render",
   ],
-  "dense-lists": ["parse", "compile", "build"],
-  "syntax-wide-links": ["compile", "build"],
-  "syntax-empty-parameters": ["compile", "build"],
-  "syntax-file-aliases": ["compile", "build"],
-  "syntax-file-parameters": ["compile", "build"],
-  "deep-parameters-150": ["compile", "parse"],
-  "deep-name-200-10000": ["compile", "parse"],
+  "dense-lists": ["parse", ...syntaxStages],
+  "dense-categories": syntaxStages,
+  "syntax-wide-links": syntaxStages,
+  "syntax-empty-parameters": syntaxStages,
+  "syntax-file-aliases": syntaxStages,
+  "syntax-file-parameters": syntaxStages,
+  "deep-parameters-150": deepStages,
+  "deep-name-200-10000": deepStages,
+  "expand-deep-parameters-150": ["expand"],
+  "expand-deep-name-200-10000": ["expand"],
   "tables-references": ["prepare"],
   "provider-table-1k": ["copy"],
   "expand-repeated": [
@@ -72,7 +83,13 @@ const required = {
   "expand-nested": ["expand"],
   "expand-degraded": ["expand"],
 };
-const byName = new Map(report.fixtures.map((fixture) => [fixture.name, fixture]));
+const byName = new Map();
+for (const fixture of report.fixtures) {
+  const { name, degraded } = fixture;
+  if (degraded !== (name === "expand-degraded" || name.startsWith("expand-deep-")))
+    fail("incorrect degradation flag for " + name);
+  byName.set(name, fixture);
+}
 for (const [name, stages] of Object.entries(required)) {
   const fixture = byName.get(name);
   if (!fixture) {
@@ -107,13 +124,6 @@ for (const [name, stages] of Object.entries(required)) {
     fail(`fixture ${name} has no semantic node count`);
   }
 }
-const degraded = byName.get("expand-degraded");
-if (!degraded || degraded.degraded !== true) {
-  fail("degraded fixture must be marked explicitly");
-}
-if (!report.fixtures.some((fixture) => fixture.degraded === false)) {
-  fail("no successful fixture recorded");
-}
 
 if (!Array.isArray(report.deepInputs)) {
   fail("missing deep input sizes");
@@ -144,21 +154,111 @@ for (const [depth, innerChars] of [
   ) {
     fail(`invalid nameParts sizes for ${name}`);
   }
-  for (const key of [
-    "syntaxNodes",
-    "syntaxIdChars",
-    "syntaxTemplateNameChars",
-    "syntaxJsonBytes",
-    "semanticNodes",
-    "semanticIdChars",
-    "originSyntaxIdChars",
-    "semanticTemplateNameChars",
-    "displayNameChars",
-    "parsedJsonBytes",
-  ]) {
-    if (!Number.isSafeInteger(row[key]) || row[key] <= 0) {
-      fail(`invalid size ${name}.${key}`);
+  checkCounts(
+    row,
+    [
+      "syntaxNodes",
+      "syntaxIdChars",
+      "syntaxTemplateNameChars",
+      "syntaxJsonBytes",
+      "semanticNodes",
+      "semanticIdChars",
+      "originSyntaxIdChars",
+      "semanticTemplateNameChars",
+      "displayNameChars",
+      "parsedJsonBytes",
+    ],
+    "size " + name,
+    1,
+  );
+}
+
+if (!Array.isArray(report.costs)) fail("missing cost observations");
+const costRows = new Map(report.costs.map((row) => [row.name + "/" + row.mode, row]));
+if (costRows.size !== report.costs.length) fail("duplicate cost observations");
+for (const name of [
+  ...sizes.keys(),
+  "article-20k",
+  "expand-nested",
+  "expand-repeated",
+  "expand-dynamic",
+]) {
+  const deep = sizes.get(name);
+  for (const mode of ["compile", "parse", "retainSyntax", "expand"]) {
+    const label = name + "/" + mode;
+    const row = costRows.get(label);
+    checkCounts(row, ["scans", "ranges", "markers", "separators", "pairLookups"], label, 1);
+    checkCounts(row, ["positions"], label);
+    const { heap, expansion } = row;
+    checkCounts(heap, ["start", "end", "peak", "afterGc", "jsonBytes"], label, 1);
+    checkCounts(heap, ["collections", "reclaimed", "allocatedEstimate"], label);
+    const boundaryPeak = Math.max(heap.start, heap.end);
+    if (heap.peak < boundaryPeak) fail("invalid peak in " + label);
+    if (!heap.collections && (heap.peak !== boundaryPeak || heap.reclaimed))
+      fail("inconsistent heap readings without GC in " + label);
+    if (heap.allocatedEstimate !== Math.max(0, heap.end - heap.start + heap.reclaimed))
+      fail("inconsistent allocation estimate in " + label);
+    if (mode !== "expand") {
+      if (expansion || row.scans !== 1) fail("unexpected extra work in " + label);
+      const nodes = deep?.syntaxNodes ?? byName.get(name)?.nodeCounts.syntax;
+      if (mode === "parse" ? row.positions !== 0 : nodes && row.positions !== nodes)
+        fail("unexpected position count in " + label);
+      if (deep && mode === "compile" && heap.jsonBytes !== deep.syntaxJsonBytes)
+        fail("mismatched syntax size in " + label);
+      if (deep && mode === "parse" && heap.jsonBytes !== deep.parsedJsonBytes)
+        fail("mismatched snapshot size in " + label);
+      if (deep && mode === "retainSyntax" && heap.jsonBytes <= deep.parsedJsonBytes)
+        fail("missing retained syntax in " + label);
+      continue;
     }
+    if (expansion?.status !== (deep ? "partial" : "complete"))
+      fail("unexpected expansion status in " + label);
+    checkCounts(expansion, ["batches"], label);
+    checkCounts(
+      expansion,
+      [
+        "buffers",
+        "rounds",
+        "evaluatedCalls",
+        "finalCalls",
+        "finalMarks",
+        "piecesAppended",
+        "marksAppended",
+        "piecesTagged",
+        "marksTagged",
+      ],
+      label,
+      1,
+    );
+    if (
+      expansion.rounds !== expansion.batches + 1 ||
+      expansion.evaluatedCalls < expansion.finalCalls ||
+      expansion.marksAppended < expansion.finalMarks
+    )
+      fail("incomplete work counts in " + label);
+    let scans = 0;
+    for (const role of ["page", "template", "title", "final"]) {
+      const usage = expansion.programs?.[role];
+      checkCounts(usage, ["programs", "nodes", "rangesRead", "positionsRead"], label + "/" + role);
+      if (usage.nodes < Math.max(usage.programs, usage.rangesRead, usage.positionsRead))
+        fail("invalid program usage in " + label);
+      scans += usage.programs;
+    }
+    const { page, title, final } = expansion.programs;
+    if (
+      row.scans !== scans ||
+      page.programs !== 1 ||
+      final.programs !== 1 ||
+      !page.rangesRead ||
+      !final.rangesRead
+    )
+      fail("incomplete program counts in " + label);
+    if (name === "expand-dynamic" && !title.programs) fail("missing dynamic name compilation");
+    if (
+      name === "expand-nested" &&
+      (expansion.finalCalls !== 12 || expansion.batches !== 12 || expansion.evaluatedCalls <= 12)
+    )
+      fail("missing chain observations");
   }
 }
 
@@ -169,5 +269,5 @@ try {
 }
 
 console.log(
-  `Benchmark report valid: ${report.fixtures.length} fixtures, ${report.sampling.samples} samples, node ${report.environment.node}.`,
+  `Benchmark report valid: ${report.fixtures.length} fixtures, ${report.sampling.samples} samples per stage, ${report.costs.length} cost observations, node ${report.environment.node}.`,
 );
