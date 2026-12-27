@@ -2,17 +2,12 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { collectErrors } from "./errors";
 
 const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const EVIDENCE_DIR = resolve("test-results/a11y");
 
-/**
- * axe 无法自动判定、需要人工复核的项目。新增条目必须先给出理由，
- * 不允许用“忽略全部 incomplete”代替逐项归类。
- *
- * color-contrast 涉及三类目标：引用上标/回链只含 `[N]`/`↑`，浮动 table-caption
- * 与周围元素重叠，AST 折叠控件只含 `+`/`−`；axe 都无法可靠计算前景色。
- */
+// 对 axe 无法自动判断的项目逐项记录人工复核依据。
 const CLASSIFIED_INCOMPLETE: Readonly<Record<string, string>> = {
   "color-contrast":
     "引用符号、浮动 table-caption 与 AST 折叠符号的绘制上下文使 axe 无法可靠判断对比度，需人工核对对应主题中的前景色和背景色。",
@@ -32,21 +27,6 @@ interface Focused {
   readonly tocLink: boolean;
   readonly referenceLink: boolean;
   readonly tocToggle: boolean;
-}
-
-function collectErrors(page: Page): string[] {
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
-  page.on("console", (message) => {
-    // 错误边界场景会主动抛出 fixture failure；React 会把它打到 console，属于预期输入。
-    if (message.type() === "error" && !message.text().includes("fixture failure")) {
-      errors.push(`console: ${message.text()}`);
-    }
-  });
-  page.on("requestfailed", (request) => {
-    errors.push(`requestfailed: ${request.url()} ${request.failure()?.errorText ?? ""}`);
-  });
-  return errors;
 }
 
 async function scan(page: Page, name: string): Promise<void> {
@@ -313,7 +293,7 @@ test.describe("@a11y", () => {
   });
 
   test("render errors appear in a live alert after client interaction", async ({ page }) => {
-    const errors = collectErrors(page);
+    const errors = collectErrors(page, /fixture failure/u);
     await page.goto("/a11y/");
     await expect(page.getByRole("alert")).toHaveCount(0);
     await page.getByRole("button", { name: "Trigger render error" }).click();

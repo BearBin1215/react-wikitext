@@ -60,23 +60,28 @@ assert.equal("AstTree" in rootModule, false);
 assert.equal("expandWikitext" in expand, false);
 assert.equal(typeof expand.createWikitextCompiler, "function");
 assert.equal(typeof expand.createTemplateTableProvider, "function");
-const compiler = expand.createWikitextCompiler({
-  parser: parseApi.createWikiparser(),
-  provider: expand.createTemplateTableProvider({
-    key: "consumer",
-    revision: "v1",
-    templates: { "Template:T": "hello" },
+const require = createRequire(import.meta.url);
+await Promise.all(
+  [parseApi, require("react-wikitext/parse")].map(async (parserApi) => {
+    const compiler = expand.createWikitextCompiler({
+      parser: parserApi.createWikiparser(),
+      provider: expand.createTemplateTableProvider({
+        key: "consumer",
+        revision: "v1",
+        templates: { "Template:T": "hello" },
+      }),
+    });
+    const compilation = await compiler.compile({
+      key: "page",
+      revision: "1",
+      text: "{{T}} {{#expr:2e3}} {{#titleparts:帮助:hello_world/x|1}}",
+    });
+    assert.equal(compilation.snapshot.source, "hello 2000 Help:Hello world");
+    assert.equal(compilation.status, "complete");
+    assert.equal(compilation.snapshot.graph.sources.length > 0, true);
+    await compiler.dispose();
   }),
-});
-const compilation = await compiler.compile({
-  key: "page",
-  revision: "1",
-  text: "{{T}} {{#expr:2e3}}",
-});
-assert.equal(compilation.snapshot.source, "hello 2000");
-assert.equal(compilation.status, "complete");
-assert.equal(compilation.snapshot.graph.sources.length > 0, true);
-await compiler.dispose();
+);
 
 const document = parseApi.parseWikitext("== Head ==\n[[A|label]]");
 assert.equal(document.ast.type, "root");
@@ -88,7 +93,6 @@ const prepared = hast.prepareWikitext(document);
 assert.equal(prepared.headings[0]?.id, "Head");
 assert.equal(hast.sanitizeHref("javascript:alert(1)"), null);
 
-const require = createRequire(import.meta.url);
 const unified = require("react-wikitext/unified");
 assert.equal(typeof unified.createWikitextProcessor, "function");
 assert.equal(unified.wikitextParse, undefined);

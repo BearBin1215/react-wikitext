@@ -25,7 +25,7 @@ const MIME = {
   ".map": "application/json; charset=utf-8",
 };
 
-async function respond(response, status, body, type = "text/plain; charset=utf-8") {
+function respond(response, status, body, type = "text/plain; charset=utf-8") {
   response.writeHead(status, { "content-type": type, "cache-control": "no-store" });
   response.end(body);
 }
@@ -33,24 +33,21 @@ async function respond(response, status, body, type = "text/plain; charset=utf-8
 const server = createServer(async (request, response) => {
   const url = new URL(request.url ?? "/", `http://${request.headers.host ?? "localhost"}`);
   if (url.pathname === "/health") {
-    await respond(response, 200, "ok");
-    return;
+    return respond(response, 200, "ok");
   }
 
   const prefix = Object.keys(ROUTES).find(
     (route) => url.pathname === route || url.pathname.startsWith(`${route}/`),
   );
   if (!prefix) {
-    await respond(response, 404, `No consumer site for ${url.pathname}`);
-    return;
+    return respond(response, 404, `No consumer site for ${url.pathname}`);
   }
 
   const base = ROUTES[prefix];
   const relative = decodeURIComponent(url.pathname.slice(prefix.length)).replace(/^\/+/u, "");
   let file = resolve(base, relative || "index.html");
   if (!file.startsWith(resolve(base))) {
-    await respond(response, 403, "Forbidden");
-    return;
+    return respond(response, 403, "Forbidden");
   }
 
   try {
@@ -59,14 +56,14 @@ const server = createServer(async (request, response) => {
       file = join(file, "index.html");
     }
     const content = await readFile(file);
-    await respond(
+    respond(
       response,
       200,
       content,
       MIME[extname(file).toLowerCase()] ?? "application/octet-stream",
     );
   } catch {
-    await respond(response, 404, `Missing asset: ${url.pathname}`);
+    respond(response, 404, `Missing asset: ${url.pathname}`);
   }
 });
 

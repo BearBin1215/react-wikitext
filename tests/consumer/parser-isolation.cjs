@@ -12,6 +12,12 @@ function entrySources(files = Object.keys(require.cache)) {
 }
 
 exports.entrySources = entrySources;
+exports.includesReact = function includesReact() {
+  return Object.keys(require.cache).some((file) =>
+    /[/\\]node_modules[/\\]react(?:-dom)?[/\\]/u.test(file),
+  );
+};
+
 exports.includesParser = function includesParser(files) {
   return entrySources(files).some((source) =>
     /(?:^|\/)src\/parser\/(?:scanner\/|default\.ts$)/u.test(source),

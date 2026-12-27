@@ -1,38 +1,17 @@
-import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-
-const dist = fileURLToPath(new URL("./dist-webpack", import.meta.url));
-
-class ViewPagePlugin {
-  apply(compiler) {
-    compiler.hooks.afterEmit.tap("ViewPagePlugin", () => {
-      writeFileSync(
-        `${dist}/index.html`,
-        `<!doctype html>
-<html lang="en">
-  <head><meta charset="utf-8" /><title>react-wikitext webpack view-only consumer</title></head>
-  <body>
-    <div id="root"></div>
-    <script src="./bundle.js"></script>
-  </body>
-</html>
-`,
-      );
-    });
-  }
-}
+import { ConsumerPagesPlugin } from "../webpack/pages.mjs";
 
 export default {
   mode: "production",
   devtool: false,
   target: "web",
   context: fileURLToPath(new URL(".", import.meta.url)),
-  entry: "./main.js",
+  entry: { index: "./main.js" },
   resolve: {
     tsconfig: false,
   },
   output: {
-    path: dist,
+    path: fileURLToPath(new URL("./dist-webpack", import.meta.url)),
     filename: "bundle.js",
     clean: true,
   },
@@ -42,6 +21,6 @@ export default {
   optimization: {
     minimize: true,
   },
-  plugins: [new ViewPagePlugin()],
+  plugins: [new ConsumerPagesPlugin()],
   stats: "errors-warnings",
 };

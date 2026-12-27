@@ -1,22 +1,13 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
+import { collectErrors } from "./errors";
 
 const OUT = resolve("test-results/budget");
 
 test.describe("@budget", () => {
   test("omitted fillers keep real content and avoid horizontal overflow", async ({ page }) => {
-    const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
-    page.on("console", (message) => {
-      if (message.type() === "error") {
-        errors.push(`console: ${message.text()}`);
-      }
-    });
-    page.on("requestfailed", (request) => {
-      errors.push(`requestfailed: ${request.url()} ${request.failure()?.errorText ?? ""}`);
-    });
-
+    const errors = collectErrors(page);
     await page.goto("/budget/");
     await expect(page.locator("table").first()).toBeVisible();
 

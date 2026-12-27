@@ -1,19 +1,10 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { collectErrors } from "./errors";
 
 function stylesheet(entry = "styles.css"): string {
   return readFileSync(resolve("dist", entry), "utf8");
-}
-
-function collectErrors(page: Page): string[] {
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
-  });
-  page.on("requestfailed", (request) => errors.push(request.url()));
-  return errors;
 }
 
 function fixture(): string {

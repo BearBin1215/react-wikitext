@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { entrySources } from "./parser-isolation.cjs";
+import { entrySources, includesReact } from "./parser-isolation.cjs";
 import { traceEntry } from "./trace-entry.mjs";
 
 function checkSources(files) {
@@ -15,9 +15,8 @@ function checkSources(files) {
 
 const require = createRequire(import.meta.url);
 const cjs = require("react-wikitext/query");
-const files = Object.keys(require.cache);
-checkSources(files);
-assert(!files.some((file) => /[/\\]node_modules[/\\]react(?:-dom)?[/\\]/u.test(file)));
+checkSources();
+assert.equal(includesReact(), false, "query must not load React");
 
 const esm = await import("react-wikitext/query");
 const trace = traceEntry(fileURLToPath(import.meta.resolve("react-wikitext/query")));

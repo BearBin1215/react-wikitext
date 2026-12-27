@@ -1,15 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { writeWebpackPages } from "../browser/pages.mjs";
-
-const dist = fileURLToPath(new URL("./dist", import.meta.url));
-
-class ConsumerPagesPlugin {
-  apply(compiler) {
-    compiler.hooks.afterEmit.tap("ConsumerPagesPlugin", () => {
-      writeWebpackPages(dist);
-    });
-  }
-}
+import { ConsumerPagesPlugin } from "./pages.mjs";
 
 export default {
   mode: "production",
@@ -17,18 +7,18 @@ export default {
   target: "web",
   context: fileURLToPath(new URL(".", import.meta.url)),
   entry: {
-    index: "./root.js",
-    components: "./components.js",
-    layers: "./layers.js",
-    parse: "./parse.js",
-    "worker-page": "./worker-page.js",
+    index: "../pages/index.mjs",
+    components: "../pages/components.mjs",
+    layers: "../pages/layers.mjs",
+    parse: "../pages/parse.mjs",
+    worker: "./worker-page.js",
   },
   resolve: {
     // 忽略仓库的源码别名，验证发布包的 exports。
     tsconfig: false,
   },
   output: {
-    path: dist,
+    path: fileURLToPath(new URL("./dist", import.meta.url)),
     filename: "[name].js",
     chunkFilename: "[name].js",
     clean: true,

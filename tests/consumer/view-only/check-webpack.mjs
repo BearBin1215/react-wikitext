@@ -1,32 +1,6 @@
-import { readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import assert from "node:assert/strict";
+import { checkBuild } from "../check-build.mjs";
 
-const dist = fileURLToPath(new URL("./dist-webpack/", import.meta.url));
-const files = readdirSync(dist);
-for (const page of ["index.html", "bundle.js"]) {
-  try {
-    statSync(join(dist, page));
-  } catch {
-    throw new Error(`webpack view-only consumer did not emit ${page}.`);
-  }
-}
-const jsFiles = files.filter((file) => file.endsWith(".js"));
-const cssFiles = files.filter((file) => file.endsWith(".css"));
-if (cssFiles.length === 0) {
-  throw new Error("webpack view-only consumer produced no CSS assets.");
-}
-
-console.log(
-  JSON.stringify(
-    {
-      pages: ["index.html"],
-      jsAssets: jsFiles,
-      cssAssets: cssFiles,
-      bundler: "webpack (mode: production, minimize: true)",
-    },
-    null,
-    2,
-  ),
-);
-console.log("webpack view-only consumer build passed.");
+const build = checkBuild(new URL("./dist-webpack/", import.meta.url), "webpack", ["index.html"]);
+assert(build.jsAssets.includes("bundle.js"));
+assert(build.cssAssets.includes("bundle.css"));

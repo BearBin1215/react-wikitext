@@ -1,12 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { isBuiltin } from "node:module";
 
-/**
- * CJS 产物不应引用 Node 内置模块：浏览器 bundler 走 require 条件时无法解析 `node:*`。
- * 这条检查覆盖 vfile 等打包依赖在 CJS 分支上误取 Node 条件的情况。
- */
-const NODE_BUILTIN = /require\("node:[a-z_/]+"\)/gu;
-const dist = new URL("../../dist/", import.meta.url).pathname.replace(/^\/(?=[A-Za-z]:)/u, "");
+// 浏览器宿主也可能解析到 require 分支，产物中不能保留 Node 内置模块。
+const dist = new URL("../../dist/", import.meta.url);
 const files = readdirSync(dist).filter((file) => file.endsWith(".cjs"));
 
 if (files.length === 0) {
@@ -15,9 +11,9 @@ if (files.length === 0) {
 
 const offenders = [];
 for (const file of files) {
-  const code = readFileSync(join(dist, file), "utf8");
-  for (const match of code.matchAll(NODE_BUILTIN)) {
-    offenders.push(`${file}: ${match[0]}`);
+  const code = readFileSync(new URL(file, dist), "utf8");
+  for (const [call, name] of code.matchAll(/\brequire\(\s*["']([^"']+)["']\s*\)/gu)) {
+    if (name.startsWith("node:") || isBuiltin(name)) offenders.push(`${file}: ${call}`);
   }
 }
 

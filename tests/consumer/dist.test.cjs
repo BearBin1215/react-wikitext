@@ -126,9 +126,13 @@ const compiler = expandApi.createWikitextCompiler({
   }),
 });
 compiler
-  .compile({ key: "page", revision: "1", text: "{{T}} {{#expr:2e3}}" })
+  .compile({
+    key: "page",
+    revision: "1",
+    text: "{{T}} {{#expr:2e3}} {{#titleparts:帮助:hello_world/x|1}}",
+  })
   .then(async (compilation) => {
-    assert.equal(compilation.snapshot.source, "hello 2000");
+    assert.equal(compilation.snapshot.source, "hello 2000 Help:Hello world");
     assert.equal(compilation.status, "complete");
     assert.equal(providerCalls, 0, "table entries must not call a remote provider");
     await compiler.dispose();

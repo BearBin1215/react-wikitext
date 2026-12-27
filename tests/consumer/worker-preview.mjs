@@ -1,4 +1,5 @@
 import { createWikitextWorkerExecutor } from "react-wikitext/preview";
+import { summarize } from "./pages/hast.mjs";
 
 const request = (key, text, signal) => ({
   requestId: "1",
@@ -8,7 +9,7 @@ const request = (key, text, signal) => ({
 });
 
 /** 在真实 Worker 中验收公开 transport、并发、取消与错误恢复。 */
-export async function runWorkerPreview(worker, summarize) {
+export async function runWorkerPreview(worker) {
   const transport = createWikitextWorkerExecutor(worker);
   try {
     const controller = new AbortController();
@@ -28,7 +29,7 @@ export async function runWorkerPreview(worker, summarize) {
       (error) => error.code,
     );
     const recovered = await transport.executor(request("recovered", "{{Hello|name=Retry}}"));
-    return {
+    globalThis.consumerResult = {
       type: "result",
       parser: prepared.meta.parser,
       recordCount: prepared.graph.invocations.length,
@@ -38,6 +39,8 @@ export async function runWorkerPreview(worker, summarize) {
       failureCode,
       recoveredParagraph: summarize(recovered.hast).paragraph,
     };
+  } catch (error) {
+    globalThis.consumerResult = { type: "error", message: error.message };
   } finally {
     transport.dispose();
   }
