@@ -1,4 +1,5 @@
 import { WikitextError, WikitextExpandError, WikitextParseError } from "../errors";
+import { normalizeSource } from "../source";
 import type {
   WikitextInvocation,
   WikitextSourceGraph,
@@ -18,17 +19,10 @@ export function hashText(text: string): string {
   return (hash >>> 0).toString(36).padStart(7, "0");
 }
 
-/** 页面原文源身份。`revision` 必须区分编辑版本。 */
-export function inputSourceId(key: string, revision: string): WikitextSourceId {
-  return `input:${key}@${revision}`;
-}
-
-/** 页面 LF 归一化源身份。 */
 export function normalizedSourceId(key: string, revision: string): WikitextSourceId {
   return `normalized:${key}@${revision}`;
 }
 
-/** 模板原文源身份；provider 的来源键与版本都会进入身份。 */
 export function templateSourceId(
   providerKey: string,
   revision: string,
@@ -37,7 +31,6 @@ export function templateSourceId(
   return `template:${providerKey}@${revision}:${title}`;
 }
 
-/** 模板有效正文源身份。 */
 export function effectiveSourceId(
   providerKey: string,
   revision: string,
@@ -46,12 +39,14 @@ export function effectiveSourceId(
   return `effective:${providerKey}@${revision}:${title}`;
 }
 
-/** 展开结果源身份；内容哈希保证同版本不同内容不会共用身份。 */
+/** 页面版本相同时，模板变更仍可能改变展开文本，因此将正文哈希计入身份。 */
 export function expandedSourceId(key: string, revision: string, text: string): WikitextSourceId {
   return `expanded:${key}@${revision}:${hashText(text)}`;
 }
 
+export const DEFAULT_MAX_SOURCES = 4_096;
 export const DEFAULT_MAX_SEGMENTS = 250_000;
+export const DEFAULT_MAX_INVOCATION_RECORDS = 20_000;
 
 /** 来源图构建预算；超过时由调用方使整次编译失败，不静默丢弃映射。 */
 interface SourceGraphLimits {
@@ -60,7 +55,7 @@ interface SourceGraphLimits {
   readonly maxInvocations?: number;
 }
 
-/** 来源图构建器：只收集普通数据，不建立索引。 */
+/** 构建时只收集可序列化的数据，查询时再建立索引。 */
 export interface SourceGraphBuilder {
   /** 登记文本源；相同 id 的内容必须一致，否则抛错。 */
   addSource(source: WikitextTextSource): WikitextTextSource;
@@ -76,14 +71,10 @@ export function sourceGraphOverflow(kind: string, limit: number): WikitextExpand
   );
 }
 
-/**
- * 创建来源图构建器。
- * @param limits 源、片段与调用数量上限。
- */
 export function createSourceGraphBuilder(limits: SourceGraphLimits = {}): SourceGraphBuilder {
-  const maxSources = limits.maxSources ?? 4_096;
+  const maxSources = limits.maxSources ?? DEFAULT_MAX_SOURCES;
   const maxSegments = limits.maxSegments ?? DEFAULT_MAX_SEGMENTS;
-  const maxInvocations = limits.maxInvocations ?? 20_000;
+  const maxInvocations = limits.maxInvocations ?? DEFAULT_MAX_INVOCATION_RECORDS;
   const sources = new Map<WikitextSourceId, WikitextTextSource>();
   const segments: WikitextSourceSegment[] = [];
   const invocations: WikitextInvocation[] = [];
@@ -126,16 +117,51 @@ export function createSourceGraphBuilder(limits: SourceGraphLimits = {}): Source
         invocations,
       };
     },
-  } as SourceGraphBuilder;
+  };
+}
+
+/** 页面始终保留原文与 LF 文本两个源，即使文本相同或为空。 */
+export function createPageGraph(
+  text: string,
+  { key, revision: providedRevision, title }: { key: string; revision?: string; title?: string },
+  maxSourceLength: number,
+  expansionLimit?: number,
+) {
+  const { source } = normalizeSource(text, maxSourceLength);
+  const revision = providedRevision ?? hashText(text);
+  const identity = { key, revision, ...(title === undefined ? {} : { title }) };
+  const inputId = `input:${key}@${revision}`;
+  const normalizedId = normalizedSourceId(key, revision);
+  return {
+    version: SOURCE_GRAPH_VERSION,
+    sources: [
+      { id: inputId, ...identity, role: "input", text },
+      { id: normalizedId, ...identity, role: "normalized", text: source },
+    ] as const,
+    segments: normalizationSegments(text, inputId, normalizedId, expansionLimit),
+    invocations: [],
+  } satisfies WikitextSourceGraph;
+}
+
+/** 等长复制也用于保留空文本唯一的插入点。 */
+export function copySourceSegment(
+  fromId: WikitextSourceId,
+  toId: WikitextSourceId,
+  length: number,
+  fromStart = 0,
+  toStart = 0,
+): WikitextSourceSegment {
+  return {
+    kind: "copy",
+    from: { sourceId: fromId, start: fromStart, end: fromStart + length },
+    to: { sourceId: toId, start: toStart, end: toStart + length },
+    precision: "exact",
+  };
 }
 
 /**
- * 把 CRLF / CR 归一化为 LF，并记录边界对应关系。
- *
- * 完整 CRLF 与归一化后的 LF 可按边界精确对应；CR 与 LF 之间的内部 offset
- * 没有唯一对应点，不能对局部区间插值。
- * 直接填写来源身份，避免为每个片段再构造一次占位对象。同步解析和展开
- * 分别使用解析错误和展开错误报告超限。
+ * 将 CRLF 或 CR 归一化为 LF。CRLF 仅两端可精确对应，内部插入点没有映射。
+ * 同步解析和展开分别使用解析错误和展开错误报告超限。
  */
 export function normalizationSegments(
   text: string,
@@ -143,22 +169,12 @@ export function normalizationSegments(
   toId: WikitextSourceId,
   expansionLimit?: number,
 ): WikitextSourceSegment[] {
-  if (!text.includes("\r")) {
-    return text.length === 0
-      ? []
-      : [
-          {
-            kind: "copy",
-            from: { sourceId: fromId, start: 0, end: text.length },
-            to: { sourceId: toId, start: 0, end: text.length },
-            precision: "exact",
-          },
-        ];
-  }
+  let index = text.indexOf("\r");
+  if (index < 0) return [copySourceSegment(fromId, toId, text.length)];
   const segments: WikitextSourceSegment[] = [];
   const limit = expansionLimit ?? DEFAULT_MAX_SEGMENTS;
-  const checkSize = (additional: number): void => {
-    if (segments.length + additional <= limit) return;
+  const checkSize = (): void => {
+    if (segments.length < limit) return;
     if (expansionLimit !== undefined) throw sourceGraphOverflow("segment", limit);
     throw new WikitextParseError(
       "SOURCE_TOO_COMPLEX",
@@ -167,22 +183,16 @@ export function normalizationSegments(
   };
   let inputCursor = 0;
   let outputCursor = 0;
-  let index = 0;
-  while (index < text.length) {
-    if (text[index] !== "\r") {
-      index++;
-      continue;
-    }
-    checkSize(index > inputCursor ? 2 : 1);
-    if (index > inputCursor) {
-      segments.push({
-        kind: "copy",
-        from: { sourceId: fromId, start: inputCursor, end: index },
-        to: { sourceId: toId, start: outputCursor, end: outputCursor + (index - inputCursor) },
-        precision: "exact",
-      });
-      outputCursor += index - inputCursor;
-    }
+  const copyUntil = (end: number): void => {
+    const length = end - inputCursor;
+    if (!length) return;
+    checkSize();
+    segments.push(copySourceSegment(fromId, toId, length, inputCursor, outputCursor));
+    outputCursor += length;
+  };
+  while (index >= 0) {
+    copyUntil(index);
+    checkSize();
     const width = text[index + 1] === "\n" ? 2 : 1;
     segments.push({
       kind: "normalize",
@@ -190,18 +200,10 @@ export function normalizationSegments(
       to: { sourceId: toId, start: outputCursor, end: outputCursor + 1 },
       precision: "exact",
     });
-    outputCursor += 1;
-    index += width;
-    inputCursor = index;
+    outputCursor++;
+    inputCursor = index + width;
+    index = text.indexOf("\r", inputCursor);
   }
-  if (inputCursor < text.length) {
-    checkSize(1);
-    segments.push({
-      kind: "copy",
-      from: { sourceId: fromId, start: inputCursor, end: text.length },
-      to: { sourceId: toId, start: outputCursor, end: outputCursor + (text.length - inputCursor) },
-      precision: "exact",
-    });
-  }
+  copyUntil(text.length);
   return segments;
 }

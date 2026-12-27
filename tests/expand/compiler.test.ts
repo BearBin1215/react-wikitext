@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { hashText } from "@/ast";
+import { hashText, restoreWikitextSnapshot, serializeWikitextSnapshot } from "@/ast";
 import {
   createTemplateTableProvider,
   createWikitextCompiler,
@@ -57,6 +57,84 @@ function compileInput(text: string, revision = hashText(text)) {
 }
 
 describe("effective parse limits", () => {
+  it.each([
+    ["{{#urlencode:中 🌳}}", encodeURIComponent("中 🌳"), "complete"],
+    ['{{#tag:span|x|title="""}}', '<span title="&quot;&quot;&quot;">x</span>', "complete"],
+    ["{{#expr:&<&}}", '<strong class="error">Expression error: &amp;&lt;&amp;</strong>', "partial"],
+  ])("matches cold and cached budgets for %s", async (template, output, status) => {
+    const create = () =>
+      createWikitextCompiler({ parser, provider: countingProvider({ "Template:T": template }) });
+    const warm = create();
+    const input = compileInput("{{T}}");
+    const run = (compiler: ReturnType<typeof create>, maxExpandedLength: number) =>
+      compiler.compile(input, { retainSyntax: true, budget: { maxExpandedLength } });
+    const exact = await run(warm, 2 * output.length);
+    expect(exact.status).toBe(status);
+    expect(exact.snapshot.source).toBe(output);
+    expect(restoreWikitextSnapshot(serializeWikitextSnapshot(exact.snapshot))).toEqual(
+      exact.snapshot,
+    );
+    const cold = create();
+    const [first, cached] = await Promise.all([
+      run(cold, output.length - 1),
+      run(warm, output.length - 1),
+    ]);
+    expect(first.stats.programCompilations).toBe(1);
+    expect(cached.stats.programCacheHits).toBe(1);
+    expect(cached.status).toBe("partial");
+    expect(cached.snapshot.source).toBe(input.text);
+    expect(cached.snapshot.diagnostics.at(-1)).toMatchObject({
+      code: "LENGTH_BUDGET_EXCEEDED",
+      invocationId: "call-2",
+    });
+    expect(restoreWikitextSnapshot(serializeWikitextSnapshot(cached.snapshot))).toEqual(
+      first.snapshot,
+    );
+    await expect(
+      warm.compile(input, {
+        failureMode: "throw",
+        budget: { maxExpandedLength: output.length - 1 },
+      }),
+    ).rejects.toMatchObject({
+      code: "EXPANSION_BUDGET_EXCEEDED",
+      location: { start: 0, end: template.length },
+    });
+    const fresh = create();
+    await Promise.all(
+      [warm, fresh].map(async (compiler) => {
+        await expect(run(compiler, input.text.length - 1)).rejects.toMatchObject({
+          code: "EXPANSION_TOO_LARGE",
+        });
+      }),
+    );
+    expect((await run(warm, 2 * output.length)).snapshot).toEqual(exact.snapshot);
+    await Promise.all([warm.dispose(), cold.dispose(), fresh.dispose()]);
+  });
+
+  it("rechecks template syntax under stricter parse limits without losing a cached valid program", async () => {
+    const templates = { "Template:T": "[[x]]".repeat(12) };
+    const create = () => createWikitextCompiler({ parser, provider: countingProvider(templates) });
+    const input = compileInput("{{T}}");
+    const warm = create();
+    const cold = create();
+    const original = await warm.compile(input);
+    const options = { parseOptions: { maxSyntaxNodes: 10 }, retainSyntax: true };
+    const [first, cached] = await Promise.all([
+      cold.compile(input, options),
+      warm.compile(input, options),
+    ]);
+    expect(cached.status).toBe("partial");
+    expect(cached.stats).toMatchObject({ providerRequests: 0, programCacheHits: 0 });
+    expect(cached.snapshot.diagnostics).toMatchObject([{ code: "TEMPLATE_PARSE_FAILED" }]);
+    expect(restoreWikitextSnapshot(serializeWikitextSnapshot(cached.snapshot))).toEqual(
+      first.snapshot,
+    );
+    const again = await warm.compile(input);
+    expect(again.stats.programCacheHits).toBe(1);
+    expect(again.snapshot).toEqual(original.snapshot);
+    await Promise.all([warm.dispose(), cold.dispose()]);
+  });
+
   it("uses raised parser defaults for the final parse, including page cache hits", async () => {
     const compiler = createWikitextCompiler({
       parser: createWikiparser({
@@ -70,6 +148,25 @@ describe("effective parse limits", () => {
     expect((await compile()).status).toBe("complete");
     expect((await compile()).snapshot.meta.limits).toMatchObject(parseOptions);
     await expect(compiler.compile(input)).rejects.toMatchObject({ code: "SOURCE_TOO_COMPLEX" });
+    await compiler.dispose();
+  });
+
+  it("checks the filtered template length before handing it to the parser", async () => {
+    const compile = vi.fn(parser.compile);
+    const compiler = createWikitextCompiler({
+      parser: { ...parser, compile },
+      provider: countingProvider({
+        "Template:T": "ab<noinclude>ignored</noinclude>cde\r\n",
+        "Template:U": "ab<noinclude>ignored</noinclude>cdef\r\n",
+      }),
+    });
+    const options = { parseOptions: { maxSourceLength: 5 }, failureMode: "throw" } as const;
+    expect((await compiler.compile(compileInput("{{T}}"), options)).snapshot.source).toBe("abcde");
+    await expect(compiler.compile(compileInput("{{U}}"), options)).rejects.toMatchObject({
+      code: "TEMPLATE_PARSE_FAILED",
+      cause: { code: "SOURCE_TOO_LONG" },
+    });
+    expect(compile.mock.calls.some(([text]) => text === "abcdef")).toBe(false);
     await compiler.dispose();
   });
 
@@ -504,9 +601,66 @@ describe("compiler scheduling", () => {
     }
     await compiler.dispose();
   });
+
+  it("charges syntax structure when deciding whether equally long programs fit in the cache", async () => {
+    const dense = "[[x]]".repeat(80);
+    const provider = countingProvider({
+      "Template:A": "x".repeat(dense.length),
+      "Template:B": dense,
+    });
+    const compiler = createWikitextCompiler({ parser, provider, cache: { maxBytes: 8192 } });
+    const input = compileInput("{{A}}{{B}}");
+    const first = await compiler.compile(input);
+    const next = await compiler.compile(input);
+    expect(next.snapshot).toEqual(first.snapshot);
+    expect(next.stats).toMatchObject({
+      providerRequests: 0,
+      programCacheHits: 1,
+      programCompilations: 1,
+    });
+    expect(compiler.getStats().program.entries).toBe(1);
+    await compiler.dispose();
+  });
+
+  it("also charges the page syntax tree before retaining the page program", async () => {
+    const compile = vi.fn(parser.compile);
+    const compiler = createWikitextCompiler({
+      parser: { ...parser, compile },
+      provider: countingProvider({}),
+      cache: { maxBytes: 8192 },
+    });
+    const dense = "[[x]]".repeat(80);
+    const plain = "x".repeat(dense.length);
+    const run = () =>
+      Promise.all([plain, dense].map((text) => compiler.compile(compileInput(text))));
+    await run();
+    compile.mockClear();
+    await run();
+    const pages = compile.mock.calls.filter(([, options]) =>
+      options?.sourceId?.startsWith("normalized:"),
+    );
+    expect(pages.map(([text]) => text)).toEqual([dense]);
+    await compiler.dispose();
+  });
 });
 
 describe("compiler source graph", () => {
+  it("counts only retained ranges and merged gaps after trimming a final newline", async () => {
+    const provider = countingProvider({
+      "Template:T":
+        "<includeonly>a</includeonly>" +
+        "<noinclude>x</noinclude>".repeat(100) +
+        "<includeonly>\n</includeonly>",
+    });
+    const input = compileInput("{{T}}");
+    const exact = createWikitextCompiler({ parser, provider, limits: { maxSegments: 6 } });
+    const result = await exact.compile(input);
+    expect(result.stats.segmentCount).toBe(6);
+    expect(restoreWikitextSnapshot(serializeWikitextSnapshot(result.snapshot)).source).toBe("a");
+    const over = createWikitextCompiler({ parser, provider, limits: { maxSegments: 5 } });
+    await expect(over.compile(input)).rejects.toMatchObject({ code: "SOURCE_GRAPH_TOO_LARGE" });
+    await Promise.all([exact.dispose(), over.dispose()]);
+  });
   it("keeps zero-width occurrences at the boundaries of trimmed argument values", async () => {
     const provider = countingProvider({ "Template:E": "", "Template:T": "{{{k}}}{{{k}}}" });
     const compiler = createWikitextCompiler({ parser, provider });
@@ -565,8 +719,15 @@ describe("compiler source graph", () => {
   it("applies the segment limit during page and template normalization, including in preserve mode", async () => {
     const provider = countingProvider({ "Template:E": "", "Template:T": "a\r\nb" });
     const compiler = createWikitextCompiler({ parser, provider, limits: { maxSegments: 2 } });
-    const result = await compiler.compile(compileInput("{{E}}"));
+    const result = await compiler.compile(compileInput("x"));
     expect(result.stats.segmentCount).toBe(2);
+    // 空模板另需一条原文到有效正文的零宽复制关系。
+    await expect(compiler.compile(compileInput("{{E}}"))).rejects.toMatchObject({
+      code: "SOURCE_GRAPH_TOO_LARGE",
+    });
+    const exact = createWikitextCompiler({ parser, provider, limits: { maxSegments: 3 } });
+    expect((await exact.compile(compileInput("{{E}}"))).stats.segmentCount).toBe(3);
+    await exact.dispose();
     await expect(compiler.compile(compileInput("a\r\nb"))).rejects.toMatchObject({
       code: "SOURCE_GRAPH_TOO_LARGE",
     });

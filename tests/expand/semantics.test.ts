@@ -645,6 +645,22 @@ describe("include filtering", () => {
 });
 
 describe("implicit newlines", () => {
+  it.each([
+    ["{{L}}{{!}} x", "a\n{| x"],
+    ["{{L}}!", "a{!"],
+    ["{{#urldecode:%3C}}!--x-->#hi", "a\n<!--x-->#hi"],
+    ["{{#urldecode:%3C}}!--oops#hi", "a<!--oops#hi"],
+    ["{{#urldecode:%3C%21%2D%2Dx%2D}}->={{!}}", "a\n<!--x-->=|"],
+    ["<!--a--><!--b-->{{L}}{{!}} x", "a\n<!--a--><!--b-->{| x"],
+    ["<!--a-->{{#urldecode:%3C}}!-->#hi", "a<!--a--><!-->#hi"],
+    ["<!--a--> #hi", "a<!--a--> #hi"],
+  ])("recognizes a structural prefix split across pieces in %s", async (template, expected) => {
+    const { snapshot } = await compileWikitext("a{{T}}", {
+      templates: { "Template:T": template, "Template:L": "{" },
+    });
+    expect(snapshot.source).toBe(expected);
+  });
+
   it("inserts LF before structural output after text", async () => {
     expect((await expand("{{List}}")).snapshot.source).toBe("* item");
     expect((await expand("prefix{{Table}}")).snapshot.source).toBe("prefix\n{|\n| cell\n|}");

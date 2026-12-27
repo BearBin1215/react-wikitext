@@ -156,12 +156,7 @@ interface WikitextCompilation {
 Each entry in `snapshot.graph.invocations` includes the call’s `sourceId`, `start`, and `end`. If expansion stops before a dynamic target is known, `invocation.name` can be an empty string. `outputs` lists each occurrence in output order, including preserved calls and zero-width outputs. A call unused in the result has an empty list. Use `getSpanText(snapshot.graph, invocation)` from `/ast` to read the full call from those three fields.
 
 ```ts
-import {
-  mapSourceSpan,
-  locateRenderedNode,
-  findRenderedNodes,
-  getSourcePosition,
-} from "react-wikitext/ast";
+import { locateRenderedNode, findRenderedNodes, getSourcePosition } from "react-wikitext/ast";
 
 const located = locateRenderedNode(snapshot, nodeId); // projects to the page input by default
 const nodes = findRenderedNodes(snapshot, {
@@ -174,27 +169,30 @@ const position = getSourcePosition(snapshot.graph, span);
 
 - `exact` means both boundaries correspond. A whole CRLF maps to one LF. Neither half has an exact match on its own.
 - Queries prefer exact matches. An `enclosing-invocation` match fills a gap by identifying an entire call. It cannot locate individual characters. Set `includeCoarse: false` to exclude these matches.
+- An insertion point can match both an empty call output and an exact boundary in adjacent text. Use `invocationId` to distinguish calls at the same position.
 - `mapSourceSpan` and `locateRenderedNode` preserve repeated occurrences and return up to 64 matches by default. `findRenderedNodes` deduplicates by node, span, and precision and defaults to 128 results. Set `limit` to change the cap. `truncated: true` means more results exist.
 - `coverage` is `complete` when every input character maps, `partial` when some ranges remain unmapped, and `none` when no match is found.
 - Line and column data is derived from the owning source on demand.
 
 ## Caching and scheduling
 
-The page, template-program and fetch caches are LRU-bounded by `cache.maxEntries` / `cache.maxBytes`; the internal title cache keeps a fixed entry cap. Cache keys account for input identity, page name, effective parse limits and provider revision. `invalidate()` gives new compiles a fresh set of pending fetches and program caches while retaining fetched templates; `clearCache()` also clears fetched templates and related statistics. Compiles already in progress can finish after a reset, but late results do not repopulate the new caches.
+The page, template program, and fetch caches each apply `cache.maxEntries` and `cache.maxBytes` independently. `maxBytes` and `bytes` in `getStats()` use estimates that include text and syntax trees for cached programs. An oversized entry is still usable during the current compilation. The current call’s `budget` applies even on cache hits.
 
-Evaluation results do not depend on network completion order; `concurrency: 1` and larger values produce identical output. Concurrent compiles share unfinished fetches for the same provider key, revision and title batch. The `request.signal` passed to `get` / `getMany` belongs to the shared batch. Cancelling one compile ends only its own wait; the provider request is aborted after every subscribing compile has left. Providers should settle reads promptly after cancellation so old requests do not keep snapshots open.
+`invalidate()` clears cached programs and stops new compilations from joining pending requests. Fetched templates remain available. `clearCache()` also clears fetched templates and related cache statistics. Earlier compilations can finish, but late results do not repopulate the caches.
+
+Concurrency and response order do not affect the output. Compilations can share pending requests with the same provider key, revision, and title batch. The `request.signal` passed to `get` and `getMany` is aborted only when the last subscriber leaves. Providers should then finish reads promptly to release snapshots.
 
 ## Resource limits
 
 Set `limits` when creating the compiler. Each value must be a positive safe integer.
 
-| Field              | Default | What counts                                                                                                                                       |
-| ------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `maxSources`       | 4,096   | Text sources in the graph                                                                                                                         |
-| `maxSegments`      | 250,000 | Graph segments. The same cap applies separately to each intermediate output, counting text pieces and call occurrences, including zero-width ones |
-| `maxInvocations`   | 20,000  | Call records, independent of calls evaluated under `budget.maxInvocations`                                                                        |
-| `maxDiagnostics`   | 5,000   | Diagnostics retained. Collection stops at this cap                                                                                                |
-| `maxTemplateBytes` | 16 MiB  | Template sources accepted per compilation, at two bytes per UTF-16 code unit. The host limits network traffic                                     |
+| Field              | Default | What counts                                                                                                                                                                                      |
+| ------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `maxSources`       | 4,096   | Text sources in the graph                                                                                                                                                                        |
+| `maxSegments`      | 250,000 | Graph segments, including zero-width segments for empty pages and empty template sources. Each intermediate output separately counts text pieces and call occurrences, including zero-width ones |
+| `maxInvocations`   | 20,000  | Call records, independent of calls evaluated under `budget.maxInvocations`                                                                                                                       |
+| `maxDiagnostics`   | 5,000   | Diagnostics retained. Collection stops at this cap                                                                                                                                               |
+| `maxTemplateBytes` | 16 MiB  | Template sources accepted per compilation, at two bytes per UTF-16 code unit. The host limits network traffic                                                                                    |
 
 Exceeding any cap in this table except the diagnostic count stops compilation.
 

@@ -1,7 +1,45 @@
-import { describe, expect, it } from "vitest";
-import { pad, replaceText } from "@/expand/functions";
+import { describe, expect, it, vi } from "vitest";
+import { errorOutput, pad, replaceText, tagOutput, urlEncode } from "@/expand/functions";
 
 describe("bounded parser function output", () => {
+  it("matches URI component encoding at each UTF-8 width and rejects malformed input first", () => {
+    const text =
+      Array.from({ length: 128 }, (_, code) => String.fromCharCode(code)).join("") +
+      "\u0080\u07ff\u0800\ud7ff\ue000\uffff\u{10000}\u{10ffff}";
+    const encoded = encodeURIComponent(text);
+    expect(urlEncode(text, encoded.length)).toBe(encoded);
+    expect(urlEncode(text, encoded.length - 1)).toBeUndefined();
+    expect(urlEncode("", 0)).toBe("");
+    expect(urlEncode("🐼".repeat(30) + "\ud800", 1)).toBeNull();
+    expect(urlEncode("\udfff", 0)).toBeNull();
+  });
+
+  it("refuses amplified text before invoking the encoder", () => {
+    const encode = vi.spyOn(globalThis, "encodeURIComponent");
+    try {
+      expect(urlEncode("中".repeat(64), 64)).toBeUndefined();
+      expect(encode).not.toHaveBeenCalled();
+    } finally {
+      encode.mockRestore();
+    }
+  });
+
+  it("counts expression markup, HTML escapes and quoted tag attributes exactly", () => {
+    const message = '<&>\u00a0"🌲';
+    const error = '<strong class="error">&lt;&amp;&gt;&nbsp;"🌲</strong>';
+    expect(errorOutput(message, error.length)).toBe(error);
+    expect(errorOutput(message, error.length - 1)).toBeUndefined();
+    const attributes = [
+      { name: " title ", value: '🌲"a"' },
+      { name: "not valid", value: '"'.repeat(200) },
+      { name: "data-x", value: "" },
+    ];
+    const rendered = '<b title="🌲&quot;a&quot;" data-x="">x</b>';
+    expect(tagOutput(" b ", "x", attributes, rendered.length)).toBe(rendered);
+    expect(tagOutput(" b ", "x", attributes, rendered.length - 1)).toBeUndefined();
+    expect(tagOutput("not valid", "x", attributes, 0)).toBeNull();
+  });
+
   it("counts padding by code point and checks the UTF-16 length before returning text", () => {
     expect(pad("🐼", 4, "🌲x", "left", 7)).toBe("🌲x🌲🐼");
     expect(pad("🐼", 4, "🌲x", "right", 7)).toBe("🐼🌲x🌲");

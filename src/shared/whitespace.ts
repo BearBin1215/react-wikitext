@@ -1,27 +1,32 @@
-/**
- * 与 MediaWiki 一致的空白判定：PHP 的 `trim()` 默认只裁剪 ASCII 空白，
- * U+3000、U+00A0 等 Unicode 空白在标题、列表项、表格单元格与段落边缘必须保留。
- */
-// oxlint-disable-next-line no-control-regex -- 与 PHP trim() 的默认字符集一致。
-const ASCII_BLANK_START = /^[\u0000\t\n\v\f\r ]+/u;
-// oxlint-disable-next-line no-control-regex -- 与 PHP trim() 的默认字符集一致。
-const ASCII_BLANK_END = /[\u0000\t\n\v\f\r ]+$/u;
+// 正文与参数值裁掉换页符，参数名按 PHP trim 的规则保留它。两者都保留全角与不换行空格。
+const ASCII_BLANK = "\0\t\n\v\f\r ";
 
-/** 去掉开头的 ASCII 空白。 */
-export function trimStartAscii(text: string): string {
-  return text.replace(ASCII_BLANK_START, "");
+export function asciiTrimStartIndex(text: string): number {
+  let start = 0;
+  while (start < text.length && ASCII_BLANK.includes(text[start]!)) start++;
+  return start;
 }
 
-/** 去掉结尾的 ASCII 空白。 */
+export function asciiTrimEndIndex(text: string): number {
+  // 从末尾扫描，避免尾锚定正则在正文中的长空白处反复回溯。
+  let end = text.length;
+  while (end > 0 && ASCII_BLANK.includes(text[end - 1]!)) end--;
+  return end;
+}
+
+export function trimStartAscii(text: string): string {
+  return text.slice(asciiTrimStartIndex(text));
+}
+
 export function trimEndAscii(text: string): string {
-  return text.replace(ASCII_BLANK_END, "");
+  return text.slice(0, asciiTrimEndIndex(text));
 }
 
 export function trimAscii(text: string): string {
-  return trimEndAscii(trimStartAscii(text));
+  const start = asciiTrimStartIndex(text);
+  return start === text.length ? "" : text.slice(start, asciiTrimEndIndex(text));
 }
 
-/** 只含 ASCII 空白（或为空）时为真。 */
 export function isBlankAscii(text: string): boolean {
-  return trimStartAscii(text) === "";
+  return asciiTrimStartIndex(text) === text.length;
 }

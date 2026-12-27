@@ -1,90 +1,71 @@
 import type { SyntaxRecord } from "../ast/model";
 
-/**
- * 分类链接的剥离区间：包含分类链接自身，以及它左侧的 `\n\s*`。
- *
- * MediaWiki 在处理内部链接时对分类链接执行
- * `preg_replace( '/\n\s*$/', '', $s . $prefix )`（Parser::handleInternalLinks2），
- * 也就是把分类链接左侧的换行与空白一并删掉，分类链接本身不产生输出。
- * 这些字符不参与行级分段，因此既不计入空行，也不会触发缩进预格式化或打断列表。
- */
 export interface RemovedRange {
   readonly start: number;
   readonly end: number;
 }
 
-/** 在处理内部链接前就已经不产生输出的节点；它们对左侧上下文是透明的。 */
-const TRANSPARENT_TYPES = new Set(["category", "comment", "include", "noinclude"]);
-
 /**
- * 向左寻找分类链接之前的 `\n\s*` 起点。
- *
- * MediaWiki 的正则取最左侧的匹配，因此要一直回退到这段尾部空白里最靠左的换行；
- * 遇到会产生输出的节点或非空白字符时停止，已找到的换行仍然有效。
+ * 只在遇到分类时检查其左侧的空白和透明节点。到达上一个分类时复用它的
+ * 最左换行位置，使每个节点最多参与一次回溯。可见字符和交叠边界结束匹配。
  */
-function stripStart(
+function precedingNewline(
   source: string,
   nodes: readonly SyntaxRecord[],
   index: number,
+  previous: number | undefined,
 ): number | undefined {
   let cursor = nodes[index]!.range[0];
   let newline: number | undefined;
-  for (let position = index - 1; position >= 0; position--) {
-    const node = nodes[position]!;
-    if (node.range[1] > cursor) {
-      return newline;
-    }
-    if (node.type !== "text") {
-      if (!TRANSPARENT_TYPES.has(node.type)) {
-        return newline;
+  for (let i = index - 1; i >= 0; i--) {
+    const {
+      type,
+      range: [start, end],
+    } = nodes[i]!;
+    if (end > cursor) break;
+    if (type === "category") return previous ?? newline;
+    if (type === "text") {
+      for (let offset = end - 1; offset >= start; offset--) {
+        const char = source[offset]!;
+        if (char === "\n") newline = offset;
+        else if (!/\s/u.test(char)) return newline;
       }
-      cursor = node.range[0];
-      continue;
-    }
-    let offset = Math.min(cursor, node.range[1]);
-    while (offset > node.range[0]) {
-      const character = source[offset - 1]!;
-      if (character === "\n") {
-        newline = offset - 1;
-      } else if (!/\s/u.test(character)) {
-        return newline;
-      }
-      offset--;
-    }
-    cursor = node.range[0];
+    } else if (type !== "comment" && type !== "include" && type !== "noinclude") break;
+    cursor = start;
   }
   return newline;
 }
 
-/** 收集当前容器内所有分类链接的剥离区间，按起点排序并合并重叠。 */
+/** 输入按起点有序。合并行组时保留相邻区间之间的外层换行。 */
+function appendRange(ranges: RemovedRange[], range: RemovedRange, adjacent: boolean): void {
+  const last = ranges.at(-1);
+  if (last && (range.start < last.end || (adjacent && range.start === last.end))) {
+    if (range.end > last.end) ranges[ranges.length - 1] = { start: last.start, end: range.end };
+  } else {
+    ranges.push(range);
+  }
+}
+
+/** 按 Parser::handleInternalLinks2 剥离分类及其左侧的 `\n\s*`，避免影响分段、缩进和列表。 */
 export function categoryRemovedRanges(
   source: string,
   nodes: readonly SyntaxRecord[],
 ): RemovedRange[] {
   const ranges: RemovedRange[] = [];
-  for (const [index, node] of nodes.entries()) {
-    if (node.type !== "category") {
-      continue;
-    }
-    ranges.push({ start: stripStart(source, nodes, index) ?? node.range[0], end: node.range[1] });
+  let newline: number | undefined;
+  for (let index = 0; index < nodes.length; index++) {
+    const node = nodes[index]!;
+    if (node.type !== "category") continue;
+    newline = precedingNewline(source, nodes, index, newline);
+    appendRange(ranges, { start: newline ?? node.range[0], end: node.range[1] }, true);
   }
-  return mergeRanges(ranges);
+  return ranges;
 }
 
-/** 合并相交区间。相邻但不重叠的行组之间仍有外层换行。 */
 export function mergeRanges(ranges: RemovedRange[], adjacent = true): RemovedRange[] {
   ranges.sort((left, right) => left.start - right.start);
   const merged: RemovedRange[] = [];
-  for (const range of ranges) {
-    const last = merged.at(-1);
-    if (last && (range.start < last.end || (adjacent && range.start === last.end))) {
-      if (range.end > last.end) {
-        merged[merged.length - 1] = { start: last.start, end: range.end };
-      }
-      continue;
-    }
-    merged.push(range);
-  }
+  for (const range of ranges) appendRange(merged, range, adjacent);
   return merged;
 }
 
@@ -124,9 +105,9 @@ export function visibleSpans(
       break;
     }
     if (range.start > cursor) {
-      spans.push([cursor, Math.min(range.start, end)]);
+      spans.push([cursor, range.start]);
     }
-    cursor = Math.max(cursor, Math.min(range.end, end));
+    cursor = range.end;
   }
   if (cursor < end) {
     spans.push([cursor, end]);

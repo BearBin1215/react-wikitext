@@ -1,16 +1,10 @@
 import type { ResolvedParseLimits } from "../ast/limits";
 import type { WikitextParser } from "../parse/types";
 import type { WikitextLruCache } from "./cache";
-import { limitsKey, syntaxLimits } from "./options";
+import { limitsKey } from "./options";
+import { compileSyntax, isFatalParserError } from "./syntax";
 
-/**
- * 创建模板标题规范化函数。
- *
- * 规范化交给 parser：把文本包成 `{{...}}` 编译一次，读取模板名。结果按
- * 解析预算、页面名与文本缓存。编译失败按“无法解析”缓存，避免重复尝试。
- * @param parser 宿主注入的解析器。
- * @param cache 标题缓存。
- */
+/** 用解析器规范化动态标题，缓存有效标题和无法解析的结果。 */
 export function createTitleResolver(
   parser: WikitextParser,
   cache: WikitextLruCache<string | null>,
@@ -28,11 +22,15 @@ export function createTitleResolver(
     let title: string | null = null;
     const snippet = `{{${text}}}`;
     try {
-      const program = parser.compile(snippet, {
-        pageName,
-        ...syntaxLimits(limits),
-        maxSourceLength: Math.max(limits.maxSourceLength, snippet.length),
-      });
+      const program = compileSyntax(
+        parser,
+        snippet,
+        {
+          ...limits,
+          maxSourceLength: Math.max(limits.maxSourceLength, snippet.length),
+        },
+        { pageName },
+      );
       // 名称展开出的竖线、修饰符或闭合符不能改变原调用的范围或实参。
       const [template] = program.syntax.children;
       const field = template?.children[0];
@@ -47,8 +45,8 @@ export function createTitleResolver(
       ) {
         title = template.props.name;
       }
-    } catch {
-      title = null;
+    } catch (error) {
+      if (isFatalParserError(error)) throw error;
     }
     cache.set(key, title);
     return title ?? undefined;

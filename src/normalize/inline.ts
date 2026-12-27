@@ -3,6 +3,7 @@ import type {
   WikitextFile,
   WikitextNode,
   WikitextOrigin,
+  WikitextRange,
   WikitextReference,
   SyntaxRecord,
   WikitextTemplateParameter,
@@ -85,16 +86,14 @@ export function syntaxPiece(syntax: SyntaxRecord): SyntaxPiece {
     : { kind: "syntax", syntax };
 }
 
-/**
- * 生成父节点的包络来源：取同一文本源内子节点的最小起点与最大终点。
- *
- * 它是“用于块级选中与定位的包含范围”，不保证中间没有间隙；不同文本源的子节点
- * 不参与合并，避免伪造跨源范围。逐字映射请用来源图的片段关系。
- */
-export function enclosingOrigin(nodes: readonly WikitextNode[]): WikitextOrigin | undefined {
-  let sourceId: string | undefined;
-  let start = Number.POSITIVE_INFINITY;
-  let end = Number.NEGATIVE_INFINITY;
+/** 合并容器和同源子节点的区间。结果可跨越不可见内容，仅供整体定位。 */
+export function enclosingOrigin(
+  nodes: readonly WikitextNode[],
+  own?: WikitextOrigin,
+): WikitextOrigin | undefined {
+  let sourceId = own?.sourceId;
+  let start = own?.start ?? Number.POSITIVE_INFINITY;
+  let end = own?.end ?? Number.NEGATIVE_INFINITY;
   for (const node of nodes) {
     if (!node.origin) {
       continue;
@@ -107,6 +106,7 @@ export function enclosingOrigin(nodes: readonly WikitextNode[]): WikitextOrigin 
     start = Math.min(start, node.origin.start);
     end = Math.max(end, node.origin.end);
   }
+  if (own) return own.start === start && own.end === end ? own : { ...own, start, end };
   return sourceId !== undefined && start <= end ? { sourceId, start, end } : undefined;
 }
 
@@ -114,27 +114,13 @@ function makeText(
   context: NormalizeContext,
   value: string,
   syntax: SyntaxRecord,
-  range?: { readonly start: number; readonly end: number },
+  range?: WikitextRange,
 ): WikitextNode {
-  if (range) {
-    const origin: WikitextOrigin = {
-      sourceId: context.sourceId,
-      start: range.start,
-      end: range.end,
-      syntaxId: syntax.id,
-    };
-    return {
-      type: "text",
-      id: "",
-      value,
-      ...nodeLocation(context, { origin }),
-    };
-  }
   return {
     type: "text",
     id: "",
     value,
-    ...nodeLocation(context, { syntax }),
+    ...nodeLocation(context, range ? { origin: { range, syntaxId: syntax.id } } : { syntax }),
   };
 }
 
@@ -177,10 +163,7 @@ function appendSourceText(
     const value = decodeText(segment);
     return value === ""
       ? undefined
-      : makeText(state.context, value, syntax, {
-          start: start + offset,
-          end: start + offset + segment.length,
-        });
+      : makeText(state.context, value, syntax, [start + offset, start + offset + segment.length]);
   });
 }
 
@@ -320,27 +303,26 @@ function quoteStateOf(frames: readonly InlineFrame[]): QuoteState {
   return "";
 }
 
-function quoteNode(
-  context: NormalizeContext,
-  type: QuoteFrame["type"],
-  children: WikitextNode[],
-): WikitextNode {
+function quoteNode(type: QuoteFrame["type"], children: WikitextNode[]): WikitextNode {
   const origin = enclosingOrigin(children);
   return {
     type,
     id: "",
-    ...(origin ? nodeLocation(context, { origin }) : {}),
+    ...(origin ? { origin } : {}),
     children,
   };
 }
 
-function frameNode(state: InlineState, frame: CloseableFrame): WikitextNode {
+function frameNode(state: InlineState, frame: CloseableFrame, closingEnd?: number): WikitextNode {
   if (frame.kind === "quote") {
-    return quoteNode(state.context, frame.type, frame.children);
+    return quoteNode(frame.type, frame.children);
   }
-  const origin = frame.syntax
-    ? nodeLocation(state.context, { syntax: frame.syntax }).origin
-    : enclosingOrigin(frame.children);
+  // 配对元素覆盖闭标签。隐式闭合只到当前子树的末尾，重建的格式没有本地开标签。
+  const own = frame.syntax && nodeLocation(state.context, { syntax: frame.syntax }).origin;
+  const origin =
+    own && closingEnd !== undefined
+      ? { ...own, end: closingEnd }
+      : enclosingOrigin(frame.children, own);
   return {
     type: "htmlElement",
     id: "",
@@ -354,14 +336,11 @@ function frameNode(state: InlineState, frame: CloseableFrame): WikitextNode {
 }
 
 /** 弹出栈顶帧并追加到父级；残留的 `both` 帧按行尾规则关闭。 */
-function closeTopFrame(state: InlineState): void {
+function closeTopFrame(state: InlineState, closingEnd?: number): void {
   const frame = state.frames.pop()!;
   if (frame.kind === "both") {
     if (frame.children.length > 0) {
-      appendNode(
-        state,
-        quoteNode(state.context, "strong", [quoteNode(state.context, "emphasis", frame.children)]),
-      );
+      appendNode(state, quoteNode("strong", [quoteNode("emphasis", frame.children)]));
     }
     state.quote = quoteStateOf(state.frames);
     return;
@@ -371,7 +350,7 @@ function closeTopFrame(state: InlineState): void {
     if (frame.children.length === 0) return;
     state.context.countReconstructedFormat();
   }
-  appendNode(state, frameNode(state, frame));
+  appendNode(state, frameNode(state, frame, closingEnd));
   if (frame.kind === "quote") {
     state.quote = quoteStateOf(state.frames);
   }
@@ -485,21 +464,18 @@ function quoteRun(state: InlineState, run: 2 | 3 | 5): void {
         state.frames.push({
           kind: "quote",
           type: "strong",
-          children: [quoteNode(state.context, "emphasis", buffer)],
+          children: [quoteNode("emphasis", buffer)],
         });
         state.quote = "b";
       } else if (run === 3) {
         state.frames.push({
           kind: "quote",
           type: "emphasis",
-          children: [quoteNode(state.context, "strong", buffer)],
+          children: [quoteNode("strong", buffer)],
         });
         state.quote = "i";
       } else {
-        appendNode(
-          state,
-          quoteNode(state.context, "emphasis", [quoteNode(state.context, "strong", buffer)]),
-        );
+        appendNode(state, quoteNode("emphasis", [quoteNode("strong", buffer)]));
         state.quote = "";
       }
       return;
@@ -529,10 +505,7 @@ function endQuoteLine(state: InlineState): void {
     case "both": {
       const buffer = takeBoth(state);
       if (buffer.length > 0) {
-        appendNode(
-          state,
-          quoteNode(state.context, "strong", [quoteNode(state.context, "emphasis", buffer)]),
-        );
+        appendNode(state, quoteNode("strong", [quoteNode("emphasis", buffer)]));
       }
       break;
     }
@@ -631,7 +604,7 @@ function handleQuote(state: InlineState, syntax: SyntaxRecord): void {
   quoteRun(state, bold && italic ? 5 : bold ? 3 : 2);
 }
 
-function closeHtmlFrame(state: InlineState, tag: string): void {
+function closeHtmlFrame(state: InlineState, tag: string, closingEnd: number): void {
   let index = -1;
   for (let cursor = state.frames.length - 1; cursor >= 0; cursor--) {
     const frame = state.frames[cursor]!;
@@ -650,7 +623,7 @@ function closeHtmlFrame(state: InlineState, tag: string): void {
   while (state.frames.length - 1 > index) {
     closeTopFrame(state);
   }
-  closeTopFrame(state);
+  closeTopFrame(state, closingEnd);
   for (const frame of reopen) {
     state.frames.push({ kind: "html", tag: frame.tag, attributes: frame.attributes, children: [] });
   }
@@ -709,7 +682,7 @@ function handleHtml(state: InlineState, syntax: SyntaxRecord): void {
   }
   if (kind === "inline") {
     if (closing) {
-      closeHtmlFrame(state, tag);
+      closeHtmlFrame(state, tag, syntax.range[1]);
       return;
     }
     state.frames.push({
@@ -766,7 +739,10 @@ function linkNode(
     kind: "internal",
     ...target,
     children: label,
-    ...nodeLocation(context, { syntax }),
+    // 画廊中的普通页面只有目标可点击，整行及其说明由外层段落覆盖。
+    ...nodeLocation(context, {
+      syntax: syntax.type === "gallery-link" && targetNode ? targetNode : syntax,
+    }),
   };
 }
 
@@ -1161,7 +1137,7 @@ export function normalizeInlinePieces(
 
   for (const piece of pieces) {
     if (piece.kind === "generated") {
-      // 生成文本不写 `origin/position`，避免指向无关源码。
+      // 生成文本没有可定位的源码区间。
       appendGeneratedText(state, piece.text);
       continue;
     }

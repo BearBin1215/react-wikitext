@@ -11,13 +11,7 @@ export function titleParts(input: string, count: number, first: number): string 
   return parts.slice(start, end).join("/");
 }
 
-/**
- * 按 Unicode 码点计数。
- *
- * 源码 offset 与编辑器定位仍然按 UTF-16 表示；`#len` 等站点函数使用码点，
- * 两者不能混为一谈。
- * @param input 待计数文本。
- */
+/** `#len` 和填充宽度按码点计数，源码位置与输出预算按 UTF-16 码元计数。 */
 export function codePointLength(input: string): number {
   let length = 0;
   for (let offset = 0; offset < input.length;) {
@@ -27,16 +21,7 @@ export function codePointLength(input: string): number {
   return length;
 }
 
-/**
- * `#sub`：按 Unicode 码点截取。
- *
- * - 省略长度或显式长度 `0` 时取到结尾；
- * - 负长度从结果末尾缩短；
- * - 负起点从末尾计数，越界按站点实现钳制。
- * @param input 原始文本。
- * @param start 起点，负数从末尾计数。
- * @param length 长度；`undefined` 或 `0` 表示取到结尾。
- */
+/** `#sub` 按码点截取。起点或长度为负时从末尾计数，省略长度或传 0 时取到结尾。 */
 export function substring(input: string, start: number, length?: number): string {
   const characters = Array.from(input);
   const total = characters.length;
@@ -79,16 +64,7 @@ export function pad(
   return side === "left" ? `${paddingValue}${input}` : `${input}${paddingValue}`;
 }
 
-/**
- * `#replace`：按完整字符序列替换。
- *
- * 空查找串按 MediaWiki 规则等价于单个空格；`limit` 为负数表示不限制次数。
- * @param input 原始文本。
- * @param search 查找串。
- * @param replacement 替换串。
- * @param limit 最多替换次数；负数表示不限制。
- * @param maxLength 剩余 UTF-16 额度。超限时返回 undefined。
- */
+/** `#replace` 将空查找串视为一个空格，负数 limit 表示不限次数。 */
 export function replaceText(
   input: string,
   search: string,
@@ -124,31 +100,41 @@ export function replaceText(
   return result + input.slice(cursor);
 }
 
-/**
- * 站点风格的错误输出。
- *
- * `#iferror` 按错误标记判断可见输出，因此错误必须表现为带 `error` 类的元素，
- * 而不是仅存在于库诊断中。
- * @param message 错误说明。
- */
-export function errorOutput(message: string): string {
-  return `<strong class="error">${escapeText(message)}</strong>`;
+/** `#iferror` 根据可见的 error 类判断失败，因此错误标记须写入正文。 */
+export function errorOutput(message: string, maxLength: number): string | undefined {
+  const open = '<strong class="error">';
+  const close = "</strong>";
+  let length = open.length + message.length + close.length;
+  if (length > maxLength) return undefined;
+  // escapeText 仅替换这四种字符，按各自实体长度补足差额。
+  const special = /[&<>\u00a0]/gu;
+  while (special.test(message)) {
+    const character = message[special.lastIndex - 1];
+    length += character === "&" ? 4 : character === "\u00a0" ? 5 : 3;
+    if (length > maxLength) return undefined;
+  }
+  return open + escapeText(message) + close;
 }
 
-/** 判断可见输出是否带站点错误标记；`#iferror` 只依据可见输出。 */
 export function isErrorOutput(text: string): boolean {
   return /<(?:strong|span|p|div)\s+(?:[^\s>]+\s+)*?class="\s*(?:[^"\s>]+\s+)*?error(?:\s[^">]*)?"/u.test(
     text,
   );
 }
 
-/** `#urlencode` 按标准进行百分号编码，未配对的代理码元无法编码。 */
-export function urlEncode(input: string): string | undefined {
-  try {
-    return encodeURIComponent(input);
-  } catch {
-    return undefined;
+/** 未配对的代理码元返回 null，超出剩余额度返回 undefined。即使过长也优先报告编码错误。 */
+export function urlEncode(input: string, maxLength: number): string | null | undefined {
+  if (/[\ud800-\udfff]/u.test(input)) return null;
+  let length = input.length;
+  if (length > maxLength) return undefined;
+  // 一个 UTF-8 字节编码成三个 ASCII 字符。补充平面字符已在原长度里占两个码元。
+  const encoded = /[^A-Za-z0-9_.!~*'()-]/gu;
+  while (encoded.test(input)) {
+    const last = input.charCodeAt(encoded.lastIndex - 1);
+    length += last < 0x80 ? 2 : last < 0x800 ? 5 : last >= 0xdc00 && last <= 0xdfff ? 10 : 8;
+    if (length > maxLength) return undefined;
   }
+  return encodeURIComponent(input);
 }
 
 /** `#urldecode`：非法序列保留原文。 */
@@ -164,21 +150,34 @@ const TAG_NAME = /^[A-Za-z][A-Za-z0-9]*$/u;
 const TAG_ATTRIBUTE = /^[A-Za-z][A-Za-z0-9-]*$/u;
 
 /**
- * 构造 `#tag` 的 wikitext 输出；标签名非法时返回 undefined。
+ * 构造 `#tag` 的 wikitext 输出；标签名非法时返回 null，超出剩余额度返回 undefined。
  * 内容与属性值都按 wikitext 处理，之后仍会经过正常解析与清洗。
  */
 export function tagOutput(
   name: string,
   content: string,
   attributes: ReadonlyArray<{ readonly name: string; readonly value: string }>,
-): string | undefined {
+  maxLength: number,
+): string | null | undefined {
   const tag = name.trim();
-  if (!TAG_NAME.test(tag)) {
-    return undefined;
+  if (!TAG_NAME.test(tag)) return null;
+  let length = tag.length * 2 + content.length + 5;
+  if (length > maxLength) return undefined;
+  const valid: Array<{ name: string; value: string }> = [];
+  for (const attribute of attributes) {
+    const key = attribute.name.trim();
+    if (!TAG_ATTRIBUTE.test(key)) continue;
+    const { value } = attribute;
+    length += key.length + value.length + 4;
+    if (length > maxLength) return undefined;
+    for (let i = value.indexOf('"'); i >= 0; i = value.indexOf('"', i + 1)) {
+      length += 5;
+      if (length > maxLength) return undefined;
+    }
+    valid.push({ name: key, value });
   }
-  const rendered = attributes
-    .map((attribute) => ({ name: attribute.name.trim(), value: attribute.value }))
-    .filter((attribute) => TAG_ATTRIBUTE.test(attribute.name))
-    .map((attribute) => ` ${attribute.name}="${attribute.value.replace(/"/gu, "&quot;")}"`);
-  return `<${tag}${rendered.join("")}>${content}</${tag}>`;
+  let rendered = "";
+  for (const { name: key, value } of valid)
+    rendered += ` ${key}="${value.replace(/"/gu, "&quot;")}"`;
+  return `<${tag}${rendered}>${content}</${tag}>`;
 }

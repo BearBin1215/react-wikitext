@@ -85,10 +85,10 @@ function terminalHtmlWhitespace(
 }
 
 function appendContainerWhitespace(
-  children: readonly WikitextNode[],
+  children: WikitextNode[],
   whitespace: readonly WikitextNode[],
 ): WikitextNode[] {
-  if (whitespace.length === 0) return [...children];
+  if (whitespace.length === 0) return children;
   const last = children.at(-1);
   if (last?.type !== "paragraph") return [...children, ...whitespace];
 
@@ -194,37 +194,12 @@ export function normalizeHtmlBlock(
       : undefined;
   const inner = blocks ? [] : nodes.slice(index + 1, end);
   const blockContent = !!blocks || needsBlockNormalization(inner);
-  if (
-    PARAGRAPH_CONTAINERS.has(tag) &&
-    tag !== "td" &&
-    tag !== "th" &&
-    tag !== "blockquote" &&
+  // 未闭合的 div 和 center 只有遇到块级内容或缩进预格式化行时才分段。
+  const inlineContainer =
+    allowsIndentPre(tag) &&
     !closed &&
     !blockContent &&
-    !(allowsIndentPre(tag) && hasPreformattedLine(context, inner, contentLimit))
-  ) {
-    const children = normalizeInlinePieces(
-      context,
-      trimInlinePieces(context, piecesWithin(inner, source, contentLimit)),
-    );
-    return {
-      node: {
-        type: "htmlElement",
-        id: "",
-        tag,
-        attributes: syntaxAttributes(open),
-        selfClosing,
-        block: true,
-        children: appendContainerWhitespace(
-          children,
-          terminalHtmlWhitespace(context, open.range[1], contentLimit, false),
-        ),
-        ...nodeLocation(context, { syntax: open }),
-      },
-      endOffset,
-      closed,
-    };
-  }
+    !hasPreformattedLine(context, inner, contentLimit);
 
   // 调用方只会在 `isBlockHtmlStart` 成立后进入本函数，因此这里是块级、禁止或 void 标签。
   let children: WikitextNode[];
@@ -257,7 +232,10 @@ export function normalizeHtmlBlock(
       trimInlinePieces(context, piecesWithin(inner, source, contentLimit)),
       { depth: depth + 1, limit: contentLimit },
     );
-  } else if (PARAGRAPH_CONTAINERS.has(tag) || (LIST_ITEMS.has(tag) && blockContent)) {
+  } else if (
+    (PARAGRAPH_CONTAINERS.has(tag) && !inlineContainer) ||
+    (LIST_ITEMS.has(tag) && blockContent)
+  ) {
     // 标签所在行属于散落文字；blockquote 会为它们补段落，其他容器直接输出。
     children = buildBlocks(inner, contentLimit, depth + 1, {
       ...(tag === "blockquote" ? { disablePreformatted: true } : {}),
@@ -300,7 +278,9 @@ export function normalizeHtmlBlock(
       selfClosing,
       block: true,
       children,
-      ...nodeLocation(context, { syntax: open }),
+      ...nodeLocation(context, {
+        origin: { syntaxId: open.id, range: [open.range[0], endOffset] },
+      }),
     },
     endOffset,
     closed,

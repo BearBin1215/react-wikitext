@@ -3,6 +3,15 @@ import { WikitextParseError } from "./errors";
 /** 默认的源码长度上限（字符数）。 */
 export const DEFAULT_MAX_SOURCE_LENGTH = 100_000;
 
+export function assertSourceLength(length: number, limit: number): void {
+  if (length > limit) {
+    throw new WikitextParseError(
+      "SOURCE_TOO_LONG",
+      `Source length ${length} exceeds the limit of ${limit}.`,
+    );
+  }
+}
+
 /** 归一化后的源码及其变化信息。 */
 export interface NormalizedSource {
   /** 归一化后的源码，换行符统一为 LF。 */
@@ -28,12 +37,7 @@ export function normalizeSource(
     throw new WikitextParseError("PARSE_FAILED", "Source must be a string.");
   }
   const normalized = source.replace(/\r\n?/gu, "\n");
-  if (normalized.length > maxSourceLength) {
-    throw new WikitextParseError(
-      "SOURCE_TOO_LONG",
-      `Source length ${normalized.length} exceeds the limit of ${maxSourceLength}.`,
-    );
-  }
+  assertSourceLength(normalized.length, maxSourceLength);
   return {
     source: normalized,
     normalized: normalized !== source,

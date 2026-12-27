@@ -414,28 +414,27 @@ describe("final parse fallback", () => {
     expect(thrown.code).toBe("FINAL_PARSE_FAILED");
   });
 
-  it("rejects incompatible parsers that omit the syntax tree", async () => {
-    const base = createWikiparser();
-    const incompatible: WikitextParser = {
-      name: "no-syntax",
-      version: "1.0.0",
-      key: "no-syntax@1.0.0",
-      resolveOptions: (options) => base.resolveOptions(options),
-      compile(source, compileOptions) {
-        const program = base.compile(source, compileOptions);
-        return { ...program, syntax: { type: "root" } as never };
-      },
-      build(program, buildOptions) {
-        return base.build(program, buildOptions);
-      },
-      parse(source, options) {
-        return base.parse(source, options);
-      },
-    };
-    await expect(compileWikitext("x", { parser: incompatible })).rejects.toMatchObject({
-      code: "INCOMPATIBLE_PARSER",
-    });
-  });
+  it.each(["{{ {{Name}} }}", "Target", "{{Target}}", "OK"])(
+    "rejects an incompatible syntax root when compiling %s",
+    async (invalidSource) => {
+      const base = createWikiparser();
+      const parser: WikitextParser = {
+        ...base,
+        compile(source, options) {
+          const program = base.compile(source, options);
+          return source === invalidSource
+            ? { ...program, syntax: { type: "root" } as never }
+            : program;
+        },
+      };
+      await expect(
+        compileWikitext("{{ {{Name}} }}", {
+          parser,
+          templates: { "Template:Name": "Target", "Template:Target": "OK" },
+        }),
+      ).rejects.toMatchObject({ code: "INCOMPATIBLE_PARSER" });
+    },
+  );
 });
 
 describe("cancellation", () => {

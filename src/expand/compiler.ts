@@ -1,7 +1,6 @@
 import { WikitextExpandError, type WikitextExpandErrorCode } from "../ast/errors";
 import { resolveParseLimits, type ResolvedParseLimits } from "../ast/limits";
 import { enableQueryCache } from "../ast/nodeIndex";
-import { normalizeSource } from "../ast/source";
 import {
   AST_SCHEMA_VERSION,
   COMPILATION_SCHEMA_VERSION,
@@ -14,38 +13,30 @@ import {
   type WikitextParsedMeta,
   type WikitextParsedSnapshot,
   type WikitextRoot,
+  type WikitextSyntaxNode,
   type WikitextSyntaxRoot,
 } from "../ast/model";
 import type { WikitextParser, WikitextSyntaxProgram } from "../parse/types";
 import {
+  DEFAULT_MAX_INVOCATION_RECORDS,
   DEFAULT_MAX_SEGMENTS,
+  DEFAULT_MAX_SOURCES,
+  copySourceSegment,
+  createPageGraph,
   createSourceGraphBuilder,
-  effectiveSourceId,
   expandedSourceId,
   hashText,
-  inputSourceId,
-  normalizationSegments,
-  normalizedSourceId,
-  sourceGraphOverflow,
-  templateSourceId,
 } from "../ast/sourceGraph/graph";
-import { outputLength, outputText } from "../ast/sourceGraph/output";
+import { outputText } from "../ast/sourceGraph/output";
 import type { WikitextSourceSegment, WikitextTextSource } from "../ast/sourceGraph/types";
 import { measureAsync, measureSync } from "../instrumentation";
 import { createTitleResolver } from "./title";
 import { assemble, recordInvocations } from "./assemble";
-import {
-  assertSyntaxProgram,
-  deletedRanges,
-  invalid,
-  limitsKey,
-  positive,
-  resolveBudgets,
-  syntaxLimits,
-} from "./options";
+import { integerOption, invalid, limitsKey, resolveBudgets } from "./options";
+import { compileSyntax, isFatalParserError } from "./syntax";
 import { WikitextLruCache } from "./cache";
 import { Evaluator, type TemplateProgram } from "./evaluate";
-import { filterTransclusionSource } from "./include";
+import { prepareTemplateSource } from "./include";
 import {
   assertTemplateSnapshot,
   type WikitextTemplateProvider,
@@ -70,19 +61,18 @@ import type {
 
 const DEFAULT_MAX_DIAGNOSTICS = 5_000;
 const DEFAULT_MAX_TEMPLATE_BYTES = 16 * 1024 * 1024;
-const DEFAULT_MAX_SOURCES = 4_096;
-const DEFAULT_MAX_INVOCATION_RECORDS = 20_000;
 const DEFAULT_CACHE_ENTRIES = 500;
 const DEFAULT_CACHE_BYTES = 16 * 1024 * 1024;
 const DEFAULT_CONCURRENCY = 4;
 const DEFAULT_BATCH_SIZE = 50;
 const TITLE_CACHE_ENTRIES = 512;
-/** 求值轮次上限：每轮至少解决一层模板嵌套，超过说明需求无法收敛。 */
+/** 限制等待新依赖后的重新求值次数，防止需求持续增长。 */
 const MAX_ROUNDS = 256;
-/** 近似计入片段对象及其两端的来源范围。 */
+/** LRU 使用固定结构权重估算字节数，不代表特定引擎的堆占用。 */
 const SEGMENT_BYTES = 128;
+const SYNTAX_NODE_BYTES = 256;
+const SYNTAX_FIELD_BYTES = 64;
 
-/** 缓存条目的近似字节数：UTF-16 文本加结构开销。 */
 function entryBytes(text: string, overhead: number): number {
   return text.length * 2 + overhead;
 }
@@ -95,24 +85,49 @@ function templateRevision(
   return JSON.stringify([snapshot.revision, source.revision ?? hashText(source.source)]);
 }
 
-interface TemplateProgramEntry extends TemplateProgram {
+interface ProgramSources {
   readonly sources: readonly WikitextTextSource[];
   readonly segments: readonly WikitextSourceSegment[];
-  /** 用于 LRU 字节计量的近似大小。 */
-  readonly bytes: number;
 }
 
-interface PageProgramEntry {
+type TemplateProgramEntry = TemplateProgram & ProgramSources;
+
+interface PageProgramEntry extends ProgramSources {
+  readonly sources: readonly [WikitextTextSource, WikitextTextSource];
   readonly program: WikitextSyntaxProgram;
-  readonly sources: readonly WikitextTextSource[];
-  readonly segments: readonly WikitextSourceSegment[];
-  readonly bytes: number;
+}
+
+/** 仅在尝试入缓存时访问语法树，超过单条上限即可停止。相同的原文与归一化文本只计一次。 */
+function programBytes(
+  { sources, segments }: ProgramSources,
+  root: WikitextSyntaxRoot,
+  maxBytes: number,
+): number {
+  let size = 1_024 + segments.length * SEGMENT_BYTES;
+  // 原文、归一化、嵌入过滤依次只可能缩短文本或修改换行，相同文本总是相邻。
+  let previous: string | undefined;
+  for (const { text } of sources) {
+    if (text !== previous) size += text.length * 2;
+    previous = text;
+  }
+  const stack: Array<readonly WikitextSyntaxNode[]> = [[root]];
+  while (stack.length && size <= maxBytes) {
+    const nodes = stack.pop()!;
+    size += nodes.length * SYNTAX_NODE_BYTES;
+    if (size > maxBytes) break;
+    for (const node of nodes) {
+      size += (node.attributes.length + (node.nameParts?.length ?? 0)) * SYNTAX_FIELD_BYTES;
+      if (size > maxBytes) return size;
+      if (node.children.length) stack.push(node.children);
+    }
+  }
+  return size;
 }
 
 /**
  * 创建可复用的 wikitext 编译器。
  *
- * 实例固定 parser 与 provider；缓存、依赖索引与统计归实例所有。每次 compile
+ * 实例固定 parser 与 provider，缓存与统计归实例所有。每次 compile
  * 使用独立的来源图、预算与取消域，模板获取按确定需求分批进行。
  * @param options 编译器配置。
  * @throws 配置缺失或非法时抛 `WikitextExpandError`（`INVALID_EXPAND_OPTIONS`）。
@@ -138,50 +153,52 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
     invalid("The compiler requires a template provider with open().");
   }
   const profile = options.profile;
-  const cacheEntries = positive(
+  const cacheEntries = integerOption(
     options.cache?.maxEntries,
     "cache.maxEntries",
     DEFAULT_CACHE_ENTRIES,
   );
-  const cacheBytes = positive(options.cache?.maxBytes, "cache.maxBytes", DEFAULT_CACHE_BYTES);
-  const concurrency = positive(
+  const cacheBytes = integerOption(options.cache?.maxBytes, "cache.maxBytes", DEFAULT_CACHE_BYTES);
+  const concurrency = integerOption(
     options.fetch?.concurrency,
     "fetch.concurrency",
     DEFAULT_CONCURRENCY,
   );
-  const batchSize = positive(options.fetch?.batchSize, "fetch.batchSize", DEFAULT_BATCH_SIZE);
+  const batchSize = integerOption(options.fetch?.batchSize, "fetch.batchSize", DEFAULT_BATCH_SIZE);
   const limitOptions: WikitextCompilerLimitsOptions = options.limits ?? {};
-  const maxSources = positive(limitOptions.maxSources, "limits.maxSources", DEFAULT_MAX_SOURCES);
-  const maxSegments = positive(
+  const maxSources = integerOption(
+    limitOptions.maxSources,
+    "limits.maxSources",
+    DEFAULT_MAX_SOURCES,
+  );
+  const maxSegments = integerOption(
     limitOptions.maxSegments,
     "limits.maxSegments",
     DEFAULT_MAX_SEGMENTS,
   );
-  const maxInvocationRecords = positive(
+  const maxInvocationRecords = integerOption(
     limitOptions.maxInvocations,
     "limits.maxInvocations",
     DEFAULT_MAX_INVOCATION_RECORDS,
   );
-  const maxDiagnostics = positive(
+  const maxDiagnostics = integerOption(
     limitOptions.maxDiagnostics,
     "limits.maxDiagnostics",
     DEFAULT_MAX_DIAGNOSTICS,
   );
-  const maxTemplateBytes = positive(
+  const maxTemplateBytes = integerOption(
     limitOptions.maxTemplateBytes,
     "limits.maxTemplateBytes",
     DEFAULT_MAX_TEMPLATE_BYTES,
   );
 
-  const pageCache = new WikitextLruCache<PageProgramEntry>(
-    cacheEntries,
-    cacheBytes,
-    (entry) => entry.bytes,
+  const pageCache = new WikitextLruCache<PageProgramEntry>(cacheEntries, cacheBytes, (entry) =>
+    programBytes(entry, entry.program.syntax, cacheBytes),
   );
   const programCache = new WikitextLruCache<TemplateProgramEntry>(
     cacheEntries,
     cacheBytes,
-    (entry) => entry.bytes,
+    (entry) => programBytes(entry, entry.syntax, cacheBytes),
   );
   const fetchCache = new WikitextLruCache<WikitextTemplateSource | null>(
     cacheEntries,
@@ -215,14 +232,11 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
     pageCache.clear();
   };
 
-  /** 仅在页面、版本、上下文名和解析预算都相同时复用页面语法程序。 */
   const pageProgram = (
     input: WikitextInput,
     pageName: string,
     limits: ResolvedParseLimits,
   ): PageProgramEntry => {
-    const inputId = inputSourceId(input.key, input.revision);
-    const normalizedId = normalizedSourceId(input.key, input.revision);
     const cacheKey = JSON.stringify([
       parser.key,
       limitsKey(limits),
@@ -234,47 +248,23 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
     if (cached) {
       return cached;
     }
-    const { source: text, segments } = measureSync("normalize", profile, () => ({
-      source: normalizeSource(input.text, limits.maxSourceLength).source,
-      segments: normalizationSegments(input.text, inputId, normalizedId, maxSegments),
-    }));
-    const sources: WikitextTextSource[] = [
-      {
-        id: inputId,
-        key: input.key,
-        revision: input.revision,
-        role: "input",
-        text: input.text,
-        title: pageName,
-      },
-      {
-        id: normalizedId,
-        key: input.key,
-        revision: input.revision,
-        role: "normalized",
-        text,
-        title: pageName,
-      },
-    ];
-    const program = measureSync("page-syntax", profile, () =>
-      parser.compile(text, {
-        pageName,
-        sourceId: normalizedId,
-        ...syntaxLimits(limits),
-      }),
+    const { sources, segments } = measureSync("normalize", profile, () =>
+      createPageGraph(
+        input.text,
+        { key: input.key, revision: input.revision, title: pageName },
+        limits.maxSourceLength,
+        maxSegments,
+      ),
     );
-    assertSyntaxProgram(program);
-    const entry: PageProgramEntry = {
-      program,
-      sources,
-      segments,
-      bytes: entryBytes(text, 1_024 + segments.length * SEGMENT_BYTES),
-    };
+    const normalized = sources[1];
+    const program = measureSync("page-syntax", profile, () =>
+      compileSyntax(parser, normalized.text, limits, { pageName, sourceId: normalized.id }),
+    );
+    const entry: PageProgramEntry = { program, sources, segments };
     pageCache.set(cacheKey, entry);
     return entry;
   };
 
-  /** 复用同一版本与解析预算下的模板归一化、include 过滤与语法编译结果。 */
   const templateProgram = (
     title: string,
     source: WikitextTemplateSource,
@@ -296,91 +286,18 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
     if (cached) {
       return { entry: cached, cached: true };
     }
-    const rawId = templateSourceId(snapshot.key, revision, title);
-    const sources: WikitextTextSource[] = [
-      { id: rawId, key: snapshot.key, revision, role: "template", text: source.source, title },
-    ];
-    let segments: WikitextSourceSegment[] = [];
-    // 语法长度约束过滤后的正文，模板原文由 maxTemplateBytes 限制。
-    const normalized = normalizeSource(source.source, source.source.length).source;
-    let baseId = rawId;
-    if (normalized !== source.source) {
-      const normalizedId = `normalized-${rawId}`;
-      sources.push({
-        id: normalizedId,
-        key: snapshot.key,
-        revision,
-        role: "normalized",
-        text: normalized,
-        title,
-      });
-      segments = normalizationSegments(source.source, rawId, normalizedId, maxSegments);
-      baseId = normalizedId;
-    }
-
-    const filtered = filterTransclusionSource(normalized);
-    const kept = [...filtered.kept];
-    let effective = filtered.text;
-    if (effective.endsWith("\n")) {
-      effective = effective.slice(0, -1);
-      const last = kept[kept.length - 1];
-      if (last && last[1] - last[0] === 1) {
-        kept.pop();
-      } else if (last) {
-        kept[kept.length - 1] = [last[0], last[1] - 1];
-      }
-    }
-
-    const effectiveId = effectiveSourceId(snapshot.key, revision, title);
-    const effectiveSource: WikitextTextSource = {
-      id: effectiveId,
-      key: snapshot.key,
-      revision,
-      role: "effective",
-      text: effective,
-      title,
-    };
-    sources.push(effectiveSource);
-    let offset = 0;
-    for (const [start, end] of kept) {
-      if (end <= start) {
-        continue;
-      }
-      if (segments.length >= maxSegments) throw sourceGraphOverflow("segment", maxSegments);
-      segments.push({
-        kind: "copy",
-        from: { sourceId: baseId, start, end },
-        to: { sourceId: effectiveId, start: offset, end: offset + (end - start) },
-        precision: "exact",
-      });
-      offset += end - start;
-    }
-    for (const [start, end] of deletedRanges(kept, normalized.length)) {
-      if (segments.length >= maxSegments) throw sourceGraphOverflow("segment", maxSegments);
-      segments.push({
-        kind: "delete",
-        from: { sourceId: baseId, start, end },
-        precision: "exact",
-      });
-    }
-
-    const program = parser.compile(effective, {
+    const prepared = prepareTemplateSource(
+      source.source,
+      { key: snapshot.key, revision, title },
+      limits.maxSourceLength,
+      maxSegments,
+    );
+    const program = compileSyntax(parser, prepared.source.text, limits, {
       pageName: title,
-      sourceId: effectiveId,
-      ...syntaxLimits(limits),
+      sourceId: prepared.source.id,
     });
-    assertSyntaxProgram(program);
     totals.programCompilations++;
-    const entry: TemplateProgramEntry = {
-      title,
-      source: effectiveSource,
-      syntax: program.syntax,
-      sources,
-      segments,
-      bytes:
-        entryBytes(effective, 1_024 + segments.length * SEGMENT_BYTES) +
-        entryBytes(source.source, 0),
-    };
+    const entry: TemplateProgramEntry = { ...prepared, syntax: program.syntax };
     cache?.set(cacheKey, entry);
     return { entry, cached: false };
   };
@@ -423,7 +340,6 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
     const limits = resolveParseLimits(resolved);
     const pageName = callOptions.pageName ?? input.key;
     const budgets = resolveBudgets(limits, callOptions.budget ?? {});
-    // 解析工厂的默认值已经并入 resolved；单次展开选项可以覆盖。
     const retainSyntax = callOptions.retainSyntax ?? resolved.retainSyntax;
     const failureMode = callOptions.failureMode ?? "preserve";
     const cycle = generation;
@@ -434,13 +350,12 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
     });
 
     const page = pageProgram(input, pageName, limits);
-    for (const source of page.sources) {
-      builder.addSource(source);
+    function registerSources({ sources, segments }: ProgramSources): void {
+      for (const source of sources) builder.addSource(source);
+      for (const segment of segments) builder.addSegment(segment);
     }
-    for (const segment of page.segments) {
-      builder.addSegment(segment);
-    }
-    const normalizedSource = page.sources[1]!;
+    registerSources(page);
+    const [inputSource, normalizedSource] = page.sources;
 
     const opening = Promise.resolve(
       provider.open({
@@ -593,14 +508,7 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
               ),
             ));
           } catch (error) {
-            if (
-              error instanceof WikitextExpandError &&
-              (error.code === "ABORTED" ||
-                error.code === "DISPOSED" ||
-                error.code === "SOURCE_GRAPH_TOO_LARGE")
-            ) {
-              throw error;
-            }
+            if (isFatalParserError(error)) throw error;
             // 单个模板解析失败只影响该标题的调用点，不影响其他模板。
             failures.set(title, { code: "TEMPLATE_PARSE_FAILED", cause: error });
             continue;
@@ -613,12 +521,7 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
             totals.programMisses++;
           }
           programs.set(title, entry);
-          for (const source of entry.sources) {
-            builder.addSource(source);
-          }
-          for (const segment of entry.segments) {
-            builder.addSegment(segment);
-          }
+          registerSources(entry);
         }
         // 只保留最终一轮的诊断，使调用编号与实际装配的来源图一致。
         diagnostics.length = 0;
@@ -632,7 +535,7 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
         );
       }
 
-      if (outputLength(evaluation.output) > budgets.maxExpandedLength) {
+      if (evaluation.output.length > budgets.maxExpandedLength) {
         // 超过硬上限时不能截断文本或伪造来源，整次编译失败。
         throw new WikitextExpandError(
           "EXPANSION_TOO_LARGE",
@@ -657,6 +560,10 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
         title: pageName,
       });
       measureSync("assemble", profile, () => {
+        // 空页面没有可装配的输出片段。非空页面展开为空时只能依据调用记录定位。
+        if (!normalizedSource.text && !expandedText) {
+          builder.addSegment(copySourceSegment(normalizedSource.id, expandedId, 0));
+        }
         assemble(builder, evaluation.output, expandedId);
         recordInvocations(builder, evaluation.invocations, evaluation.output.marks, expandedId);
       });
@@ -670,11 +577,7 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
       const parseDiagnostics: WikitextDiagnostic[] = [];
       try {
         const program = measureSync("final-syntax", profile, () =>
-          parser.compile(expandedText, {
-            pageName,
-            sourceId: expandedId,
-            ...syntaxLimits(limits),
-          }),
+          compileSyntax(parser, expandedText, limits, { pageName, sourceId: expandedId }),
         );
         finalSyntax = program.syntax;
         finalAst = measureSync("build", profile, () =>
@@ -682,12 +585,7 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
         );
         activeSource = expandedSource;
       } catch (error) {
-        if (
-          error instanceof WikitextExpandError &&
-          (error.code === "ABORTED" || error.code === "DISPOSED")
-        ) {
-          throw error;
-        }
+        if (isFatalParserError(error)) throw error;
         if ((error as { code?: unknown } | undefined)?.code === "SOURCE_TOO_LONG") {
           throw new WikitextExpandError(
             "EXPANSION_TOO_LARGE",
@@ -786,7 +684,7 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
       return {
         schemaVersion: COMPILATION_SCHEMA_VERSION,
         status: attemptedSourceId === undefined ? status : "fallback",
-        inputSourceId: page.sources[0]!.id,
+        inputSourceId: inputSource.id,
         outputSourceId: activeSource.id,
         ...(attemptedSourceId === undefined ? {} : { attemptedSourceId }),
         snapshot,

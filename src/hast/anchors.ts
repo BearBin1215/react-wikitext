@@ -1,10 +1,10 @@
-import { trimEndAscii, trimStartAscii } from "../shared/whitespace";
+import { trimAscii } from "../shared/whitespace";
 
 /** MediaWiki 标题片段使用的空白；制表符留到各编码模式分别处理。 */
 const SECTION_SPACES = /[ \u00A0\u1680\u180E\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+/gu;
 
 function sectionName(text: string): string {
-  const trimmed = trimEndAscii(trimStartAscii(text.replace(/[ _]+/gu, " ")));
+  const trimmed = trimAscii(text.replace(/[ _]+/gu, " "));
   const normalized = trimmed
     .replace(/[\u200E\u200F\u202A-\u202E]/gu, "")
     .replace(SECTION_SPACES, " ")

@@ -143,12 +143,7 @@ export class TemplateFetcher {
       : { title, ok: true, source: cached, cached: true };
   }
 
-  /**
-   * 批量获取确定需求的标题。
-   * @param titles 本轮确定需要的标题；重复项会被合并。
-   * @param requestFor 生成单个标题的请求上下文。
-   * @param signal 本次订阅的取消信号；只影响这个订阅者。
-   */
+  /** 按标题去重后分批获取。signal 只取消当前订阅者的等待。 */
   async fetch(
     titles: readonly string[],
     requestFor: RequestFor,

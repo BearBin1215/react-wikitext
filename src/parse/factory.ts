@@ -11,14 +11,8 @@ import {
 } from "../ast/model";
 import { buildSemanticTree } from "../normalize/build";
 import { resolveParseLimits, type ResolvedParseLimits } from "../ast/limits";
-import { normalizeSource } from "../ast/source";
-import {
-  createSourceGraphBuilder,
-  hashText,
-  inputSourceId,
-  normalizationSegments,
-  normalizedSourceId,
-} from "../ast/sourceGraph/graph";
+import { assertSourceLength, normalizeSource } from "../ast/source";
+import { createPageGraph, hashText, normalizedSourceId } from "../ast/sourceGraph/graph";
 
 import type {
   CreateParserOptions,
@@ -195,13 +189,8 @@ export function createParser(
     buildOptions: WikitextBuildOptions = {},
   ): WikitextRoot => {
     const limits = resolveParseLimits(defaults, buildOptions);
-    if (program.source.length > limits.maxSourceLength) {
-      throw new WikitextParseError(
-        "SOURCE_TOO_LONG",
-        `Source length ${program.source.length} exceeds the limit of ${limits.maxSourceLength}.`,
-      );
-    }
-    // 低预算不能绕过检查：缓存程序也要按本次生效预算重新校验。
+    // 缓存程序也要满足本次构建的预算。
+    assertSourceLength(program.source.length, limits.maxSourceLength);
     if (
       limits.maxSyntaxNodes < program.limits.maxSyntaxNodes ||
       limits.maxDepth < program.limits.maxDepth
@@ -221,62 +210,28 @@ export function createParser(
     build,
     parse(source, parseOptions = {}) {
       const { pageName, retainSyntax, ...limits } = resolveOptions(parseOptions);
-      const normalized = normalizeSource(source, limits.maxSourceLength);
-      const pageKey = pageName ?? "page";
-      const revision = hashText(source);
-      const inputId = inputSourceId(pageKey, revision);
-      const normalizedId = normalizedSourceId(pageKey, revision);
-
-      const builder = createSourceGraphBuilder();
-      builder.addSource({
-        id: inputId,
-        key: pageKey,
-        revision,
-        role: "input",
-        text: source,
-        ...(pageName === undefined ? {} : { title: pageName }),
-      });
-      builder.addSource({
-        id: normalizedId,
-        key: pageKey,
-        revision,
-        role: "normalized",
-        text: normalized.source,
-        ...(pageName === undefined ? {} : { title: pageName }),
-      });
-      for (const segment of normalizationSegments(source, inputId, normalizedId)) {
-        builder.addSegment(segment);
-      }
-
-      const positions = createPositionIndex(normalized.source);
+      const graph = createPageGraph(
+        source,
+        { key: pageName ?? "page", title: pageName },
+        limits.maxSourceLength,
+      );
+      const { id: normalizedId, text } = graph.sources[1];
+      const positions = createPositionIndex(text);
       const syntax = retainSyntax
-        ? compileNormalized(adapter.scan, normalized.source, pageName, limits, positions)
+        ? compileNormalized(adapter.scan, text, pageName, limits, positions)
         : undefined;
       const records =
         syntax ??
-        compileNormalized(
-          adapter.scanForBuild ?? adapter.scan,
-          normalized.source,
-          pageName,
-          limits,
-          positions,
-        );
+        compileNormalized(adapter.scanForBuild ?? adapter.scan, text, pageName, limits, positions);
       const diagnostics: WikitextDiagnostic[] = [];
-      const ast = buildAst(
-        records,
-        normalized.source,
-        normalizedId,
-        limits,
-        diagnostics,
-        positions,
-      );
+      const ast = buildAst(records, text, normalizedId, limits, diagnostics, positions);
 
       return {
         kind: "parsed",
         id: normalizedId,
         activeSourceId: normalizedId,
-        graph: builder.finalize(),
-        source: normalized.source,
+        graph,
+        source: text,
         ast,
         ...(syntax ? { syntax } : {}),
         meta: {
@@ -285,8 +240,8 @@ export function createParser(
           parser: adapter.name,
           parserVersion: adapter.version,
           ...(pageName === undefined ? {} : { pageName }),
-          sourceNormalized: normalized.normalized,
-          originalLength: normalized.originalLength,
+          sourceNormalized: text !== source,
+          originalLength: source.length,
           limits,
           retainSyntax,
         },

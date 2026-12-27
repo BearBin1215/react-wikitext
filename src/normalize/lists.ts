@@ -1,7 +1,6 @@
 import type { WikitextNode, WikitextRange, SyntaxRecord } from "../ast/model";
-import { WikitextParseError } from "../ast/errors";
 import type { NormalizeBlockBuilder, NormalizeContext } from "./context";
-import { nodeLocation } from "./context";
+import { assertBlockDepth } from "./context";
 import {
   classifyHtmlTag,
   htmlTagName,
@@ -191,15 +190,6 @@ function lineContent(
   return children;
 }
 
-function assertDepth(context: NormalizeContext, depth: number): void {
-  if (depth > context.maxDepth) {
-    throw new WikitextParseError(
-      "SOURCE_TOO_COMPLEX",
-      `Block nesting depth exceeds the limit of ${context.maxDepth}.`,
-    );
-  }
-}
-
 function buildBlock(
   context: NormalizeContext,
   block: VirtualBlock,
@@ -208,7 +198,7 @@ function buildBlock(
   buildBlocks: NormalizeBlockBuilder,
   removed: readonly RemovedRange[],
 ): WikitextNode {
-  assertDepth(context, depth);
+  assertBlockDepth(context, depth);
   const children: WikitextNode[] = block.items.map((item) => {
     const content: WikitextNode[] = [...(item.leading ?? [])];
     if (item.range) {
@@ -218,9 +208,11 @@ function buildBlock(
       content.push(buildBlock(context, child, nodes, depth + 1, buildBlocks, removed));
     }
     content.push(...(item.trailing ?? []));
-    const origin = item.range
-      ? { range: [item.range.start, item.range.end] as WikitextRange }
-      : enclosingOrigin(content);
+    // 行范围保留空项的插入点和未裁剪的空白，子列表与附属注释也属于该项。
+    const origin = enclosingOrigin(
+      content,
+      item.range && { sourceId: context.sourceId, ...item.range },
+    );
     const type =
       item.tag === "li"
         ? "listItem"
@@ -232,12 +224,12 @@ function buildBlock(
       id: "",
       children: content,
       ...(item.referencePrefix ? { data: { [REFERENCE_PREFIX]: item.referencePrefix } } : {}),
-      ...(origin ? nodeLocation(context, { origin }) : {}),
+      ...(origin ? { origin } : {}),
     };
   });
 
   const origin = enclosingOrigin(children);
-  const location = origin ? nodeLocation(context, { origin }) : {};
+  const location = origin ? { origin } : {};
   if (block.tag === "dl") {
     return {
       type: "definitionList",
@@ -305,7 +297,7 @@ export function normalizeList(
 
   for (const line of collected) {
     const { chars } = line;
-    assertDepth(context, blockDepth + chars.length);
+    assertBlockDepth(context, blockDepth + chars.length);
     const normalizedPrefix = chars.replace(/;/gu, ":");
     // 同层的 dt/dd 共享 dl。层级变化时，MediaWiki 用原始前缀与上次规范化前缀比较。
     let common = normalizedPrefix === previousPrefix ? chars.length : 0;

@@ -7,7 +7,6 @@ import {
   EMPTY_OUTPUT,
   generatedOutput,
   literalOutput,
-  outputLength,
   outputText,
   tagInvocation,
   trimOutput,
@@ -42,7 +41,6 @@ import { comparisonValue, equalValues, switchBranch } from "./switch";
 
 /** 规范化后的模板程序包含有效正文与语法树。 */
 export interface TemplateProgram {
-  readonly title: string;
   /** 有效正文文本源（include 过滤后的 LF 文本）。 */
   readonly source: WikitextTextSource;
   readonly syntax: WikitextSyntaxRoot;
@@ -195,13 +193,35 @@ function plainText(output: WikitextOutput, includeRaw = false): string {
   );
 }
 
-function implicitNewline(text: string, previousChar: string, heading: boolean): boolean {
-  if (!text || previousChar === "" || previousChar === "\n") {
-    return false;
+function implicitNewline(output: WikitextOutput, previousChar: string, heading: boolean): boolean {
+  if (!output.length || previousChar === "" || previousChar === "\n") return false;
+  // 注释边界和表格起始符都可能跨片段。只读完整的前导注释和至多两个可见字符。
+  let piece = 0;
+  let offset = 0;
+  function next(): string | undefined {
+    const text = output.pieces[piece]?.text;
+    if (!text) return undefined;
+    const char = text[offset++];
+    if (offset === text.length) {
+      piece++;
+      offset = 0;
+    }
+    return char;
   }
-  const visible = text.replace(/^(?:<!--[\s\S]*?-->)+/u, "");
-  const structural = heading ? /^(?:\{\||[:;#*=])/u : /^(?:\{\||[:;#*])/u;
-  return structural.test(visible);
+  let first = next();
+  while (first === "<") {
+    if (next() !== "!" || next() !== "-" || next() !== "-") return false;
+    let hyphens = 0;
+    for (;;) {
+      const char = next();
+      if (!char) return false;
+      if (char === ">" && hyphens >= 2) break;
+      hyphens = char === "-" ? hyphens + 1 : 0;
+    }
+    first = next();
+  }
+  if (first === "{") return next() === "|";
+  return first !== undefined && (":;#*".includes(first) || (heading && first === "="));
 }
 
 function stringProp(node: WikitextSyntaxNode, key: string): string | undefined {
@@ -325,20 +345,12 @@ export class Evaluator {
         invocationId: draft.id,
       });
     }
-    return tagInvocation(
-      this.preserve(frame, node),
-      draft.id,
-      draft.end - draft.start,
-      this.context.maxSegments,
-    );
+    return tagInvocation(this.preserve(frame, node), draft.id, this.context.maxSegments);
   }
 
   private preserve(frame: Frame, node: WikitextSyntaxNode): WikitextOutput {
     return {
-      ...literalOutput(
-        frame.source.text.slice(node.range[0], node.range[1]),
-        this.span(frame, node),
-      ),
+      ...this.literal(frame, node.range[0], node.range[1]),
       unresolved: "preserved",
     };
   }
@@ -444,12 +456,12 @@ export class Evaluator {
           : this.evaluateArgument(node, frame, draft, inner, previousChar);
 
     if (raw?.unresolved === "pending") return PENDING_OUTPUT;
-    let length = raw ? outputLength(raw) : 0;
+    let length = raw?.length ?? 0;
     const prependNewline =
       raw &&
       length <= this.remainingLength &&
       node.type !== "arg" &&
-      implicitNewline(outputText(raw), previousChar, node.type === "template");
+      implicitNewline(raw, previousChar, node.type === "template");
     if (prependNewline) length++;
     if (!raw || length > this.remainingLength) {
       // 提前拒绝和生成后超限都耗尽本轮预算。保留的调用原文仍受整页硬上限约束。
@@ -472,7 +484,7 @@ export class Evaluator {
       prefixed.append(raw);
       output = prefixed;
     }
-    return tagInvocation(output, draft.id, length, maxSegments);
+    return tagInvocation(output, draft.id, maxSegments);
   }
 
   private evaluateTemplate(
@@ -558,7 +570,7 @@ export class Evaluator {
     };
     const templateFrame: Frame = {
       source: program.source,
-      title: program.title,
+      title,
       ancestors: [...frame.ancestors, title],
       scopeId: `scope:${draft.id}`,
       rawScope: args.bindings.length ? new RawScope() : frame.rawScope.child(title),
@@ -871,7 +883,8 @@ export class Evaluator {
         this.diagnose("EXPRESSION_ERROR", `Expression could not be evaluated: ${text}`, anchor, {
           invocationId: draft.id,
         });
-        return generatedOutput(errorOutput(`Expression error: ${text}`));
+        const error = errorOutput(`Expression error: ${text}`, this.remainingLength);
+        return error === undefined ? undefined : generatedOutput(error);
       }
       if (name === "expr") return generatedOutput(value);
       const branch = Number(value) !== 0 ? params[1] : params[2];
@@ -964,8 +977,9 @@ export class Evaluator {
         return dependency();
       }
       if (name === "urldecode") return generatedOutput(urlDecode(text));
-      const encoded = urlEncode(text);
-      return encoded === undefined
+      const encoded = urlEncode(text, this.remainingLength);
+      if (encoded === undefined) return undefined;
+      return encoded === null
         ? this.recover(
             "UNSUPPORTED_CALL",
             "urlencode received malformed UTF-16.",
@@ -1022,8 +1036,9 @@ export class Evaluator {
         }
         attributes.push({ name: key, value: outputText(value) });
       }
-      const output = tagOutput(tagName, outputText(content), attributes);
-      if (output === undefined) {
+      const output = tagOutput(tagName, outputText(content), attributes, this.remainingLength);
+      if (output === undefined) return undefined;
+      if (output === null) {
         return this.recover(
           "UNSUPPORTED_CALL",
           `#tag received an invalid tag name: ${tagName}`,

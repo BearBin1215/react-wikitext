@@ -29,7 +29,7 @@ export interface WikitextTextSource {
   readonly revision: string;
   readonly role: WikitextSourceRole;
   readonly text: string;
-  /** 模板源的标题；页面源省略。 */
+  /** 页面或模板的标题。未指定页面名时可省略。 */
   readonly title?: string;
 }
 

@@ -11,7 +11,7 @@ import { hasHastClass } from "../shared/hast";
 import { isExternalHref, isRelativeHref } from "../shared/url";
 import { headingAnchors } from "./anchors";
 import { renderData } from "./metadata";
-import { isBlankAscii, trimEndAscii, trimStartAscii } from "../shared/whitespace";
+import { isBlankAscii, trimAscii } from "../shared/whitespace";
 import { resolveSafeRel } from "./rel";
 import {
   REFERENCE_MW_BACKLINK_CLASS,
@@ -564,7 +564,7 @@ function collectHeadings(root: Root, strategy: WikitextHeadingIdStrategy) {
       const meta = (node.data as { wikitext?: { id?: string } } | undefined)?.wikitext;
       const nodeId = meta?.id ?? `heading-${section}`;
       clearHeadingAnchors(node);
-      const text = trimEndAscii(trimStartAscii(textContent(node)));
+      const text = trimAscii(textContent(node));
       if (strategy === "none") {
         headings.push({ nodeId, level, text });
       } else {

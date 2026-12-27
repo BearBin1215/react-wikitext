@@ -160,14 +160,14 @@ interface SourceSnapshotLike {
 | `isNodeType(node, type)`                       | 泛型上下文中的类型收窄                                                                     |
 
 - 零长度节点默认不参与 `findNodeAtOffset` 的选择；可用 `includeZeroLength` 调整。
-- 生成内容没有 `origin` 时，`getSourceText` 返回空字符串。
+- `getSourceText` 返回节点覆盖的整段源码，可能包含注释等不可见内容。生成内容没有 `origin` 时返回空字符串。
 - 需要按 id 建索引时用 `flattenNodes` 自行生成 `Map`。
 - 准备阶段会重新分配节点 id；插件在此之前持有的 `flattenNodes` 数组或 id 索引不会自动更新，需要重新生成。
 - 查询转换后的节点时，必须使用渲染快照；不要用渲染快照里的 id 查原始解析快照。
 
 ### 来源图
 
-来源图查询辅助函数从 `/ast` 导出；构造辅助函数只在库内部使用。
+从 `/ast` 导入以下查询函数。`SOURCE_GRAPH_VERSION` 标识来源图的数据格式版本。
 
 | 函数                                             | 行为                                                             |
 | ------------------------------------------------ | ---------------------------------------------------------------- |
@@ -181,11 +181,9 @@ interface SourceSnapshotLike {
 | `validateSourceGraph(value)`                     | 断言值是合法来源图；非法时抛 `WikitextError("INVALID_DOCUMENT")` |
 | `hashText(text)`                                 | 用于修订身份的稳定 32 位 FNV-1a 哈希；不用于安全用途             |
 
-`SOURCE_GRAPH_VERSION` 标识来源图 schema。
+空区间表示插入点。`findRenderedNodes` 可查到该点的空字段和包含该点的半开区间。归一化时相邻片段的公共边界只映射一次，CRLF 中间没有对应位置。
 
-- `mapSourceSpan` 只在可证明的边界返回 `exact`。
-- 纯生成或被删除的文本没有对应关系，只有锚定到调用的输出使用 `enclosing-invocation`。
-- 映射精度与覆盖率规则见[展开 `/expand`](./expand.mdx#来源图与定位)。
+被删除的文本和没有来源的生成内容无法映射。调用生成的内容可定位到整个调用。精度、覆盖率与返回上限见[来源图与定位](./expand.mdx#来源图与定位)。
 
 ## 结构化辅助函数
 

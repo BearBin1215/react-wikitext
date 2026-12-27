@@ -46,13 +46,13 @@ export type NormalizeBlockBuilder = (
 /** 归一化上下文；源码行索引、块级深度预算与诊断收集都在这里统一提供。 */
 export interface NormalizeContext {
   readonly source: string;
-  /** 语义 origin 引用的文本源；归一化阶段写入每个节点的 `origin`。 */
+  /** 语义节点的 `origin` 所属文本源。 */
   readonly sourceId: WikitextSourceId;
   /** 源码行索引，供列表/块级行扫描共用。 */
   readonly positions: PositionIndex;
   /** 本次构建期间配对的块级 HTML 标签，嵌套容器共用。 */
   readonly htmlBoundaries: HtmlBoundaries;
-  /** 块级嵌套深度预算；超过时抛 `SOURCE_TOO_COMPLEX`，不再静默截断。 */
+  /** 块级嵌套深度预算，超过时抛 `SOURCE_TOO_COMPLEX`。 */
   readonly maxDepth: number;
   /** 跨段重建的格式节点数可能随段数和嵌套深度相乘，在构建期间就要检查预算。 */
   readonly countReconstructedFormat: () => void;
@@ -64,7 +64,7 @@ export interface NormalizeContext {
   readonly buildBlocks: NormalizeBlockBuilder;
 }
 
-/** 独立块和直接嵌套的 HTML 容器共用同一个深度上限。 */
+/** 块级结构、列表和 HTML 容器共用同一个深度上限。 */
 export function assertBlockDepth(context: NormalizeContext, depth: number): void {
   if (depth > context.maxDepth) {
     throw new WikitextParseError(
@@ -76,38 +76,22 @@ export function assertBlockDepth(context: NormalizeContext, depth: number): void
 
 type NodeLocation =
   | { readonly syntax: SyntaxRecord }
-  | {
-      readonly origin:
-        | WikitextOrigin
-        | { readonly syntaxId?: string; readonly range: WikitextRange };
-    };
-
-function offsetOrigin(
-  context: NormalizeContext,
-  range: WikitextRange,
-  syntaxId?: string,
-): WikitextOrigin {
-  return {
-    sourceId: context.sourceId,
-    start: range[0],
-    end: range[1],
-    ...(syntaxId === undefined ? {} : { syntaxId }),
-  };
-}
+  | { readonly origin: { readonly syntaxId?: string; readonly range: WikitextRange } };
 
 /** 按语法节点或显式区间生成带文本源身份的来源。 */
 export function nodeLocation(
   context: NormalizeContext,
   loc: NodeLocation,
 ): { readonly origin: WikitextOrigin } {
-  if ("syntax" in loc) {
-    return { origin: offsetOrigin(context, loc.syntax.range, loc.syntax.id) };
-  }
-  const explicit = loc.origin;
+  const source = "syntax" in loc ? loc.syntax : loc.origin;
+  const syntaxId = "id" in source ? source.id : source.syntaxId;
+  const [start, end] = source.range;
   return {
-    origin:
-      "start" in explicit
-        ? { ...explicit }
-        : offsetOrigin(context, explicit.range, explicit.syntaxId),
+    origin: {
+      sourceId: context.sourceId,
+      start,
+      end,
+      ...(syntaxId === undefined ? {} : { syntaxId }),
+    },
   };
 }

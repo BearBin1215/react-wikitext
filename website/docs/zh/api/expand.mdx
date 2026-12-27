@@ -156,12 +156,7 @@ interface WikitextCompilation {
 `snapshot.graph.invocations` 中的每条记录都保留了调用的 `sourceId`、`start` 和 `end`。如果展开在确定动态目标之前停止，`invocation.name` 可能是空字符串。`outputs` 按顺序列出实际出现在结果中的区间，包括保留的原文与零宽输出。未用于输出的调用没有对应区间。使用 `/ast` 的 `getSpanText(snapshot.graph, invocation)` 即可按这三个字段读取完整的调用原文。
 
 ```ts
-import {
-  mapSourceSpan,
-  locateRenderedNode,
-  findRenderedNodes,
-  getSourcePosition,
-} from "react-wikitext/ast";
+import { locateRenderedNode, findRenderedNodes, getSourcePosition } from "react-wikitext/ast";
 
 const located = locateRenderedNode(snapshot, nodeId); // 默认投影到页面原文
 const nodes = findRenderedNodes(snapshot, {
@@ -174,27 +169,30 @@ const position = getSourcePosition(snapshot.graph, span);
 
 - `exact` 表示边界可以精确对应。完整的 CRLF 可映射到一个 LF，单独选择其中一个字符没有精确对应。
 - 查询优先返回精确匹配。缺口可用 `enclosing-invocation` 定位到整个调用，不能据此推算字符位置。设置 `includeCoarse: false` 可排除这些结果。
+- 查询插入点时，输出为空的调用可能与相邻正文的精确边界同时命中。可用 `invocationId` 区分同一位置的不同调用。
 - `mapSourceSpan` 和 `locateRenderedNode` 保留重复出现的位置，默认最多返回 64 项。`findRenderedNodes` 对同一节点、范围和精度去重，默认最多返回 128 项。用 `limit` 调整上限，`truncated: true` 表示还有结果未返回。
 - `coverage` 为 `complete` 表示输入全部映射，`partial` 表示仍有未映射范围，`none` 表示没有匹配。
 - 行列坐标由所属文本源按需计算，不与 span 分别存储。
 
 ## 缓存与调度
 
-页面、模板程序与获取缓存受 `cache.maxEntries` / `cache.maxBytes` 约束；内部的标题缓存使用固定条目上限。缓存键会考虑输入身份、页面名、实际解析预算与 provider 版本。调用 `invalidate()` 会让新编译使用新的未完成任务与程序缓存，但保留已获取的模板；`clearCache()` 还会清空已获取的模板与相关统计。重置前已经启动的编译可以完成，但不会把迟到的结果写回新缓存。
+页面、模板程序和获取结果分别受 `cache.maxEntries` 与 `cache.maxBytes` 限制。`maxBytes` 和 `getStats()` 中的 `bytes` 均为估算值，程序缓存计入文本和语法树。超出容量的单条结果仍可用于本次编译。命中缓存时，本次调用的 `budget` 仍然生效。
 
-求值结果不依赖网络返回顺序；`concurrency: 1` 与更大并发产生相同输出。并发编译共享同一 provider 来源键、版本与标题批次的未完成获取任务。`get` / `getMany` 收到的 `request.signal` 属于共享批次；取消一个编译只会停止它自己的等待，只有所有编译都不再等待时才会中止提供方请求。提供方应在取消后尽快结束读取，避免旧请求长期占用快照。
+`invalidate()` 清空程序缓存，后续编译不再等待先前的请求，已获取的模板仍可复用。`clearCache()` 还会清空已获取的模板和相关缓存统计。重置前的编译可以完成，迟到的结果不会写回新缓存。
+
+并发度和响应顺序不影响展开结果。并发编译可共享来源键、版本和标题批次相同的请求。`get` 和 `getMany` 收到的 `request.signal` 在最后一个等待者退出时才会中止。提供方应在中止后尽快结束读取，以便释放快照。
 
 ## 资源上限
 
 创建编译器时可通过 `limits` 设置以下上限，均为正安全整数。
 
-| 字段               | 默认值  | 计量方式                                                                             |
-| ------------------ | ------- | ------------------------------------------------------------------------------------ |
-| `maxSources`       | 4,096   | 来源图中的文本源数量                                                                 |
-| `maxSegments`      | 250,000 | 来源图片段数。每份中间输出也分别受此上限约束，文本片段和调用位置各计一次，含零宽位置 |
-| `maxInvocations`   | 20,000  | 调用记录数，独立于 `budget.maxInvocations` 的求值次数                                |
-| `maxDiagnostics`   | 5,000   | 最多保留的诊断数，达到上限后停止收集                                                 |
-| `maxTemplateBytes` | 16 MiB  | 单次编译接纳的模板原文总量，每个 UTF-16 码元计两字节。网络流量由宿主限制             |
+| 字段               | 默认值  | 计量方式                                                                                         |
+| ------------------ | ------- | ------------------------------------------------------------------------------------------------ |
+| `maxSources`       | 4,096   | 来源图中的文本源数量                                                                             |
+| `maxSegments`      | 250,000 | 来源图片段数，含空页面、空模板原文的零宽片段。每份中间输出独立计入文本片段与调用位置，含零宽位置 |
+| `maxInvocations`   | 20,000  | 调用记录数，独立于 `budget.maxInvocations` 的求值次数                                            |
+| `maxDiagnostics`   | 5,000   | 最多保留的诊断数，达到上限后停止收集                                                             |
+| `maxTemplateBytes` | 16 MiB  | 单次编译接纳的模板原文总量，每个 UTF-16 码元计两字节。网络流量由宿主限制                         |
 
 除诊断外，超过表中上限会终止编译。
 

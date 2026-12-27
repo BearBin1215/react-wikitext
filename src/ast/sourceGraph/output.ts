@@ -1,6 +1,6 @@
 import { sourceGraphOverflow } from "./graph";
 import { normalizeSource } from "../source";
-import { trimEndAscii, trimStartAscii } from "../../shared/whitespace";
+import { asciiTrimEndIndex, asciiTrimStartIndex } from "../../shared/whitespace";
 import type { WikitextSourceSpan } from "./types";
 
 /**
@@ -26,34 +26,22 @@ export interface WikitextOutputMark {
 
 /** 一段求值输出；`marks` 相对于本段输出起点。 */
 export interface WikitextOutput {
+  readonly length: number;
   readonly pieces: readonly WikitextOutputPiece[];
   readonly marks: readonly WikitextOutputMark[];
   /** 待获取的依赖会触发下一轮求值，保留的调用则按失败策略处理。 */
   readonly unresolved: false | "pending" | "preserved";
 }
 
-/** 空输出；共用以减少分配。 */
-export const EMPTY_OUTPUT: WikitextOutput = { pieces: [], marks: [], unresolved: false };
+export const EMPTY_OUTPUT: WikitextOutput = { length: 0, pieces: [], marks: [], unresolved: false };
 
-/** 输出总长度。 */
-export function outputLength(output: WikitextOutput): number {
-  let length = 0;
-  for (const piece of output.pieces) {
-    length += piece.text.length;
-  }
-  return length;
-}
-
-/** 拼接输出文本。 */
 export function outputText(output: WikitextOutput): string {
+  if (!output.length) return "";
+  if (output.pieces.length === 1) return output.pieces[0]!.text;
   return output.pieces.map((piece) => piece.text).join("");
 }
 
-/**
- * 等长复制片段；`span` 必须指向与 `text` 等长的范围。
- * @param text 片段文本。
- * @param span 来源范围。
- */
+/** span 与原文字面片段等长。 */
 export function literalOutput(
   text: string,
   span: WikitextSourceSpan,
@@ -63,6 +51,7 @@ export function literalOutput(
     return EMPTY_OUTPUT;
   }
   return {
+    length: text.length,
     pieces: [{ text, source: span, rawId }],
     marks: [],
     unresolved: false,
@@ -74,33 +63,23 @@ export function generatedOutput(text: string, rawId?: symbol): WikitextOutput {
   if (!text) return EMPTY_OUTPUT;
   // 函数（如 #urldecode）可以生成 CR。计量前在片段内归一，不能吞掉下一片段的 LF。
   const value = text.includes("\r") ? normalizeSource(text, text.length).source : text;
-  return { pieces: [{ text: value, rawId }], marks: [], unresolved: false };
+  return { length: value.length, pieces: [{ text: value, rawId }], marks: [], unresolved: false };
 }
 
 /** 在同源且相邻时合并片段，避免片段数量随纯文本膨胀。 */
 function appendPiece(pieces: WikitextOutputPiece[], piece: WikitextOutputPiece): void {
-  if (!piece.text) {
-    return;
-  }
   const previous = pieces[pieces.length - 1];
-  if (piece.rawId || previous?.rawId) {
+  if (!previous || piece.rawId || previous.rawId || previous.invocationId !== piece.invocationId) {
     pieces.push(piece);
     return;
   }
-  if (
-    previous &&
-    previous.invocationId === piece.invocationId &&
-    previous.source === undefined &&
-    piece.source === undefined
-  ) {
+  if (!previous.source && !piece.source) {
     pieces[pieces.length - 1] = { ...previous, text: previous.text + piece.text };
     return;
   }
   if (
-    previous &&
-    previous.invocationId === piece.invocationId &&
-    previous.source !== undefined &&
-    piece.source !== undefined &&
+    previous.source &&
+    piece.source &&
     previous.source.sourceId === piece.source.sourceId &&
     previous.source.end === piece.source.start
   ) {
@@ -119,7 +98,7 @@ export class OutputBuffer implements WikitextOutput {
   readonly pieces: WikitextOutputPiece[] = [];
   readonly marks: WikitextOutputMark[] = [];
   unresolved: WikitextOutput["unresolved"] = false;
-  private length = 0;
+  length = 0;
 
   constructor(private readonly maxSegments: number) {}
 
@@ -131,8 +110,8 @@ export class OutputBuffer implements WikitextOutput {
     for (const piece of output.pieces) {
       appendPiece(this.pieces, piece);
       if (this.pieces.length > available) throw sourceGraphOverflow("segment", this.maxSegments);
-      this.length += piece.text.length;
     }
+    this.length += output.length;
     for (const mark of output.marks) {
       this.marks.push(
         offset ? { ...mark, start: mark.start + offset, end: mark.end + offset } : mark,
@@ -143,65 +122,70 @@ export class OutputBuffer implements WikitextOutput {
   }
 }
 
+function slicePiece(piece: WikitextOutputPiece, start: number, end: number): WikitextOutputPiece {
+  if (!start && end === piece.text.length) return piece;
+  const text = piece.text.slice(start, end);
+  const { source } = piece;
+  if (!source || source.end - source.start !== piece.text.length) return { ...piece, text };
+  return {
+    ...piece,
+    text,
+    source: { ...source, start: source.start + start, end: source.start + end },
+  };
+}
+
 /** 裁剪参数时同步收缩来源范围。 */
 export function trimOutput(output: WikitextOutput): WikitextOutput {
-  const text = outputText(output);
-  const leftTrimmed = trimStartAscii(text);
-  const trimmed = trimEndAscii(leftTrimmed);
-  if (trimmed === text) return output;
-  const start = text.length - leftTrimmed.length;
-  const end = start + trimmed.length;
-  const pieces: WikitextOutputPiece[] = [];
-  let cursor = 0;
-  for (const piece of output.pieces) {
-    const pieceStart = cursor;
-    const pieceEnd = cursor + piece.text.length;
-    cursor = pieceEnd;
-    const from = Math.max(start, pieceStart);
-    const to = Math.min(end, pieceEnd);
-    if (to <= from) {
-      continue;
-    }
-    const localStart = from - pieceStart;
-    const localEnd = to - pieceStart;
-    const slice = piece.text.slice(localStart, localEnd);
-    if (piece.source !== undefined && piece.source.end - piece.source.start === piece.text.length) {
-      appendPiece(pieces, {
-        ...piece,
-        text: slice,
-        source: {
-          ...piece.source,
-          start: piece.source.start + localStart,
-          end: piece.source.start + localEnd,
-        },
-      });
-    } else {
-      appendPiece(pieces, { ...piece, text: slice });
-    }
+  const { pieces } = output;
+  let first = 0;
+  let last = pieces.length - 1;
+  let start = 0;
+  let end = output.length;
+  let left = 0;
+  let right = 0;
+  for (; first <= last; first++) {
+    const { text } = pieces[first]!;
+    left = asciiTrimStartIndex(text);
+    start += left;
+    if (left < text.length) break;
+  }
+  for (; last >= first; last--) {
+    const { text } = pieces[last]!;
+    right = asciiTrimEndIndex(text);
+    end -= text.length - right;
+    if (right) break;
+  }
+  if (start === 0 && end === output.length) return output;
+  const length = end - start;
+  // 裁剪只影响两端，内部片段已在拼接时合并。
+  const kept = pieces.slice(first, last + 1);
+  if (kept.length) {
+    kept[0] = slicePiece(kept[0]!, left, first === last ? right : kept[0]!.text.length);
+    if (first !== last) kept[last - first] = slicePiece(pieces[last]!, 0, right);
   }
   // 空调用即使位于被裁掉的空白中也有出现位置，收束到最近的输出边界。
   const marks: WikitextOutputMark[] = [];
   for (const mark of output.marks) {
-    const from = Math.min(trimmed.length, Math.max(0, mark.start - start));
-    const to = Math.min(trimmed.length, Math.max(0, mark.end - start));
+    const from = Math.min(length, Math.max(0, mark.start - start));
+    const to = Math.min(length, Math.max(0, mark.end - start));
     if (from < to || mark.start === mark.end) marks.push({ ...mark, start: from, end: to });
   }
-  return { pieces, marks, unresolved: output.unresolved };
+  return { length, pieces: kept, marks, unresolved: output.unresolved };
 }
 
 /** 登记本次调用的完整输出范围，并为尚未归属子调用的片段补上调用标记。 */
 export function tagInvocation(
   output: WikitextOutput,
   invocationId: string,
-  length: number,
   maxSegments: number,
 ): WikitextOutput {
   if (output.pieces.length + output.marks.length >= maxSegments) {
     throw sourceGraphOverflow("segment", maxSegments);
   }
   return {
+    length: output.length,
     unresolved: output.unresolved,
-    marks: [{ invocationId, start: 0, end: length }, ...output.marks],
+    marks: [{ invocationId, start: 0, end: output.length }, ...output.marks],
     pieces: output.pieces.map((piece) =>
       piece.invocationId === undefined ? { ...piece, invocationId } : piece,
     ),

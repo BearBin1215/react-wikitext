@@ -8,13 +8,41 @@ export interface Overlap {
   end: number;
 }
 
+/** 等长复制可以投影内部插入点。CRLF 只能投影两端。 */
+function projectBoundary(
+  offset: number,
+  from: WikitextSourceSpan,
+  to: WikitextSourceSpan,
+): number | undefined {
+  if (offset === from.end) return to.end;
+  if (offset === from.start || from.end - from.start === to.end - to.start)
+    return to.start + offset - from.start;
+  return undefined;
+}
+
+/** 两端都有精确对应位置时，区间和插入点共用同一投影规则。 */
+export function projectRange(
+  start: number,
+  end: number,
+  from: WikitextSourceSpan,
+  to: WikitextSourceSpan,
+): WikitextSourceSpan | undefined {
+  const left = projectBoundary(start, from, to);
+  const right = start === end ? left : projectBoundary(end, from, to);
+  if (left === undefined || right === undefined) return undefined;
+  return { sourceId: to.sourceId, start: left, end: right };
+}
+
 /** 同一对文本源之间的单向查询。保留原片段引用，只按需要查询的方向建立区间索引。 */
 export class SegmentIndex {
   private readonly segments: WikitextSourceSegment[] = [];
   private ends?: number[];
   private continuous = true;
 
-  constructor(readonly sourceId: string) {}
+  constructor(
+    private readonly sourceId: string,
+    private readonly targetId: string,
+  ) {}
 
   add(segment: WikitextSourceSegment): void {
     // 换行归一化通常有大量连续片段。只有两侧都无缺口且没有独立调用身份时，才能合并投影边界。
@@ -37,6 +65,10 @@ export class SegmentIndex {
     return segment.from!.sourceId === this.sourceId ? segment.from! : segment.to!;
   }
 
+  private output(segment: WikitextSourceSegment): WikitextSourceSpan {
+    return segment.from!.sourceId === this.sourceId ? segment.to! : segment.from!;
+  }
+
   private boundary(offset: number): number | undefined {
     let low = 0;
     let high = this.segments.length;
@@ -46,26 +78,18 @@ export class SegmentIndex {
       const from = this.input(segment);
       if (offset < from.start) high = mid;
       else if (offset > from.end) low = mid + 1;
-      else {
-        const to = from === segment.from ? segment.to! : segment.from!;
-        if (offset === from.end) return to.end;
-        if (offset === from.start || from.end - from.start === to.end - to.start)
-          return to.start + offset - from.start;
-        return undefined;
-      }
+      else return projectBoundary(offset, from, this.output(segment));
     }
     return undefined;
   }
 
-  /** 整个调用已是粗粒度范围，无需按每个换行拆成多个相同来源的匹配。 */
-  enclosingSpan(span: WikitextSourceSpan): WikitextSourceSpan | undefined {
-    if (!this.continuous || span.start === span.end) return undefined;
+  /** 连续变换中的公共边界只投影一次，整个调用也无需按换行拆成多个匹配。 */
+  continuousSpan(span: WikitextSourceSpan): WikitextSourceSpan | undefined {
+    if (!this.continuous) return undefined;
     const start = this.boundary(span.start);
-    const end = this.boundary(span.end);
+    const end = span.start === span.end ? start : this.boundary(span.end);
     if (start === undefined || end === undefined) return undefined;
-    const first = this.segments[0]!;
-    const target = this.input(first) === first.from ? first.to! : first.from!;
-    return { sourceId: target.sourceId, start, end };
+    return { sourceId: this.targetId, start, end };
   }
 
   /** 隐式平衡区间树。每个中点记录整棵子树的最大终点，外层调用不会阻挡跳过已结束的兄弟区间。 */
@@ -97,8 +121,16 @@ export class SegmentIndex {
     if (from.start > span.end) return;
     const start = Math.max(span.start, from.start);
     const end = Math.min(span.end, from.end);
-    if (end > start || (end === start && span.start === span.end && from.start === from.end)) {
-      yield { segment, from, to: from === segment.from ? segment.to! : segment.from!, start, end };
+    const exact = segment.precision === "exact";
+    // 精确片段保留两端的插入点。调用只覆盖半开区间，空调用单独锚定在输出位置。
+    const point =
+      span.start === span.end &&
+      start === end &&
+      (exact || start < from.end || from.start === from.end);
+    if (end > start || point) {
+      const target = this.output(segment);
+      const to = exact ? projectRange(start, end, from, target) : target;
+      if (to) yield { segment, from, to, start, end };
     }
     if (mid + 1 < high) yield* this.overlaps(span, mid + 1, high);
   }
@@ -115,7 +147,7 @@ function neighbors(graph: WikitextSourceGraph): Neighbors {
     let adjacent = index.get(source);
     if (!adjacent) index.set(source, (adjacent = new Map()));
     let relations = adjacent.get(target);
-    if (!relations) adjacent.set(target, (relations = new SegmentIndex(source)));
+    if (!relations) adjacent.set(target, (relations = new SegmentIndex(source, target)));
     relations.add(segment);
   }
   for (const segment of graph.segments) {

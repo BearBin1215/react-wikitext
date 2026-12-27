@@ -1,4 +1,40 @@
+import { WikitextExpandError } from "../ast/errors";
+import type { ResolvedParseLimits } from "../ast/limits";
 import type { WikitextSyntaxNode, WikitextSyntaxRoot } from "../ast/model";
+import type { WikitextCompileOptions, WikitextParser, WikitextSyntaxProgram } from "../parse/types";
+
+/** 页面、模板、动态名称与最终正文共用语法预算。语义节点上限只在 build 时使用。 */
+export function compileSyntax(
+  parser: WikitextParser,
+  source: string,
+  { maxSourceLength, maxSyntaxNodes, maxDepth }: ResolvedParseLimits,
+  context: Pick<WikitextCompileOptions, "pageName" | "sourceId">,
+): WikitextSyntaxProgram {
+  const program = parser.compile(source, { ...context, maxSourceLength, maxSyntaxNodes, maxDepth });
+  const syntax = program?.syntax;
+  if (
+    syntax?.type !== "root" ||
+    !Array.isArray(syntax.children) ||
+    !Array.isArray(syntax.attributes)
+  ) {
+    throw new WikitextExpandError(
+      "INCOMPATIBLE_PARSER",
+      "The parser must return a syntax tree for template expansion.",
+    );
+  }
+  return program;
+}
+
+/** 编译器自身的失败不能按局部语法错误恢复。 */
+export function isFatalParserError(error: unknown): boolean {
+  return (
+    error instanceof WikitextExpandError &&
+    (error.code === "INCOMPATIBLE_PARSER" ||
+      error.code === "SOURCE_GRAPH_TOO_LARGE" ||
+      error.code === "ABORTED" ||
+      error.code === "DISPOSED")
+  );
+}
 
 /** 内容保持原文、不参与模板展开的扩展标签。 */
 const RAW_EXTENSION_NAMES = new Set([

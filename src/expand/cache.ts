@@ -46,17 +46,8 @@ export class WikitextLruCache<Value> {
   set(key: string, value: Value): void {
     // 缺失项同样持有完整的缓存键，其中可能包含很长的模板标题。
     const size = key.length * 2 + this.sizeOf(value);
-    if (!Number.isSafeInteger(size) || size < 0) {
-      return;
-    }
-    if (size > this.maxBytes) {
-      return;
-    }
-    const existing = this.entries.get(key);
-    if (existing) {
-      this.bytes -= existing.size;
-      this.entries.delete(key);
-    }
+    if (!Number.isSafeInteger(size) || size < 0 || size > this.maxBytes) return;
+    this.remove(key);
     this.entries.set(key, { value, size });
     this.bytes += size;
     while (this.entries.size > this.maxEntries || this.bytes > this.maxBytes) {
@@ -64,11 +55,12 @@ export class WikitextLruCache<Value> {
       if (oldest.done) {
         break;
       }
-      this.evict(oldest.value);
+      this.remove(oldest.value);
+      this.evictions++;
     }
   }
 
-  delete(key: string): void {
+  private remove(key: string): void {
     const existing = this.entries.get(key);
     if (existing) {
       this.bytes -= existing.size;
@@ -92,15 +84,5 @@ export class WikitextLruCache<Value> {
       entries: this.entries.size,
       bytes: this.bytes,
     };
-  }
-
-  private evict(key: string): void {
-    const existing = this.entries.get(key);
-    if (!existing) {
-      return;
-    }
-    this.bytes -= existing.size;
-    this.entries.delete(key);
-    this.evictions++;
   }
 }

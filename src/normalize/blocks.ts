@@ -45,10 +45,9 @@ function isStandaloneLine(source: string, node: SyntaxRecord): boolean {
   return true;
 }
 
-function paragraphNode(context: NormalizeContext, children: readonly WikitextNode[]): WikitextNode {
+function paragraphNode(children: WikitextNode[]): WikitextNode {
   const origin = enclosingOrigin(children);
-  const location = origin ? nodeLocation(context, { origin }) : {};
-  return { type: "paragraph", id: "", children: [...children], ...location };
+  return { type: "paragraph", id: "", children, ...(origin ? { origin } : {}) };
 }
 
 function headingNode(context: NormalizeContext, node: SyntaxRecord): WikitextNode {
@@ -404,7 +403,8 @@ export function normalizeBlocks(
       return;
     }
     if (hasVisibleContent(children)) {
-      output.push(...(suppressParagraphs ? children : [paragraphNode(context, children)]));
+      if (suppressParagraphs) output.push(...children);
+      else output.push(paragraphNode(children));
     } else {
       // 分类、行为开关和注释不进入正文；单独成行时保留为根级节点供 HAST 与 playground 消费。
       output.push(...children.filter((child) => child.type !== "text"));
@@ -752,7 +752,7 @@ export function normalizeBlocks(
       const group = nodes.slice(index, current.lastReference + 1);
       const children = normalizeInlineSyntax(context, group, { depth, limit });
       special = {
-        nodes: [paragraphNode(context, children)],
+        nodes: [paragraphNode(children)],
         consumedTo: nodes[current.lastReference]!.range[1],
       };
     } else {
