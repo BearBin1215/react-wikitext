@@ -17,6 +17,8 @@ import { createWikitextParser, type WikitextParserAdapter } from "react-wikitext
 
 The adapter converts source into a syntax tree. The factory handles source normalization, budget merging, semantic AST construction, diagnostics, and `meta`. `context.limits` contains merged `maxSyntaxNodes` and `maxDepth` values that the adapter can use to stop parsing early.
 
+For [template expansion](./templates.mdx), an adapter can declare `extensionTags?: readonly string[]` with the names of its enabled extension tags. The factory captures the list and includes it in the default cache key. Omitting it uses the built-in compatibility list. Pass `[]` to disable extensions. If you supply a custom `key`, update it when the list changes.
+
 ## Syntax tree shape
 
 The adapter returns a `WikitextSyntaxRoot`. Every node, including the root, must provide all of the following fields.
@@ -34,6 +36,8 @@ The adapter returns a `WikitextSyntaxRoot`. Every node, including the root, must
 For [dynamic names or link targets](../api/ast.mdx#reading-dynamic-names-and-link-targets), adapters may provide `nameParts` on `template-name` or `link-target`. Supply normalized strings and ordered, non-overlapping source ranges within that node. When reading nested expressions from those ranges, the library collapses each run of whitespace and underscores to a single underscore.
 
 To preserve nested expressions in internal links and redirects, emit them as direct children of `link-target` with type `template`, `magic-word`, `arg`, `converter`, or `unparsed-call`. You can also mark expressions in the page name using ranges in `nameParts`. If the adapter emits only plain text, a `#` inside an expression can split the target.
+
+Emit active behavior switches as direct `double-underscore` children of `link-target` for internal links or `ext-link-url` for external links. Set `props.name` to the canonical name, such as `notoc`. Keep the same spelling as literal text in redirect targets. If a bare URL is already valid before `__TOC__`, set `ext-link-url.props.tocPrefixEnd` to its exclusive end offset in the normalized source, excluding trailing punctuation.
 
 For sites with case-sensitive initial letters, set `props.capitalLinks` to `false` on the syntax root. Self-link comparisons and link tooltips will respect that setting.
 

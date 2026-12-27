@@ -1,5 +1,5 @@
 import { WikitextParseError } from "../ast/errors";
-import { isRecord } from "../shared/guards";
+import { isRecord, isStringArray } from "../shared/guards";
 import { MEDIAWIKI_CONFIG } from "./mediawiki";
 import type { ParserConfig } from "./types";
 
@@ -44,17 +44,10 @@ function normalizeDoubleUnderscore(config: ParserConfig): void {
   if (!sensitive.length) config.doubleUnderscore[1] = Object.keys(sensitiveMap);
 }
 
-function isStringList(value: unknown): boolean {
-  if (!Array.isArray(value)) return false;
-  // for...of 也会访问稀疏数组中的空位，防止扫描时收到 undefined。
-  for (const entry of value) if (typeof entry !== "string") return false;
-  return true;
-}
-
 function isStringPairList(value: unknown): boolean {
   if (!Array.isArray(value)) return false;
   for (const pair of value) {
-    if (!Array.isArray(pair) || pair.length !== 2 || !isStringList(pair)) return false;
+    if (!isStringArray(pair) || pair.length !== 2) return false;
   }
   return true;
 }
@@ -68,7 +61,7 @@ function validateHtml(config: ParserConfig): void {
     invalid("html");
   }
   for (const group of config.html) {
-    if (!isStringList(group)) {
+    if (!isStringArray(group)) {
       invalid("html");
     }
   }
@@ -82,7 +75,7 @@ function validateParserFunction(config: ParserConfig): void {
   if (!isStringMap(value[0]) || !isStringMap(value[1])) {
     invalid("parserFunction");
   }
-  if (!isStringList(value[2]) || !isStringList(value[3])) {
+  if (!isStringArray(value[2]) || !isStringArray(value[3])) {
     invalid("parserFunction");
   }
 }
@@ -92,7 +85,7 @@ function validateDoubleUnderscore(config: ParserConfig): void {
   if (!Array.isArray(value) || value.length !== 4) {
     invalid("doubleUnderscore");
   }
-  if (!isStringList(value[0]) || !isStringList(value[1])) {
+  if (!isStringArray(value[0]) || !isStringArray(value[1])) {
     invalid("doubleUnderscore");
   }
   if (!isStringMap(value[2]) || !isStringMap(value[3])) {
@@ -131,11 +124,11 @@ export function normalizeConfig(config: ParserConfig = MEDIAWIKI_CONFIG): Parser
     "redirection",
     "variants",
   ] as const) {
-    if (!isStringList(config[field])) invalid(field);
+    if (!isStringArray(config[field])) invalid(field);
   }
   if (typeof config.protocol !== "string") invalid("protocol");
   if (!isStringMap(config.img)) invalid("img");
-  if (config.excludes !== undefined && !isStringList(config.excludes)) invalid("excludes");
+  if (config.excludes !== undefined && !isStringArray(config.excludes)) invalid("excludes");
   if (config.capitalLinks !== undefined && typeof config.capitalLinks !== "boolean") {
     invalid("capitalLinks");
   }

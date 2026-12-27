@@ -30,14 +30,12 @@ describe("bounded parser function output", () => {
     expect(errorOutput(message, error.length)).toBe(error);
     expect(errorOutput(message, error.length - 1)).toBeUndefined();
     const attributes = [
-      { name: " title ", value: '🌲"a"' },
-      { name: "not valid", value: '"'.repeat(200) },
+      { name: "title", value: '🌲"a"' },
       { name: "data-x", value: "" },
     ];
     const rendered = '<b title="🌲&quot;a&quot;" data-x="">x</b>';
-    expect(tagOutput(" b ", "x", attributes, rendered.length)).toBe(rendered);
-    expect(tagOutput(" b ", "x", attributes, rendered.length - 1)).toBeUndefined();
-    expect(tagOutput("not valid", "x", attributes, 0)).toBeNull();
+    expect(tagOutput("b", "x", attributes, rendered.length)).toBe(rendered);
+    expect(tagOutput("b", "x", attributes, rendered.length - 1)).toBeUndefined();
   });
 
   it("counts padding by code point and checks the UTF-16 length before returning text", () => {

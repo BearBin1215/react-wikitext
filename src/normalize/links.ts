@@ -108,6 +108,19 @@ export function readLinkTarget(
     return result;
   }
   let cursor = field.range[0];
+  let next = 0;
+  // 先合并控制标记两端的字面量，再解码可能被切开的实体和百分号转义。
+  function literalUntil(end: number): string {
+    let value = "";
+    while (next < field.children.length && field.children[next]!.range[0] < end) {
+      const child = field.children[next++]!;
+      const [start, stop] = child.range;
+      if (child.type !== "double-underscore" || start < cursor) continue;
+      value += context.source.slice(cursor, start);
+      cursor = stop;
+    }
+    return stripComments(value + context.source.slice(cursor, end), "keep");
+  }
   let target = "";
   let label = "";
   let hash = -1;
@@ -115,9 +128,7 @@ export function readLinkTarget(
   const data: Record<string, LinkExpression[]> = {};
   for (let i = 0; i <= ranges.length; i++) {
     const range = ranges[i];
-    let literal = linkLiteral(
-      stripComments(context.source.slice(cursor, range?.[0] ?? field.range[1]), "keep"),
-    );
+    let literal = linkLiteral(literalUntil(range?.[0] ?? field.range[1]));
     if (!i) literal = literal.trimStart();
     if (!range) literal = literal.trimEnd();
     if (hash < 0) {

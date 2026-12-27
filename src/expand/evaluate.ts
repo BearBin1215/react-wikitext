@@ -19,6 +19,7 @@ import type {
   WikitextSourceSpan,
   WikitextTextSource,
 } from "../ast/sourceGraph/types";
+import { TAG_NAME } from "../lexical/tags";
 import { stripComments } from "../shared/comments";
 import { trimParameterName } from "../shared/template";
 import { ArgumentKeys, type ArgumentKey } from "./argumentKey";
@@ -36,7 +37,7 @@ import {
   urlDecode,
   urlEncode,
 } from "./functions";
-import { evaluationNodes, findChild, needsEvaluation, isRawExtension, isRawNode } from "./syntax";
+import { evaluationNodes, findChild, needsEvaluation, isRawExtension } from "./syntax";
 import { comparisonValue, equalValues, switchBranch } from "./switch";
 
 /** 规范化后的模板程序包含有效正文与语法树。 */
@@ -69,6 +70,7 @@ interface TemplateDemand {
 
 /** 求值环境；所有数据由编译器提供。`Evaluator` 的实例字段只属于本次求值，不跨编译共享。 */
 interface EvaluateContext {
+  readonly extensions: ReadonlySet<string>;
   readonly pageName: string;
   /** 查找已编译模板程序；未命中时求值器记录需求并推迟本轮。 */
   readonly program: (title: string) => TemplateProgram | undefined;
@@ -162,6 +164,7 @@ interface CallContext {
 
 /** 参数值内部按非行首处理，保留上游对嵌套模板的隐式换行。 */
 const ARGUMENT_PREVIOUS_CHAR = " ";
+const TAG_ATTRIBUTE = /^[A-Za-z][A-Za-z0-9-]*$/u;
 
 /** 可在展开阶段求值的纯 wikitext 解析器函数。 */
 const MAGIC_WORD_FUNCTIONS: ReadonlySet<string> = new Set([
@@ -366,14 +369,15 @@ export class Evaluator {
     const parts = new OutputBuffer(this.context.maxSegments);
     let cursor = start;
     let previous = previousChar;
-    for (const child of evaluationNodes(node)) {
+    for (const child of evaluationNodes(this.context.extensions, node)) {
       if (child.range[0] > cursor) {
         parts.append(this.literal(frame, cursor, child.range[0]));
         previous = frame.source.text[child.range[0] - 1]!;
       }
-      const output = isRawNode(child)
-        ? this.literal(frame, child.range[0], child.range[1], frame.rawScope.id(child))
-        : this.evaluateCall(child, frame, context, previous);
+      const output =
+        child.type === "ext"
+          ? this.literal(frame, child.range[0], child.range[1], frame.rawScope.id(child))
+          : this.evaluateCall(child, frame, context, previous);
       parts.append(output);
       const last = output.pieces.at(-1);
       if (last && last.text) {
@@ -588,7 +592,7 @@ export class Evaluator {
     if (!nameNode) {
       return { text: "" };
     }
-    const dynamic = needsEvaluation(nameNode);
+    const dynamic = needsEvaluation(this.context.extensions, nameNode);
     if (!dynamic) {
       const text = stripComments(
         frame.source.text.slice(nameNode.range[0], nameNode.range[1]),
@@ -622,7 +626,7 @@ export class Evaluator {
         key = stringProp(parameter, "name") ?? String(anonymous);
       } else {
         keyNode = findChild(parameter, "parameter-key");
-        if (!keyNode || !needsEvaluation(keyNode)) {
+        if (!keyNode || !needsEvaluation(this.context.extensions, keyNode)) {
           key =
             stringProp(parameter, "name") ??
             (keyNode
@@ -705,7 +709,7 @@ export class Evaluator {
     const nameNode = findChild(node, "arg-name");
     let key: ArgumentKey = "";
     if (nameNode) {
-      if (needsEvaluation(nameNode)) {
+      if (needsEvaluation(this.context.extensions, nameNode)) {
         const evaluated = this.evaluateContent(nameNode, frame, context, "");
         if (evaluated.unresolved === "pending") return PENDING_OUTPUT;
         if (evaluated.unresolved) {
@@ -1010,35 +1014,11 @@ export class Evaluator {
     }
 
     if (name === "tag") {
-      const tagName = readArg(0);
+      const tagName = readArg(0)?.trim();
       if (tagName === undefined) {
         return dependency();
       }
-      const content = readValue(params[1]);
-      if (content.unresolved) {
-        return dependency();
-      }
-      const attributes: Array<{ name: string; value: string }> = [];
-      for (const param of params.slice(2)) {
-        let key = stringProp(param, "name");
-        const field = findChild(param, "parameter-key");
-        if (field && needsEvaluation(field)) {
-          const evaluated = readValue(field);
-          if (evaluated.unresolved) return dependency();
-          key = trimParameterName(plainText(evaluated, true));
-        }
-        if (!key) {
-          continue;
-        }
-        const value = readValue(findChild(param, "parameter-value"));
-        if (value.unresolved) {
-          return dependency();
-        }
-        attributes.push({ name: key, value: outputText(value) });
-      }
-      const output = tagOutput(tagName, outputText(content), attributes, this.remainingLength);
-      if (output === undefined) return undefined;
-      if (output === null) {
+      if (!TAG_NAME.test(tagName)) {
         return this.recover(
           "UNSUPPORTED_CALL",
           `#tag received an invalid tag name: ${tagName}`,
@@ -1047,7 +1027,34 @@ export class Evaluator {
           node,
         );
       }
-      return generatedOutput(output, isRawExtension(tagName) ? frame.rawScope.id(node) : undefined);
+      const content = readValue(params[1]);
+      if (content.unresolved) {
+        return dependency();
+      }
+      const attributes: Array<{ name: string; value: string }> = [];
+      for (let index = 2; index < params.length; index++) {
+        const param = params[index]!;
+        let key: string | undefined;
+        const field = findChild(param, "parameter-key");
+        if (field && needsEvaluation(this.context.extensions, field)) {
+          const evaluated = readValue(field);
+          if (evaluated.unresolved) return dependency();
+          key = trimParameterName(plainText(evaluated, true));
+        } else key = stringProp(param, "name");
+        key = key?.trim();
+        if (!key || !TAG_ATTRIBUTE.test(key)) continue;
+        const value = readValue(findChild(param, "parameter-value"));
+        if (value.unresolved) {
+          return dependency();
+        }
+        attributes.push({ name: key, value: outputText(value) });
+      }
+      const output = tagOutput(tagName, outputText(content), attributes, this.remainingLength);
+      if (output === undefined) return undefined;
+      return generatedOutput(
+        output,
+        isRawExtension(this.context.extensions, tagName) ? frame.rawScope.id(node) : undefined,
+      );
     }
 
     return switchBranch(params, readComparison, readValue, dependency);

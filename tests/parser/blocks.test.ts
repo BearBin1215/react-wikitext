@@ -29,6 +29,25 @@ describe("block syntax boundaries", () => {
     expect(syntax.children.some((child) => child.type === "double-underscore")).toBe(true);
   });
 
+  it.each([
+    ["[[A\nB]]", false],
+    ["[[A|a\nb]]", false],
+    ["[https://e [[A|a\nb]]]", false],
+    ["[[A|[https://e [[B|a\nb]] x]]", false],
+    ["[[A|a<!--\n-->b]]", true],
+    ["[[A|a<nowiki>\n</nowiki>b]]", true],
+  ] as const)("checks effective line breaks inside %j before forming a heading", (link, valid) => {
+    const first = "== " + link + " ==";
+    const next = "== Next ==";
+    const source = first + "\n" + next;
+    const headings = parser
+      .compile(source)
+      .syntax.children.filter((part) => part.type === "heading");
+    expect(headings.map((part) => source.slice(...part.range))).toEqual(
+      valid ? [first, next] : [next],
+    );
+  });
+
   it("splits mixed definition prefixes and ignores nested colons", () => {
     const source = "*;#;: [[A:B]] {{T|x:y}} : one : two : three";
     const { syntax } = parser.compile(source);
@@ -93,6 +112,24 @@ describe("block syntax boundaries", () => {
       inner,
       sibling,
     ]);
+  });
+
+  it("does not let an invalid multiline target hide the end of a table", () => {
+    const table = "{|\n| [[unfinished\n|}";
+    const tail = "\nnext ]]";
+    const [body, after] = parser.compile(table + tail).syntax.children;
+    expect(body).toMatchObject({ type: "table", range: [0, table.length] });
+    expect(after).toMatchObject({ type: "text", props: { data: tail } });
+  });
+
+  it.each([
+    ["[[A|a\nb]]", 1],
+    ["[[A|a<!--\n|}-->b]]", 2],
+  ] as const)("only splits cells on the first effective line of %j", (link, count) => {
+    const source = "{|\n| " + link + " || next\n|}";
+    const parts = descendants(parser.compile(source).syntax);
+    expect(parts.filter((part) => part.type === "td")).toHaveLength(count);
+    expect(parts.find((part) => part.type === "link")?.range).toEqual([5, 5 + link.length]);
   });
 
   it.each([true, false])("visits the deepest table body at most twice (closed=%s)", (closed) => {

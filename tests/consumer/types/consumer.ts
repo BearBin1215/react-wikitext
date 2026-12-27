@@ -115,6 +115,7 @@ import {
   type WikitextFile,
   type WikitextFileInfo,
   type WikitextNode,
+  type WikitextParserAdapter,
   type WikitextRoot,
 } from "react-wikitext/ast";
 import {
@@ -167,6 +168,9 @@ import {
 } from "react-wikitext/devtools";
 
 const parser: WikitextParser = createWikiparser();
+const extensionTags: readonly string[] | undefined = parser.extensionTags;
+const adapterTags: Pick<WikitextParserAdapter, "extensionTags"> = { extensionTags };
+void adapterTags;
 const parserLimits: WikitextParserLimits = { maxSyntaxNodes: 1_000, maxDepth: 100 };
 void parserLimits;
 const document = parser.parse("== Head ==\n[[A|B]] {{T|x=1}}", {

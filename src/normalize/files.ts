@@ -2,7 +2,7 @@ import { FILE_KEY_VALUE_KEYS, isBlockFileOption, parseFileSize } from "../ast/fi
 import type { WikitextFileCaptionKind, WikitextFileParameter, SyntaxRecord } from "../ast/model";
 import { fileLinkRequest } from "../shared/title";
 import { nodeLocation, type NormalizeContext } from "./context";
-import { syntaxRaw, titleName, unqualifiedName } from "./fields";
+import { syntaxRaw, textSlice, titleName, unqualifiedName } from "./fields";
 import { decodeRawText } from "./text";
 
 /** 普通文件还接受带空白的显式键值。画廊只接受扫描器识别出的站点选项。 */
@@ -66,42 +66,24 @@ function fileOption(field: SyntaxRecord, raw: string, gallery: boolean) {
   return { name, explicit: equals >= 0, prefix: 0, raw: raw.slice(equals + 1) };
 }
 
-/** 保留实际内容的绝对区间，包括退回普通说明时重新显示的键或单位。 */
-function textSlice(
-  context: NormalizeContext,
-  node: SyntaxRecord,
-  start: number,
-  end: number,
-): SyntaxRecord {
-  const range = [start, end] as const;
-  return {
-    id: node.id,
-    type: "text",
-    range,
-    props: { data: context.source.slice(start, end) },
-    attributes: [],
-    children: [],
-  };
-}
-
 function valueNodes(context: NormalizeContext, field: SyntaxRecord, prefix: number) {
   const nodes = field.children;
   const first = nodes[0];
   if (!prefix || !first) return nodes;
   const start = field.range[0] + prefix;
   if (start >= first.range[1]) return nodes.slice(1);
-  return [textSlice(context, first, start, first.range[1]), ...nodes.slice(1)];
+  return [textSlice(context.source, first, start, first.range[1]), ...nodes.slice(1)];
 }
 
 function wholeField(context: NormalizeContext, field: SyntaxRecord) {
   const first = field.children[0];
   const last = field.children.at(-1);
-  if (!first || !last) return [textSlice(context, field, ...field.range)];
+  if (!first || !last) return [textSlice(context.source, field, ...field.range)];
   const nodes = [...field.children];
   if (first.range[0] > field.range[0])
-    nodes.unshift(textSlice(context, field, field.range[0], first.range[0]));
+    nodes.unshift(textSlice(context.source, field, field.range[0], first.range[0]));
   if (last.range[1] < field.range[1])
-    nodes.push(textSlice(context, field, last.range[1], field.range[1]));
+    nodes.push(textSlice(context.source, field, last.range[1], field.range[1]));
   return nodes;
 }
 
@@ -130,7 +112,7 @@ export function readFileData(
       // 对链接和格式取可见文字，未求值的模板与参数保留原文。
       const nodes = valueNodes(context, field, prefix).map((part) =>
         part.type === "template" || part.type === "arg" || part.type === "magic-word"
-          ? textSlice(context, part, ...part.range)
+          ? textSlice(context.source, part, ...part.range)
           : part,
       );
       value = plainText(nodes);

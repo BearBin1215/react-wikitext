@@ -26,22 +26,8 @@ const TEMPLATES: Record<string, string> = {
   "Template:RelB": "{{ {{{1|/sub}}} }}",
   "Template:RelA/sub": "A",
   "Template:RelB/sub": "B",
-  "Template:Include": "a<noinclude>n</noinclude>b<includeonly>i</includeonly>c",
-  "Template:MixedInclude": "<includeonly>a<noinclude>b</noinclude>c</includeonly>",
-  "Template:OpenNoinclude": "a<noinclude>b",
-  "Template:NestedNoinclude": "a<noinclude>b<noinclude>c</noinclude>d</noinclude>e",
-  "Template:OnlyInNoinclude": "a<noinclude>b<onlyinclude>c</onlyinclude>d</noinclude>e",
-  "Template:SpaceTag": "a< noinclude>b",
-  "Template:InvalidClose": "a<noinclude>x</noinclude/>b",
-  "Template:SelfClosing": "a<noinclude/>b<includeonly/>c",
-  "Template:Only": "x<onlyinclude>o1</onlyinclude>y<onlyinclude>o2</onlyinclude>z",
-  "Template:Protection":
-    "<!--<noinclude>c</noinclude>--><nowiki><noinclude>n</noinclude></nowiki><noinclude>d</noinclude>e",
   "Template:Wrap": "a{{Missing}}b",
   "Template:Outer": "[{{{p}}}]",
-  "Template:Mixed": "<includeonly>a<noinclude>b</noinclude>c</includeonly>",
-  "Template:NestedOnly": "<onlyinclude>x<onlyinclude>y</onlyinclude>z</onlyinclude>",
-  "Template:MultipleOnly": "<onlyinclude>a</onlyinclude>x<onlyinclude>b</onlyinclude>",
 };
 
 const EXPANSION_FIXTURES = [
@@ -57,6 +43,7 @@ const EXPANSION_FIXTURES = [
   ["{{Default|x<!--name-->=1}}", "1"],
   ["{{#if<!--test-->:1|A|B}}", "A"],
   ["{{#if:1|ok|no}}", "ok"],
+  ["{{#if:1|-{{#if:1|A|B}}-{{!}}-{{{n|1}}}|{{Unused}}}}", "-A-|-1"],
   ["{{#if:|{{#unknown:x|bad}}|ok}}", "ok"],
   ["{{#if:|[[A|a}}b]]|ok}}", "ok"],
   ["{{WsAnon|[https://example.org/?a=b label]}}", "[]"],
@@ -90,14 +77,6 @@ const EXPANSION_FIXTURES = [
   ["{{#iferror:<nowiki>x</nowiki>}}", "<nowiki>x</nowiki>"],
   ["{{#expr:-2^2}}", "4"],
   ["{{#expr:1 = 1}}", "1"],
-  ["{{Mixed}}", "ac"],
-  ["{{OpenNoinclude}}", "a"],
-  ["{{NestedNoinclude}}", "ad</noinclude>e"],
-  ["{{OnlyInNoinclude}}", "c"],
-  ["{{SpaceTag}}", "a< noinclude>b"],
-  ["{{InvalidClose}}", "a"],
-  ["{{NestedOnly}}", "x<onlyinclude>y"],
-  ["{{MultipleOnly}}", "ab"],
   ["prefix{{Head}}", "prefix\n==H=="],
   ["{{ArgBody|* item}}", "x* item"],
   ["{{ArgBody|{{List}}}}", "x\n* item"],
@@ -106,6 +85,17 @@ const EXPANSION_FIXTURES = [
 ] as const;
 
 describe("expansion semantics", () => {
+  it.each([
+    ["{{#if:|[[A|{{bad]]|{{Unused}}}}]]|OK}}", "OK"],
+    ["[[A|{{#if:x|y]]|{{Unused}}}}z]]", "[[A|y]]z]]"],
+    ["{{#if:x|-{{bad}-|no}}", "{{#if:x|-{{bad}-|no}}"],
+    ["-{{a}- {{#if:1|-{{lc:X}}|{{Unused}}}}", "-{{a}- -x"],
+  ])("recovers interrupted markup without changing lazy calls in %s", async (source, text) => {
+    const result = await expand(source);
+    expect(result.snapshot.source).toBe(text);
+    expect(result.stats.providerRequests).toBe(0);
+  });
+
   it.each(EXPANSION_FIXTURES)("expands %s", async (source, expected) => {
     const result = await expand(source);
     expect(result.snapshot.source).toBe(expected);
@@ -581,66 +571,6 @@ describe("parser functions", () => {
 
   it("expands {{!}} and {{=}} as magic words", async () => {
     expect((await expand("a{{!}}b{{=}}c")).snapshot.source).toBe("a|b=c");
-  });
-});
-
-describe("include filtering", () => {
-  it("removes noinclude content and strips includeonly tags", async () => {
-    expect((await expand("{{Include}}")).snapshot.source).toBe("abic");
-    expect((await expand("{{MixedInclude}}")).snapshot.source).toBe("ac");
-    expect((await expand("{{SelfClosing}}")).snapshot.source).toBe("abc");
-  });
-
-  it("keeps only onlyinclude segments when present", async () => {
-    expect((await expand("{{Only}}")).snapshot.source).toBe("o1o2");
-  });
-
-  it.each([
-    ["<onlyinclude><noinclude>{{Missing}}</noinclude></onlyinclude>", ""],
-    ["<onlyinclude><includeonly/></onlyinclude>", ""],
-    ["<noinclude><onlyinclude>x<includeonly>y</includeonly></onlyinclude></noinclude>", "xy"],
-    ["<noinclude>x<onlyinclude>1</noinclude>2</onlyinclude>b", "1</noinclude>2"],
-    ["<onlyinclude>a<noinclude>x</onlyinclude>1</noinclude>2", "a2"],
-    ["a<onlyinclude>x</onlyinclude>c<onlyinclude>y", "xy"],
-    ["a</onlyinclude>b<onlyinclude>c", "a</onlyinclude>b<onlyinclude>c"],
-    ["a<ONLYINCLUDE>1</ONLYINCLUDE>b", "a<ONLYINCLUDE>1</ONLYINCLUDE>b"],
-    ["a<onlyinclude x>1</onlyinclude>b", "a<onlyinclude x>1</onlyinclude>b"],
-    ["a<noinclude>x</noinclude invalid>b", "a"],
-    ["a<noinclude/not>x</noinclude>b", "a<noinclude/not>x</noinclude>b"],
-    ["a<NOINCLUDE>x</NoInclude >b<IncludeOnly>y</INCLUDEONLY>", "aby"],
-    ["a<!--<onlyinclude>1</onlyinclude>", "a<!--<onlyinclude>1</onlyinclude>"],
-    [
-      "<nowiki><onlyinclude>1</onlyinclude></nowiki>",
-      "<nowiki><onlyinclude>1</onlyinclude></nowiki>",
-    ],
-    [
-      "<pre/><noinclude>x</noinclude><PRE><includeonly>1</includeonly></pre >",
-      "<pre/><PRE><includeonly>1</includeonly></pre >",
-    ],
-    ["a<nowiki><noinclude>x</noinclude>b", "a<nowiki>b"],
-  ])("filters the selected template content of %s", async (template, expected) => {
-    const result = await expand("{{T}}", { templates: { "Template:T": template } });
-    expect(result.snapshot.source).toBe(expected);
-    expect(result.status).toBe("complete");
-  });
-
-  it("protects comments and nowiki from tag detection", async () => {
-    expect((await expand("{{Protection}}")).snapshot.source).toBe(
-      "<!--<noinclude>c</noinclude>--><nowiki><noinclude>n</noinclude></nowiki>e",
-    );
-  });
-
-  it("keeps include boundaries between self-closing and paired raw tags", async () => {
-    const result = await expand("{{#if:{{T}}|{{T}}|no}}", {
-      templates: { "Template:T": "<nowiki/><noinclude>{{Hidden}}</noinclude><nowiki>x</nowiki>" },
-    });
-    expect(result.status).toBe("complete");
-    expect(result.snapshot.source).toBe("<nowiki/><nowiki>x</nowiki>");
-  });
-
-  it("does not filter include tags in the original page", async () => {
-    const source = "a<noinclude>n</noinclude>b<includeonly>i</includeonly>c";
-    expect((await expand(source)).snapshot.source).toBe(source);
   });
 });
 

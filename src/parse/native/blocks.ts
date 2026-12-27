@@ -1,14 +1,14 @@
 import { content, node, text, type ScanContext, type Token } from "./context";
-import { behaviorSwitch } from "./inline";
-
-const HIDDEN_TAG = /<(?:!--|\/?(?:noinclude|onlyinclude|includeonly)(?=[\s/>]))/iuy;
+import { readBehaviorSwitch } from "./inline";
 
 /** 注释与页面模式下的嵌入控制标记不占可见宽度，源码仍保留完整区间。 */
 export function hiddenTagEnd(ctx: ScanContext, start: number, end: number): number | undefined {
   const close = ctx.close(start);
   if (close === undefined || close > end) return undefined;
-  HIDDEN_TAG.lastIndex = start;
-  return HIDDEN_TAG.test(ctx.source) ? close : undefined;
+  const mode = ctx.tag(start)?.mode;
+  return mode === "hidden" || mode === "include" || ctx.source.startsWith("<!--", start)
+    ? close
+    : undefined;
 }
 
 /** 标题末尾之外的空白、注释与行为开关属于尾部区间，不参与标题文字与锚点。 */
@@ -40,16 +40,17 @@ function heading(ctx: ScanContext, start: number, end: number): Token | undefine
         continue;
       }
     }
-    if (firstLine && source.startsWith("__", cursor)) {
-      const control = behaviorSwitch(ctx, cursor, end);
-      if (control && control.props.name !== "toc") {
+    if (firstLine && char === "_") {
+      const control = readBehaviorSwitch(ctx, cursor, end);
+      if (control && control.name !== "toc") {
         cursor = control.end;
         continue;
       }
     }
     if (!firstLine) break;
-    const close = char === "<" || char === "[" || char === "{" ? ctx.close(cursor) : undefined;
-    cursor = close !== undefined && close <= end ? close : cursor + 1;
+    const close =
+      char === "<" || char === "[" || char === "{" || char === "-" ? ctx.close(cursor) : undefined;
+    cursor = close !== undefined && close <= end ? (ctx.lineBreak(cursor) ?? close) : cursor + 1;
     last = cursor;
     if (char === "=") closing = cursor;
   }

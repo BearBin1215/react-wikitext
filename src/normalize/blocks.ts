@@ -160,9 +160,9 @@ function specialBlock(
       if (!isBlockFile(context, node)) {
         return undefined;
       }
-      const converted = normalizeInlineSyntax(context, [node], { depth, limit })[0];
+      const [converted, ...controls] = normalizeInlineSyntax(context, [node], { depth, limit });
       return converted?.type === "file"
-        ? { nodes: [{ ...converted, block: true }], consumedTo: node.range[1] }
+        ? { nodes: [{ ...converted, block: true }, ...controls], consumedTo: node.range[1] }
         : undefined;
     }
     case "template":
@@ -333,7 +333,7 @@ export function normalizeBlocks(
   // 散落文字可以延续到仍含块级结构的后续行；预先标记这些行，行尾据此判断是否延续。
   const blockLines = new Set(boundaryLines);
   for (const node of nodes) {
-    if (node === context.explicitToc) {
+    if (context.explicitTocs.has(node)) {
       // 保留整行行内语法以支持跨标记的格式，同时断开前后有效行。
       const tocLine = effectiveStart(node.range[0]);
       boundaryLines.add(tocLine);
@@ -844,7 +844,7 @@ export function normalizeBlocks(
 
     if (node.type === "comment") {
       line.comment = true;
-    } else if (node === context.explicitToc) {
+    } else if (context.explicitTocs.has(node)) {
       markVisible();
     } else if (node.type === "double-underscore") {
       line.hasSwitch = true;

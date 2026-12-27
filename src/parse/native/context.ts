@@ -1,6 +1,6 @@
 import type { SyntaxRecord, WikitextPrimitive, WikitextSyntaxAttribute } from "../../ast/model";
 import type { ParserConfig } from "../../configs/types";
-import type { ScannedTag } from "./tags";
+import type { ScannedTag } from "../../lexical/tags";
 
 /** 在 LF 源码上扫描，所有嵌套调用共享同一份文本和绝对 UTF-16 坐标。 */
 export interface Token {
@@ -19,6 +19,7 @@ export type ScanMode =
   | "template"
   | "link"
   | "link-target"
+  | "link-target-switches"
   | "cell"
   | "attribute"
   | "pre"
@@ -46,12 +47,14 @@ export interface ScanContext {
   braces(start: number): 2 | 3 | undefined;
   /** 与起始标记配对的右边界，包含结束标记。 */
   close(start: number): number | undefined;
+  /** 成对标记内首个对标题和表格生效的换行。 */
+  lineBreak(start: number): number | undefined;
   /** 复用配对时读取的标签名、属性和正文边界。 */
   tag(start: number): ScannedTag | undefined;
   /** 查找下一个同层分隔符，供逐项消费字段的扫描器使用。 */
   nextSeparator(start: number, end: number, delimiter: string): number | undefined;
   /** 寻找当前层的分隔符，跳过已配对的内部标记。 */
-  split(start: number, end: number, delimiter: string, limit?: number): number[];
+  split(start: number, end: number, delimiter: string): number[];
   /** 按模板预处理规则查找分隔符。 */
   splitTemplate(start: number, end: number, delimiter: string, limit?: number): number[];
   /** 在批量构造字段前检查其必需的最少节点数。 */

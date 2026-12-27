@@ -10,14 +10,22 @@ import type { ParserConfig } from "../../configs/types";
 import type { ScanInput } from "../factory";
 import { scanBlock, splitListPrefix } from "./blocks";
 import { content, node, text, type ScanContext, type ScanMode, type Token } from "./context";
-import { behaviorSwitch, converter, quote } from "./inline";
+import { converter, quote, readBehaviorSwitch } from "./inline";
 import { scanLink, scanRedirect } from "./links";
 import { createPairs } from "./pairs";
 import { scanTable, tableOpening, type TableOpening } from "./tables";
 import { hidden, scanTag } from "./tags";
 import { scanTemplate } from "./templates";
 
-function marker(ctx: ScanContext, i: number, end: number, mode: ScanMode): Token | undefined {
+const BARE_START = /(?<![\p{L}\p{N}_])/uy;
+
+function marker(
+  ctx: ScanContext,
+  i: number,
+  end: number,
+  mode: ScanMode,
+  previousEnd: number,
+): Token | undefined {
   const { source } = ctx;
   const char = source[i]!;
   const next = i + 1 < end ? source[i + 1] : undefined;
@@ -25,21 +33,30 @@ function marker(ctx: ScanContext, i: number, end: number, mode: ScanMode): Token
     return converter(ctx, i, end, mode === "pre" ? "pre" : "inline");
   if (mode === "pre") return undefined;
   if (char === "<") return scanTag(ctx, i, end);
+  const target = mode === "link-target" || mode === "link-target-switches";
   if (char === "{" && next === "{") {
     const call = scanTemplate(ctx, i, end);
-    if (call || mode !== "link-target") return call;
+    if (call || !target) return call;
     // 未注册的调用也会保护内部的 #、竖线和百分号。保留其子项供展开阶段读取。
     const close = ctx.close(i);
     if (close !== undefined && close <= end && ctx.braces(i) === 2)
       return node("unparsed-call", i, close, content(i + 2, close - 2, "link"));
   }
-  // 链接目标里的撇号、双下划线等属于标题本身，只有标签才按行内语法处理。
+  // 重定向和画廊的目标不执行正文开关；普通内链只识别标题扫描时生效的开关。
   if (mode === "attribute" || mode === "link-target") return undefined;
+  if (char === "_") {
+    const control = readBehaviorSwitch(ctx, i, end);
+    if (!control) return undefined;
+    const { wordStart, wordEnd, name } = control;
+    return node("double-underscore", i, control.end, [text(source, wordStart, wordEnd)], { name });
+  }
+  if (target) return undefined;
   if (char === "'" && next === "'") return quote(source, i, end);
-  if (char === "_" && next === "_") return behaviorSwitch(ctx, i, end);
   if (char === "[" && (next === "[" || mode !== "link")) return scanLink(ctx, i, end);
-  if (mode !== "link" && /[a-z]/iu.test(char) && (i === 0 || !/[\w]/u.test(source[i - 1]!)))
-    return scanLink(ctx, i, end);
+  if (mode !== "link" && /[a-z]/iu.test(char)) {
+    BARE_START.lastIndex = previousEnd;
+    if (BARE_START.test(source)) return scanLink(ctx, i, end);
+  }
   return undefined;
 }
 
@@ -90,6 +107,8 @@ function scanRange(
   let pendingDefinitions = 0;
   let table: TableOpening | undefined;
   let lineStart = mode === "block" || mode === "poem";
+  // 注释及行为开关两侧的文字相邻，裸链接的词首边界取前一个可见字符。
+  let previousEnd = start;
   let plain = start;
   let i = start;
   while (i < end) {
@@ -114,12 +133,13 @@ function scanRange(
         pendingDefinitions--;
       }
     }
-    token ??= marker(ctx, i, end, mode);
+    token ??= marker(ctx, i, end, mode, previousEnd);
     if (!token) {
       lineStart = char === "\n";
-      i++;
+      previousEnd = ++i;
       continue;
     }
+    if (token.type !== "comment" && token.type !== "double-underscore") previousEnd = token.end;
     lineStart =
       source[token.end - 1] === "\n" ||
       (lineStart &&

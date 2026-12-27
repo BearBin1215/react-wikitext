@@ -198,10 +198,16 @@ function liftToc(node: Element, marker: Element): Element[] | undefined {
   return result;
 }
 
+/** 正文与扩展正文各自保留分段，实际目录优先放在第一个输出的扩展标记处。 */
+interface TocPositions {
+  page?: Element;
+  extension?: Element;
+}
+
 function finalizeChildren(
   children: readonly ElementContent[],
   options: FinalizeOptions,
-  toc: { marker?: Element },
+  toc: TocPositions,
 ): ElementContent[] {
   const result: ElementContent[] = [];
   for (const child of children) {
@@ -210,10 +216,11 @@ function finalizeChildren(
       continue;
     }
     const marker = renderData(child).wikitextToc?.marker;
-    if (marker === "explicit" || marker === "toc") {
+    if (marker === "explicit" || marker === "extension" || marker === "toc") {
       // 插件可能复制占位。恢复快照时也只留下位置，避免把目录标题当作正文标题。
-      if (!toc.marker) {
-        toc.marker = child;
+      const slot = marker === "extension" ? "extension" : "page";
+      if (!toc[slot]) {
+        toc[slot] = child;
         child.children = [];
         result.push(child);
       }
@@ -231,7 +238,7 @@ function finalizeChildren(
         continue;
       }
     }
-    const previousToc = toc.marker;
+    const { page, extension } = toc;
     child.children = finalizeChildren(child.children, options, toc);
     if (child.tagName === "table" && !options.policy.stripTags.includes("tbody")) {
       child.children = wrapTableRows(child.children);
@@ -239,7 +246,8 @@ function finalizeChildren(
     // 先结束跨过内层链接的外层锚点，避免分段时在目录之后重新打开它。
     const split = child.tagName === "a" ? splitBeforeLink(child.children) : undefined;
     if (split) child.children = split.before;
-    const lifted = !previousToc && toc.marker ? liftToc(child, toc.marker) : undefined;
+    const position = (!page && toc.page) || (!extension && toc.extension);
+    const lifted = position ? liftToc(child, position) : undefined;
     if (lifted) result.push(...lifted);
     else result.push(child);
     if (split) result.push(...split.after);
@@ -488,21 +496,25 @@ function finalizeReferences(root: Root, labels: FinalizeOptions["labels"]): void
           }
           content.push(item);
         }
-        const hasTextOrError = content.some(
-          (item) =>
-            isReferenceText(item) ||
-            (item.type === "element" && hasHastClass(item, "mw-ext-cite-error")),
-        );
-        const textChildren = hasTextOrError
-          ? content
-          : [
+        // 目录已移出行内容器。脚注只含目录时也不能再把它包回 span。
+        const needsWrapper =
+          content.length > 0 &&
+          !content.some(
+            (item) =>
+              isReferenceText(item) ||
+              (item.type === "element" &&
+                (renderData(item).wikitextToc || hasHastClass(item, "mw-ext-cite-error"))),
+          );
+        const textChildren = needsWrapper
+          ? [
               {
                 type: "element" as const,
                 tagName: "span",
                 properties: { className: [REFERENCE_TEXT_CLASS] },
                 children: content,
               },
-            ];
+            ]
+          : content;
         const backlinks = backlinkSpan(sups, note, labels);
         child.children = [backlinks, { type: "text", value: " " }, ...textChildren];
       }
@@ -618,16 +630,17 @@ function sectionToc(
 /** 包装正文标题并替换目录占位。自动目录放在包含首个标题的顶层块之前。 */
 function finalizeSections(
   root: Root,
-  marker: Element | undefined,
+  positions: TocPositions,
   options: FinalizeOptions,
 ): WikitextHeadingInfo[] {
+  const marker = positions.extension ?? positions.page;
   const { headings, firstHeadingBlock } = collectHeadings(root, options.headingIdStrategy);
   const toc = sectionToc(marker, headings, options);
   const wrap = (children: RootContent[], inHeadingWrapper = false): RootContent[] => {
     const result: RootContent[] = [];
     for (const node of children) {
-      if (node === marker) {
-        if (toc) result.push(toc);
+      if (node === positions.page || node === positions.extension) {
+        if (node === marker && toc) result.push(toc);
         continue;
       }
       if (node.type !== "element") {
@@ -696,10 +709,10 @@ function finalizeCategories(root: Root): void {
  * 这是最终 HAST 的唯一整理点。
  */
 export function finalizeHast(root: Root, options: FinalizeOptions): FinalizeResult {
-  const toc: { marker?: Element } = {};
+  const toc: TocPositions = {};
   root.children = finalizeChildren(root.children as ElementContent[], options, toc);
   finalizeReferences(root, options.labels);
   finalizeCategories(root);
-  const headings = finalizeSections(root, toc.marker, options);
+  const headings = finalizeSections(root, toc, options);
   return { hast: root, headings };
 }

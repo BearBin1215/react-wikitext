@@ -13,6 +13,7 @@ import { buildSemanticTree } from "../normalize/build";
 import { resolveParseLimits, type ResolvedParseLimits } from "../ast/limits";
 import { assertSourceLength, normalizeSource } from "../ast/source";
 import { createPageGraph, hashText, normalizedSourceId } from "../ast/sourceGraph/graph";
+import { isStringArray } from "../shared/guards";
 
 import type {
   CreateParserOptions,
@@ -90,10 +91,15 @@ export function createWikitextParser(
       "Parser adapter must provide name, version and parse().",
     );
   }
+  const { extensionTags } = adapter;
+  if (extensionTags !== undefined && !isStringArray(extensionTags)) {
+    throw new WikitextParseError("INVALID_CONFIG", "extensionTags must be an array of tag names.");
+  }
   return createParser(
     {
       name: adapter.name,
       version: adapter.version,
+      extensionTags: extensionTags && [...extensionTags],
       scan(context, positions) {
         const syntax = adapter.parse(context.source, { ...context, limits: { ...context.limits } });
         validateSyntaxTree(syntax, context.source, context.limits, positions);
@@ -109,9 +115,7 @@ export interface ScanInput extends WikitextParserContext {
   readonly limits: WikitextParserLimits;
 }
 
-interface SyntaxCompiler {
-  readonly name: string;
-  readonly version: string;
+interface SyntaxCompiler extends Pick<WikitextParserAdapter, "name" | "version" | "extensionTags"> {
   scanForBuild?(context: ScanInput): SyntaxRootRecord;
   scan(context: ScanInput, positions: PositionIndex): WikitextSyntaxRoot;
 }
@@ -121,9 +125,13 @@ export function createParser(
   options: CreateParserOptions,
 ): WikitextParser {
   const defaults = { ...options.defaults };
+  const { extensionTags } = adapter;
   // 创建时先校验一次默认预算，避免非法配置延迟到解析阶段才以别的错误类型出现。
   resolveParseLimits(defaults);
-  const key = options.key ?? `${adapter.name}@${adapter.version}`;
+  const identity = `${adapter.name}@${adapter.version}`;
+  const key =
+    options.key ??
+    (extensionTags ? `${identity}:${hashText(JSON.stringify(extensionTags))}` : identity);
 
   const resolveOptions = (
     parseOptions: WikitextParseOptions = {},
@@ -205,6 +213,7 @@ export function createParser(
     name: adapter.name,
     version: adapter.version,
     key,
+    ...(extensionTags && { extensionTags: Object.freeze(extensionTags) }),
     resolveOptions,
     compile,
     build,

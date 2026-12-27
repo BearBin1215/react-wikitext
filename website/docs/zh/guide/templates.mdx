@@ -91,6 +91,8 @@ const provider: WikitextTemplateProvider = {
 
 展开器处理匿名与具名参数、默认值、动态参数名和嵌入控制标签。展开时隐藏 `noinclude` 内容，保留 `includeonly` 内容。若 `<onlyinclude>` 和 `</onlyinclude>` 按此顺序成对出现，则只嵌入选中的片段。两个标记均须按原样书写，不能改变大小写、添加空白或属性。
 
+内置解析器通过 `config.ext` 指定扩展标签，[自定义解析器](./custom-parser.mdx)可通过 `extensionTags` 声明。展开器保留 `<nowiki>`、`<pre>`、`<gallery>` 和自定义原文标签中的内容，其中的模板不会触发请求，嵌入控制标签也不改变选区。`<ref>`、`<references>`、`<poem>` 和 `<indicator>` 的正文允许展开。
+
 参数名两端的普通空格会被裁去，全角空格、不换行空格和换页符会保留。建议使用纯文本参数名。两处独立写出的 `<nowiki>` 即使内容相同，也无法用作互相匹配的参数名。
 
 将含有等号的外链或普通 HTML 属性作为位置参数时，请显式写出参数序号，例如 `{{Box|1=[https://example.org/?a=b 标签]}}`。省略 `1=` 时，网址中的等号会把该参数分成名称和值。内链、`<ref>` 和 `<nowiki>` 内的等号不分隔外层参数。

@@ -1,19 +1,49 @@
 import { content, node, text, type ScanContext, type Token } from "./context";
 
-export function behaviorSwitch(ctx: ScanContext, start: number, end: number): Token | undefined {
+type SwitchContext = Pick<ScanContext, "config" | "source" | "close">;
+
+/** 注释在开关生效前已被移除，两个下划线之间也可能含注释。 */
+function underscorePairEnd(ctx: SwitchContext, start: number, end: number) {
+  let next = start + 1;
+  while (next < end && ctx.source.startsWith("<!--", next)) {
+    const close = ctx.close(next);
+    if (close === undefined || close > end) return undefined;
+    next = close;
+  }
+  return next < end && ctx.source[next] === "_" ? next + 1 : undefined;
+}
+
+export function readBehaviorSwitch(ctx: SwitchContext, start: number, end: number) {
   const { source, config } = ctx;
-  let stop = start + 2;
-  while (stop + 1 < end && !source.startsWith("__", stop)) stop++;
-  if (stop + 2 > end) return undefined;
-  const word = source.slice(start + 2, stop);
+  const wordStart = underscorePairEnd(ctx, start, end);
+  if (!wordStart) return undefined;
+  let stop = wordStart;
+  let from = stop;
+  let word = "";
+  let close: number | undefined;
+  while (stop + 1 < end) {
+    if (source[stop] === "_") {
+      close = underscorePairEnd(ctx, stop, end);
+      if (close) break;
+    }
+    if (source.startsWith("<!--", stop)) {
+      const comment = ctx.close(stop);
+      if (comment === undefined || comment > end) return undefined;
+      word += source.slice(from, stop);
+      from = stop = comment;
+    } else {
+      if (source[stop] === "\n" || ctx.close(stop) !== undefined) return undefined;
+      stop++;
+    }
+  }
+  if (!close) return undefined;
+  word += source.slice(from, stop);
   const lower = word.toLowerCase();
   const [insensitive, sensitive, aliases, exact] = config.doubleUnderscore;
   let name: string | undefined;
   if (insensitive.includes(lower)) name = Object.hasOwn(aliases, lower) ? aliases[lower] : lower;
   else if (sensitive.includes(word)) name = Object.hasOwn(exact, word) ? exact[word] : word;
-  return name
-    ? node("double-underscore", start, stop + 2, [text(source, start + 2, stop)], { name })
-    : undefined;
+  return name ? { name, wordStart, wordEnd: stop, end: close } : undefined;
 }
 
 export function quote(source: string, start: number, end: number): Token {

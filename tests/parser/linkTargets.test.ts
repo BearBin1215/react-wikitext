@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vitest";
+import {
+  getSourceText,
+  restoreWikitextSnapshot,
+  serializeWikitextSnapshot,
+  toPlainText,
+} from "@/ast";
+import { prepareWikitext, type WikitextLinkRequest } from "@/hast";
+import { createMediaWikiConfig } from "@/configs";
 import { compileWikitext } from "../helpers/expand";
-import { MEDIAWIKI_COMPARE_OPTIONS, parse, renderView } from "../helpers/parse";
+import {
+  MEDIAWIKI_COMPARE_OPTIONS,
+  parse,
+  renderView,
+  renderViewWithConfig,
+} from "../helpers/parse";
 
 // 对照中文 MediaWiki 1.43.11 的 action=parse 正文和 action=expandtemplates 输出。
 function paragraph(source: string) {
@@ -9,7 +22,68 @@ function paragraph(source: string) {
   return container.querySelector("p")!;
 }
 
+function renderRoutes(source: string) {
+  const container = document.createElement("div");
+  const requests: WikitextLinkRequest[] = [];
+  container.innerHTML = renderView(
+    source,
+    {},
+    {
+      resolveLink(request) {
+        requests.push(request);
+        return { href: "/route" };
+      },
+    },
+  );
+  return { container, requests };
+}
+
 describe("internal link targets", () => {
+  it("keeps site title identity separate from routing and source spelling after restore", () => {
+    const source = "[[help:foo]] [[帮助:f<!--x-->oo%23X]] [[/子页]]";
+    const pageName = "User:Example";
+    const { syntax } = parse(source, { pageName });
+    expect(syntax!.children.filter((n) => n.type === "link").map((n) => n.props.name)).toEqual([
+      "Help:Foo",
+      "Help:Foo",
+      "User:Example/子页",
+    ]);
+    const parsed = parse(source, { pageName, retainSyntax: false });
+    const restored = restoreWikitextSnapshot(serializeWikitextSnapshot(parsed));
+    const calls: unknown[] = [];
+    prepareWikitext(restored, {
+      resolveLink({ target, page, fragment }, { document, node }) {
+        calls.push([target, page, fragment, toPlainText(node), getSourceText(document, node)]);
+        return null;
+      },
+    });
+    expect(calls).toEqual([
+      ["help:foo", "help:foo", undefined, "help:foo", "[[help:foo]]"],
+      ["帮助:foo%23X", "帮助:foo", "X", "帮助:foo#X", "[[帮助:f<!--x-->oo%23X]]"],
+      ["/子页", "/子页", undefined, "/子页", "[[/子页]]"],
+    ]);
+  });
+
+  it.each(["(page does not exist)", "（页面不存在）"])(
+    "keeps trailing text outside the default link with missing-page label %s",
+    (pageDoesNotExist) => {
+      const container = document.createElement("div");
+      container.innerHTML = renderView(
+        "[[cat]]s",
+        {},
+        {
+          labels: { pageDoesNotExist },
+          resolveLink: ({ target }) => ({ href: "/wiki/" + target, exists: false }),
+        },
+      );
+      const link = container.querySelector("a")!;
+      expect(link.getAttribute("href")).toBe("/wiki/cat");
+      expect(link.title).toBe("Cat " + pageDoesNotExist);
+      expect(link.textContent).toBe("cat");
+      expect(link.nextSibling?.textContent).toBe("s");
+    },
+  );
+
   it("splits an encoded fragment without decoding the resolver's page or target", () => {
     const requests: unknown[] = [];
     const html = renderView(
@@ -59,28 +133,44 @@ describe("internal link targets", () => {
     ["A%26&amp;#35;X", "A%26&#35;X", "A%26&", "35;X", "A&&#35;X"],
     ["A&amp;#35;X", "A&#35;X", "A&", "35;X", "A&#35;X"],
     ["A%26amp%3B%2335%3BX", "A&%2335%3BX", "A&", "35%3BX", "A&#35;X"],
-    ["A%26unknown%3B%23X", "A%26unknown%3B%23X", "A%26unknown%3B", "X", "A&unknown;#X"],
+    ["A%23X%26unknown%3B", "A%23X%26unknown%3B", "A", "X%26unknown%3B", "A#X&unknown;"],
+    ["A%23X%26amp%3Bamp%3B", "A%23X&amp%3B", "A", "X&amp%3B", "A#X&amp;"],
   ])(
     "decodes entities before routing %s and preserves unrelated escapes",
     (raw, target, page, fragment, label) => {
       for (const prefix of ["", "#REDIRECT "]) {
-        const requests: unknown[] = [];
-        const container = document.createElement("div");
-        container.innerHTML = renderView(
-          prefix + "[[" + raw + "]]",
-          {},
-          {
-            resolveLink(request) {
-              requests.push(request);
-              return { href: "/custom" };
-            },
-          },
-        );
+        const { container, requests } = renderRoutes(prefix + "[[" + raw + "]]");
         expect(requests).toEqual([{ kind: "internal", target, page, fragment }]);
         expect(container.querySelector("a")?.textContent).toBe(label);
       }
     },
   );
+
+  it.each([
+    ["[[A%26unknown%3B%23X]]", "[[A%26unknown%3B%23X]]"],
+    ["[[A%26amp%3Bamp%3B]]", "[[A%26amp%3Bamp%3B]]"],
+    ["[[A&unknown;#X|text]]", "[[A&unknown;#X|text]]"],
+    ["[[A&amp;amp;]]", "[[A&amp;]]"],
+    ["[[A%26中文%3B]]", "[[A%26中文%3B]]"],
+    ["[[A%26%EF%BB%BF%3B]]", "[[A%26%EF%BB%BF%3B]]"],
+  ])("rejects residual entities only in the page portion of %s", (source, expected) => {
+    for (const prefix of ["", "#REDIRECT "]) {
+      const { container, requests } = renderRoutes(prefix + source);
+      expect(requests).toEqual([]);
+      expect(container.querySelector("a")).toBeNull();
+      expect(container.textContent).toBe((prefix ? "REDIRECT " : "") + expected);
+    }
+  });
+
+  it.each([
+    ["A%26%E1%A0%8E%3B", "A&_;"],
+    ["A%26%E2%80%8E%3B", "A&;"],
+  ])("normalizes %s for title validation only", (target, name) => {
+    const source = "[[" + target + "]]";
+    expect(parse(source).syntax!.children[0]?.props.name).toBe(name);
+    const { requests } = renderRoutes(source);
+    expect(requests).toEqual([{ kind: "internal", target, page: target }]);
+  });
 
   it.each(["D%26%23101%3Bmo", "D%26#101%3Bmo", "D&%23101;mo", "D%26%23%31%30%31%3Bmo"])(
     "recognizes an encoded current-page title in %s",
@@ -143,7 +233,155 @@ describe("internal link targets", () => {
   );
 });
 
+describe("behavior switches in internal link targets", () => {
+  const headings = "\n== A ==\n== B ==\n== C ==\n== D ==";
+
+  it.each([
+    ["[[A__TOC__B]]", "[[A", "B]]"],
+    ["[[A#X__TOC__Y|go]]", "[[A#X", "Y|go]]"],
+    ["[[A__TO<!--x-->C__B|''label'']]", "[[A", "B|<i>label</i>]]"],
+    ["[[File:A__TOC__B.png|thumb|caption]]", "[[File:A", "B.png|thumb|caption]]"],
+    ["[[Category:A__TOC__B]]", "[[Category:A", "B]]"],
+  ])("breaks %s at the first explicit TOC without routing it", (source, before, after) => {
+    const { container, requests } = renderRoutes(source + "\n== H ==");
+    expect(requests).toEqual([]);
+    expect(container.querySelector("p + .toc + p")?.innerHTML).toBe(after);
+    expect(container.querySelector("p")?.innerHTML).toBe(before);
+  });
+
+  it.each([
+    ["[[A__NOTOC__B]]", headings, "AB", "AB", false],
+    ["[[A_<!--x-->_NOTOC_<!--y-->_B]]", headings, "AB", "AB", false],
+    ["[[A__NOTOC__{{T}}B%23X]]", headings, "A{{T}}B%23X", "A{{T}}B#X", false],
+    ["[[{{T}}%2__NOTOC__3X{{U}}]]", headings, "{{T}}%23X{{U}}", "{{T}}#X{{U}}", false],
+    ["[[A__FORCETOC__B#X|label]]", "\n== H ==", "AB#X", "label", true],
+    ["[[A#X__NOTOC__Y]]", headings, "A#XY", "A#XY", false],
+    ["[[A%2__NOTOC__3X]]", headings, "A%23X", "A#X", false],
+    ["[[A&am__NOTOC__p;B]]", headings, "A&B", "A&B", false],
+    ["[[A%5F%5FNOTOC%5F%5FB]]", headings, "A%5F%5FNOTOC%5F%5FB", "A__NOTOC__B", true],
+    ["[[A{{T|__NOTOC__}}B]]", headings, "A{{T|__NOTOC__}}B", "A{{T|__NOTOC__}}B", true],
+    ["[[A__TOC__B]] [[C__TOC__D]]", "\n== H ==", "CD", "CD", true],
+    ["__TOC__ [[A__TOC__B]]", "\n== H ==", "AB", "AB", true],
+  ] as const)(
+    "routes %s once and respects the document TOC",
+    (source, tail, target, text, show) => {
+      const { container, requests } = renderRoutes(source + tail);
+      expect(requests.map((request) => request.target)).toEqual([target]);
+      expect(container.querySelector('a[href="/route"]')?.textContent).toBe(text);
+      expect(container.querySelectorAll(".toc")).toHaveLength(show ? 1 : 0);
+    },
+  );
+
+  it.each([
+    ["[[Category:A__NOTOC__B]]", "Category:AB"],
+    ["[[File:A__NOTOC__B.png|thumb|caption]]", "File:AB.png"],
+  ])("keeps the switch in %s out of the target and active on the page", (source, target) => {
+    const { container, requests } = renderRoutes(source + headings);
+    expect(requests.map((request) => request.target)).toContain(target);
+    expect(container.querySelector(".toc")).toBeNull();
+  });
+
+  it("uses the configured switch names and preserves unregistered spellings", () => {
+    const config = createMediaWikiConfig({
+      doubleUnderscore: [["hide"], ["Place"], { hide: "notoc" }, { Place: "toc" }],
+    });
+    const container = document.createElement("div");
+    container.innerHTML = renderViewWithConfig(
+      "[[A__HIDE__B]] [[A__NOTOC__B]] [[A__place__B]]" + headings,
+      config,
+      {},
+      MEDIAWIKI_COMPARE_OPTIONS,
+    );
+    expect(container.querySelector(".toc")).toBeNull();
+    expect(Array.from(container.querySelectorAll("p a"), (node) => node.textContent)).toEqual([
+      "AB",
+      "A__NOTOC__B",
+      "A__place__B",
+    ]);
+    container.innerHTML = renderViewWithConfig(
+      "[[A__Place__B]]\n== H ==",
+      config,
+      {},
+      MEDIAWIKI_COMPARE_OPTIONS,
+    );
+    expect(container.querySelector("p + .toc + p")?.textContent).toBe("B]]");
+  });
+
+  it.each([
+    ["<poem>[[A__TOC__B]] [[C__TOC__D]]</poem>", ".poem"],
+    ["<ref>[[A__TOC__B]] [[C__TOC__D]]</ref><references/>", ".references > li"],
+    [
+      '<ref name="x"/><references><ref name="x">[[A__TOC__B]] [[C__TOC__D]]</ref></references>',
+      ".references > li",
+    ],
+  ])("splits only the first target in the scope of %s", (source, selector) => {
+    const { container, requests } = renderRoutes(source + "\n== H ==");
+    expect(requests.map((request) => request.target)).toEqual(["CD"]);
+    expect(container.querySelector(selector + " .toc a")?.getAttribute("href")).toBe("#H");
+    const body = container.querySelector(selector)!;
+    body.querySelector(".toc")!.remove();
+    body.querySelector(".mw-cite-backlink")?.remove();
+    expect(body.textContent?.trim()).toBe("[[AB]] CD");
+  });
+
+  it("reads switches only from the selected note of a repeated named reference", () => {
+    const first = '<ref name="x">[[A__NOTOC__B]]</ref>';
+    const repeated = '<ref name="x">__TOC__</ref>';
+    const { requests, container } = renderRoutes(first + repeated + "<references/>" + headings);
+    expect(requests.map((request) => request.target)).toEqual(["AB"]);
+    expect(container.querySelector(".toc")).toBeNull();
+  });
+
+  it("keeps explicit TOC boundaries independent in the page, poem and reference", () => {
+    const source = "[[P__TOC__Q]]<poem>[[A__TOC__B]]</poem><ref>[[C__TOC__D]]</ref>";
+    const { container, requests } = renderRoutes(source + "\n== H ==");
+    expect(requests).toEqual([]);
+    expect(container.querySelectorAll(".toc")).toHaveLength(1);
+    expect(container.querySelector(".poem .toc")).not.toBeNull();
+    expect(
+      Array.from(container.querySelectorAll(".wikitext-view > p"), (p) => p.textContent),
+    ).toEqual(["[[P", "Q]]", "[1]"]);
+  });
+
+  it("keeps switch spellings literal in redirect targets", () => {
+    const target = "A__TOC__B#{{T}}";
+    const { requests } = renderRoutes("#REDIRECT [[" + target + "]]");
+    expect(requests).toEqual([{ kind: "internal", target, page: "A__TOC__B", fragment: "{{T}}" }]);
+  });
+});
+
 describe("external links wrapped in literal brackets", () => {
+  it.each([
+    ["http__NOTOC__s://example.org", "https://example.org"],
+    ["__NOTOC__//example.org", "//example.org"],
+    ["https://exa__NO<!--x-->TOC__mple.org", "https://example.org"],
+    ["http<!--x-->s://example.org", "https://example.org"],
+    ["https://exa<!--x-->mple.org", "https://example.org"],
+  ])("recognizes the visible URL in %s without sending an internal route", (raw, target) => {
+    const source = "[[" + raw + " label]]";
+    const { container, requests } = renderRoutes(source + "\n== A ==\n== B ==\n== C ==\n== D ==");
+    expect(requests).toEqual([{ kind: "external", target }]);
+    expect(container.querySelector("p")?.textContent).toBe("[label]");
+    expect(container.querySelectorAll(".toc")).toHaveLength(raw.includes("__") ? 0 : 1);
+    expect(parse(source).syntax!.children[1]?.children[0]?.range).toEqual([2, raw.length + 2]);
+  });
+
+  it.each(["%68ttps://example.org", "https%3A//example.org", "%2F%2Fexample.org", "https://"])(
+    "keeps an encoded protocol or empty address literal in %s",
+    (url) => {
+      const source = "[[" + url + "]]";
+      const { container, requests } = renderRoutes(source);
+      expect(requests).toEqual([]);
+      expect(container.querySelector("p")?.textContent).toBe(source);
+    },
+  );
+
+  it("does not join a protocol across the first explicit TOC", () => {
+    const { container, requests } = renderRoutes("[[htt__TOC__ps://example.org]]\n== H ==");
+    expect(requests).toEqual([]);
+    expect(container.querySelector("p + .toc + p")?.textContent).toBe("ps://example.org]]");
+  });
+
   it.each(["https://example.org", "//example.org"])(
     "keeps the unmatched brackets around the link to %s",
     (url) => {

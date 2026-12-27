@@ -86,6 +86,158 @@ describe("nested syntax boundaries", () => {
     });
   });
 
+  it.each(["-{{a}-", "-{{{a}-", "-{{<!-- }- -->a}-"])(
+    "recovers an interrupted converter once the braces in %s remain unmatched",
+    (source) => {
+      const { syntax } = parser.compile(source + "tail");
+      expect(syntax.children).toMatchObject([
+        { type: "converter", range: [0, source.length] },
+        { type: "text", props: { data: "tail" } },
+      ]);
+    },
+  );
+
+  it.each([
+    ["[https://e {{bad]", "tail", "ext-link"],
+    ["[[A|{{bad [https://e l]]", "tail ]]", "link"],
+    ["[[A|{{bad [https://e l]]]", "tail", "link"],
+  ])("recovers the correct closing bracket for %s", (link, tail, type) => {
+    expect(parser.compile(link + tail).syntax.children).toMatchObject([
+      { type, range: [0, link.length] },
+      { type: "text", props: { data: tail } },
+    ]);
+  });
+
+  it("keeps complete inner calls and protected delimiters when recovering a link", () => {
+    const link = "[[A|{{bad<nowiki>]]</nowiki>{{X|]]}}]]";
+    const { syntax } = parser.compile(link + "tail");
+    expect(syntax.children).toMatchObject([
+      { type: "link", range: [0, link.length] },
+      { type: "text", props: { data: "tail" } },
+    ]);
+    expect(syntax.children[0]!.children[1]!.children.map((part) => part.type)).toEqual([
+      "text",
+      "ext",
+      "template",
+    ]);
+  });
+
+  it.each([
+    ["{{X|x|y}}", "template"],
+    ["{{{n|1}}}", "arg"],
+  ])("keeps %s after a hyphen inside its original parameter", (call, type) => {
+    const source = "{{T|-" + call + "|k=2}}";
+    const outer = parser.compile(source).syntax.children[0]!;
+    expect(outer.range).toEqual([0, source.length]);
+    expect(outer.children.slice(1).map((part) => source.slice(...part.range))).toEqual([
+      "-" + call,
+      "k=2",
+    ]);
+    expect(outer.children[1]!.children[1]!.children).toMatchObject([
+      { type: "text", props: { data: "-" } },
+      { type, range: [5, 5 + call.length] },
+    ]);
+  });
+
+  it.each(["[https://e l", "[https://e l]", "[https://e l]x", "[https://e [https://z l"])(
+    "preserves the enclosing internal link and parameter around %j",
+    (label) => {
+      const link = "[[A|" + label + "]]";
+      const source = "{{T|" + link + "|k=2}}tail";
+      const [outer, tail] = parser.compile(source).syntax.children;
+      expect(outer?.type).toBe("template");
+      const [, first, second] = outer!.children;
+      expect(first!.children[1]!.children).toMatchObject([
+        { type: "link", range: [4, 4 + link.length], props: { name: "A" } },
+      ]);
+      expect(source.slice(...second!.range)).toBe("k=2");
+      expect(tail?.props.data).toBe("tail");
+    },
+  );
+
+  it("treats a second external opening in the label as text up to the first ]", () => {
+    const link = "[https://e [https://z l]";
+    const [outer, tail] = parser.compile(link + "x]tail").syntax.children;
+    expect(outer).toMatchObject({ type: "ext-link", range: [0, link.length] });
+    expect(outer!.children[1]!.children).toMatchObject([
+      { type: "text", props: { data: "[https://z l" } },
+    ]);
+    expect(tail?.props.data).toBe("x]tail");
+  });
+
+  it.each([
+    ["[https://e]", ""],
+    ["[https://e]", " x]]"],
+    ["[https://e [https://z]", "]]"],
+    ["[https://[::1]]", "]"],
+    ["[http<!-- -->s://[::1]]", "]"],
+  ] as const)("closes the inner URL of [%s%s independently of the outer brackets", (link, tail) => {
+    const source = "[" + link + tail;
+    const { children } = parser.compile(source).syntax;
+    expect(children[1]).toMatchObject({ type: "ext-link", range: [1, link.length + 1] });
+    expect(children[2]?.props.data ?? "").toBe(tail);
+  });
+
+  it("keeps a closing IPv6 bracket available for preprocessing a template argument", () => {
+    const value = "[[https://[::1]]";
+    const source = "{{#if:1|" + value + "|else}}";
+    const call = parser.compile(source).syntax.children[0]!;
+    expect(call.type).toBe("magic-word");
+    expect(call.children.slice(1).map((part) => source.slice(...part.range))).toEqual([
+      "1",
+      value,
+      "else",
+    ]);
+  });
+
+  it.each([
+    ["[[A|a\nb]]", "link"],
+    ["-{R|[[A|a\nb]]}-", "converter"],
+  ])("allows a newline protected by an internal link in %j", (label, type) => {
+    const link = "[https://e " + label + "]";
+    const [outer, tail] = parser.compile(link + "tail").syntax.children;
+    expect(outer).toMatchObject({ type: "ext-link", range: [0, link.length] });
+    expect(outer!.children[1]!.children).toMatchObject([
+      { type, range: [link.indexOf(label), link.length - 1] },
+    ]);
+    expect(tail?.props.data).toBe("tail");
+  });
+
+  it.each([
+    ["[[A|a\nb]]", "ext-link"],
+    ["a\nb", "free-ext-link"],
+    ["[[A|a\nb]]\nc", "free-ext-link"],
+  ])("applies the same newline rules to a URL in double brackets with %j", (label, type) => {
+    const source = "[[https://e " + label + "]]";
+    const { children } = parser.compile(source).syntax;
+    expect(children[1]).toMatchObject({
+      type,
+      range: type === "ext-link" ? [1, source.length - 1] : [2, 11],
+    });
+  });
+
+  it.each(["[[A\nB]]", "[[A\nB|text]]", "-{R|a\nb}-"])(
+    "ends an external link at a visible newline in %j",
+    (label) => {
+      const source = "[https://e " + label + "]tail";
+      const { children } = parser.compile(source).syntax;
+      expect(children[1]).toMatchObject({ type: "free-ext-link", range: [1, 10] });
+      expect(children.some((part) => part.type === "ext-link")).toBe(false);
+    },
+  );
+
+  it("abandons all unfinished external links at a newline", () => {
+    const source = "[https://a [https://b\n]] after";
+    const { syntax } = parser.compile(source);
+    expect(syntax.children.map((part) => [part.type, source.slice(...part.range)])).toEqual([
+      ["text", "["],
+      ["free-ext-link", "https://a"],
+      ["text", " ["],
+      ["free-ext-link", "https://b"],
+      ["text", "\n]] after"],
+    ]);
+  });
+
   it.each(["[https://example.org", "-{zh-cn:word"])(
     "preserves the enclosing template after %s",
     (value) => {

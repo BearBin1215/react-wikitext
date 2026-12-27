@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { flattenNodes } from "@/ast";
+import {
+  flattenNodes,
+  getSourceText,
+  restoreWikitextSnapshot,
+  serializeWikitextSnapshot,
+} from "@/ast";
 import { createMediaWikiConfig } from "@/configs";
+import { prepareWikitext } from "@/hast";
 import type { WikitextSyntaxNode } from "@/parse";
 import { parse } from "../helpers/parse";
 import { MINIMUM_CONFIG, ZH_CONFIG } from "../helpers/configs";
@@ -56,8 +62,8 @@ describe("internal links and titles", () => {
     ["Page{{#unknown:{{T}}}}%23Section", "Page{{#unknown:{{T}}}}", "Section"],
     ["Page#{{T}}", "Page", "{{T}}"],
     ["Page#{{#unknown:[[x]]}}", "Page", "{{#unknown:[[x]]}}"],
-    ["A__TOC__B#foo", "A__TOC__B", "foo"],
-    ["A__TOC__B#{{T}}", "A__TOC__B", "{{T}}"],
+    ["A__UNKNOWN__B#foo", "A__UNKNOWN__B", "foo"],
+    ["A{{#unknown:__TOC__}}B#{{T}}", "A{{#unknown:__TOC__}}B", "{{T}}"],
     ["Page{{{k|%23}}}&#35;{{F|a&amp;b}}", "Page{{{k|%23}}}", "{{F|a&amp;b}}"],
     [" A_&am<!--x-->p;{{T}}%<!--y-->23Z ", "A_&{{T}}", "Z"],
     ["A-{zh-cn:#x;zh-tw:y}-{{T}}", "A-{zh-cn:#x;zh-tw:y}-{{T}}", undefined],
@@ -70,6 +76,25 @@ describe("internal links and titles", () => {
       expect(node?.fragment).toBe(fragment);
     }
   });
+
+  it.each([false, true])(
+    "preserves the source of switches and split link text after restore (retainSyntax=%s)",
+    (retainSyntax) => {
+      const source = "[[A__TOC__B|label]] [[C__NOTOC__D%23x]]";
+      const parsed = parse(source, { retainSyntax });
+      const restored = restoreWikitextSnapshot(serializeWikitextSnapshot(parsed));
+      const nodes = flattenNodes(restored.ast);
+      const switches = nodes.filter((n) => n.type === "behaviorSwitch");
+      expect(switches.map((n) => getSourceText(restored, n))).toEqual(["__TOC__", "__NOTOC__"]);
+      const links = nodes.filter((n) => n.type === "link");
+      expect(links.map((n) => getSourceText(restored, n))).toEqual(["[[C__NOTOC__D%23x]]"]);
+      expect(links[0]).toMatchObject({ target: "CD%23x", page: "CD", fragment: "x" });
+      const visible = nodes.filter(
+        (n) => n.type === "text" && n.origin!.end <= source.indexOf(" "),
+      );
+      expect(visible.map((n) => getSourceText(restored, n)).join("")).toBe("[[AB|label]]");
+    },
+  );
 
   it("stores a converter before a call as a range without truncating the template name", () => {
     const source = "{{A -{zh:x __ y}- {{B}} end }}";
@@ -203,6 +228,41 @@ describe("files and galleries", () => {
 });
 
 describe("external links", () => {
+  it.each([
+    ["[[https://__NOTOC__]] [https://__NOTOC__] https://__NOTOC__", []],
+    ["http__TOC__s://example.org", []],
+    ["https://__TOC__example.org", []],
+    ["x__NOTOC__https://a.org 𠀀<!--x-->https://b.org", []],
+    ["__NOTOC__https://a.org http<!--x-->s://b.org", ["https://a.org", "https://b.org"]],
+    ["http__NOTOC__s://a__NO<!--x-->TOC__b.org<!--x-->.", ["https://ab.org"]],
+    ["https://a<!--x-->b.org/__UNKNOWN__%20&amp;!", ["https://ab.org/__UNKNOWN__%20&"]],
+    ["__TOC__ https://a__TOC__b.org", ["https://ab.org"]],
+  ] as const)("routes complete visible addresses in %s", (source, expected) => {
+    const targets: string[] = [];
+    prepareWikitext(parse(source, { retainSyntax: false }), {
+      resolveLink({ target }) {
+        targets.push(target);
+        return null;
+      },
+    });
+    expect(targets).toEqual(expected);
+  });
+
+  it("keeps a valid bare URL before the first explicit TOC in source coordinates", () => {
+    const source = "🍵 https://a__NOTOC__b.__TOC__c.example";
+    const parsed = parse(source);
+    const bare = parsed.syntax!.children[1]!;
+    expect(source.slice(...bare.range)).toBe("https://a__NOTOC__b.__TOC__c.example");
+    expect(bare.children[0]!.props.tocPrefixEnd).toBe(source.indexOf("."));
+    const restored = restoreWikitextSnapshot(serializeWikitextSnapshot(parsed));
+    const nodes = flattenNodes(restored.ast);
+    const links = nodes.filter((n) => n.type === "link");
+    expect(links).toMatchObject([{ kind: "bareExternal", target: "https://ab" }]);
+    expect(getSourceText(restored, links[0]!)).toBe("https://a__NOTOC__b");
+    const switches = nodes.filter((n) => n.type === "behaviorSwitch");
+    expect(switches.map((n) => getSourceText(restored, n))).toEqual(["__NOTOC__", "__TOC__"]);
+  });
+
   it("pairs IPv6 brackets and link labels inside a file caption", () => {
     const source = "[[File:X.png|[https://[2001:db8::1]:8443/x [[A|label]]]]]";
     const caption = parse(source).syntax!.children[0]!.children[1]!;

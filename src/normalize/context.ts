@@ -56,8 +56,8 @@ export interface NormalizeContext {
   readonly maxDepth: number;
   /** 跨段重建的格式节点数可能随段数和嵌套深度相乘，在构建期间就要检查预算。 */
   readonly countReconstructedFormat: () => void;
-  /** 首个显式目录标记，其所在行按块级结构处理。 */
-  readonly explicitToc: SyntaxRecord | undefined;
+  /** 各作用域的首个显式目录标记，其所在行按块级结构处理。 */
+  readonly explicitTocs: WeakSet<SyntaxRecord>;
   /** 归一化阶段产生的诊断；由解析器工厂收集进快照。 */
   readonly diagnostics: WikitextDiagnostic[];
   /** 把当前容器内的源码节点按块级规则归一化。 */

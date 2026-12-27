@@ -1,15 +1,8 @@
 import type { WikitextLink, WikitextNode } from "../ast/model";
-import { displayLinkParts } from "../shared/title";
+import { displayLinkParts, titleLiteral } from "../shared/title";
 import type { BuildContext } from "./primitives";
 import { sanitizeHref } from "./sanitize";
 import type { WikitextResolvedLink } from "./types";
-
-/** MediaWiki 标题文本中等价于空白的字符：下划线、各类空格与行分隔符。 */
-const TITLE_SPACES = /[ _\u00A0\u1680\u180E\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+/gu;
-
-function titleLiteral(value: string): string {
-  return value.replace(/[\u200E\u200F\u202A-\u202E]+/gu, "").replace(TITLE_SPACES, " ");
-}
 
 /**
  * 把 wikitext 目标转成 MediaWiki 的标题显示文本：下划线与连续空白折叠为单个空格，

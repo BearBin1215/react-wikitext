@@ -1,11 +1,9 @@
 import type { Element, ElementContent, Properties } from "hast";
-import {
-  isWikitextParentNode,
-  type WikitextBehaviorSwitch,
-  type WikitextCategory,
-  type WikitextHtmlElement,
-  type WikitextLink,
-  type WikitextNode,
+import type {
+  WikitextCategory,
+  WikitextHtmlElement,
+  WikitextLink,
+  WikitextNode,
 } from "../ast/model";
 import { imageElement } from "./image";
 import { resolveInternalHref, resolvedHref, titleText } from "./links";
@@ -26,6 +24,7 @@ import {
   type LinkState,
   type ReferenceState,
 } from "./primitives";
+import { scanSymbols } from "./symbols";
 import { extensionElement } from "./extensions";
 import { referenceElement, referenceList, remainingReferences } from "./cite";
 import { fragmentHref, headingAnchors } from "./anchors";
@@ -49,54 +48,9 @@ import type {
   WikitextTocMode,
 } from "./types";
 
-const OPAQUE_SYMBOL_TYPES = new Set(["template", "parserFunction", "argument", "reference"]);
-
-/** 一次预扫描得到的分类、目录与行为开关。 */
-interface SymbolScan {
-  readonly categories: WikitextCategory[];
-  readonly toc: WikitextBehaviorSwitch | undefined;
-  readonly notoc: boolean;
-  readonly forcetoc: boolean;
-}
-
-function scanSymbols(root: WikitextNode): SymbolScan {
-  const categories: WikitextCategory[] = [];
-  let toc: WikitextBehaviorSwitch | undefined;
-  let notoc = false;
-  let forcetoc = false;
-  const visit = (node: WikitextNode): void => {
-    if (
-      OPAQUE_SYMBOL_TYPES.has(node.type) ||
-      (node.type === "extension" && node.name === "references")
-    ) {
-      return;
-    }
-    if (node.type === "category") {
-      if (node.target.trim()) {
-        categories.push(node);
-      }
-      return;
-    }
-    if (node.type === "behaviorSwitch") {
-      const name = node.name.toLowerCase();
-      if (name === "toc") toc ??= node;
-      notoc ||= name === "notoc";
-      forcetoc ||= name === "forcetoc";
-      return;
-    }
-    if (isWikitextParentNode(node)) {
-      for (const child of node.children) {
-        visit(child);
-      }
-    }
-  };
-  visit(root);
-  return { categories, toc, notoc, forcetoc };
-}
-
 /** 显式 `__TOC__` 的占位；放置位置与阈值由 finalize 统一决定。 */
-function tocPlaceholder(): Element {
-  return { ...element("div", {}, []), data: { wikitextToc: { marker: "explicit" } } };
+function tocPlaceholder(marker: "explicit" | "extension"): Element {
+  return { ...element("div", {}, []), data: { wikitextToc: { marker } } };
 }
 
 function isIgnorableInline(node: WikitextNode): boolean {
@@ -988,8 +942,14 @@ function convert(
       return element("code", {}, [textNode(node.value)], node);
     case "behaviorSwitch": {
       const name = node.name.toLowerCase();
-      if (node === context[TOC_STATE]) {
-        return tocPlaceholder();
+      const toc = context[TOC_STATE];
+      if (node === toc.page) return tocPlaceholder("explicit");
+      if (toc.deferred?.has(node)) {
+        if (name === "notoc") toc.notoc = true;
+        if (name === "toc" && !toc.extension) {
+          toc.extension = true;
+          return tocPlaceholder("extension");
+        }
       }
       if (name !== "toc" && name !== "notoc" && name !== "forcetoc") {
         reportDegrade(
@@ -1031,22 +991,13 @@ export function toHast(input: WikitextToHastInput): WikitextToHastResult {
     listBreaks: new Set(),
   };
   const linkState: LinkState = { nextAutonumber: 1 };
-  const symbols = scanSymbols(input.ast);
-  const toc: WikitextTocMode = !input.tocSettings.enabled
-    ? "none"
-    : symbols.toc
-      ? "marker"
-      : symbols.forcetoc
-        ? "force"
-        : symbols.notoc
-          ? "none"
-          : "auto";
+  const { categories, toc } = scanSymbols(input.ast);
   let build!: BuildContext;
   build = {
     ...input,
     [REFERENCE_STATE]: state,
     [LINK_STATE]: linkState,
-    [TOC_STATE]: symbols.toc,
+    [TOC_STATE]: toc,
     convert: (node) => convert(build, node),
     convertChildren: (nodes) => convertChildren(build, nodes),
     reportDiagnostic: (diagnostic) => {
@@ -1056,14 +1007,23 @@ export function toHast(input: WikitextToHastInput): WikitextToHastResult {
   const first = build.ast.children[0];
   const top = first && first.type === "redirect" ? [first] : build.ast.children;
   const children = convertChildren(build, top);
+  // 自动补齐的脚注仍能指定目录位置，但此时自动目录的显示条件已经确定。
+  const { notoc } = toc;
   children.push(...remainingReferences(build));
-  const categories = categoriesFooter(build, symbols.categories);
-  if (categories) {
-    children.push(categories);
-  }
+  const footer = categoriesFooter(build, categories);
+  if (footer) children.push(footer);
+  const mode: WikitextTocMode = !input.tocSettings.enabled
+    ? "none"
+    : toc.page || toc.extension
+      ? "marker"
+      : toc.forcetoc
+        ? "force"
+        : notoc
+          ? "none"
+          : "auto";
   return {
     hast: { type: "root", children },
     authorizedImages: build.authorizedImages,
-    toc,
+    toc: mode,
   };
 }

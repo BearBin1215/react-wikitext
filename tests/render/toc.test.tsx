@@ -184,9 +184,61 @@ describe("table of contents", () => {
     expect(renderToStaticMarkup(<WikitextView snapshot={snapshot} />)).not.toContain('class="toc"');
   });
 
-  it("ignores magic words inside unexpanded templates", () => {
-    expect(renderView("{{T|__TOC__|__NOTOC__}}\n\n== A ==\n== B ==")).not.toContain('class="toc"');
+  it.each([
+    "{{T|__TOC__|__NOTOC__}}",
+    "{{T|<ref>__TOC__</ref>}}\n<references/>",
+    "{{#if:|<ref>__TOC__</ref>|a}}",
+    "{{{A|<ref>__TOC__</ref>}}}",
+    "<ref>{{T|__TOC__}}</ref><references/>",
+    '<references><ref name="unused">__TOC__</ref></references>',
+    "<poem>__FORCETOC__</poem>",
+    "<ref>__FORCETOC__</ref><references/>",
+  ])("does not force a TOC from %s", (source) => {
+    expect(renderView(source + "\n== H ==")).not.toContain('class="toc"');
   });
+
+  it.each([
+    ["<poem>__NOTOC__</poem>", false],
+    ["<ref>__NOTOC__</ref>", true],
+    ["<ref>__NOTOC__</ref><references/>", false],
+    ['<ref follow="x">__NOTOC__</ref><references/>', false],
+  ] as const)(
+    "determines automatic visibility before appending missing lists for %s",
+    (source, visible) => {
+      expect(renderView(source + "\n" + FOUR_HEADINGS).includes('class="toc"')).toBe(visible);
+    },
+  );
+
+  it.each([
+    ["<ref>R__TOC__S</ref><poem>A__TOC__B</poem><references/>", ".poem"],
+    ["<ref>R__TOC__S</ref><references/><poem>A__TOC__B</poem>", ".references"],
+    ["<ref>R__TOC__S</ref>", ".references"],
+    ['<ref follow="x">R__TOC__S</ref><references/>', ".references"],
+  ])("uses the first rendered extension position after restoring %s", (source, selector) => {
+    const snapshot = prepare("P__TOC__Q\n\n" + source + "\n== H ==");
+    const restored = restoreWikitextRenderSnapshot(serializeWikitextRenderSnapshot(snapshot));
+    const container = document.createElement("div");
+    container.innerHTML = renderToStaticMarkup(<WikitextView snapshot={restored} />);
+    expect(container.querySelectorAll(".toc")).toHaveLength(1);
+    expect(container.querySelector(selector + " .toc")).not.toBeNull();
+    expect(container.querySelector(".wikitext-view > p")?.textContent).toBe("P");
+    expect(container.querySelector(".wikitext-view > p + p")?.textContent).toMatch(/^Q/u);
+  });
+
+  it.each(["", "\n== H =="])(
+    "keeps a standalone TOC out of inline footnote text with heading %s",
+    (heading) => {
+      const snapshot = prepare("<ref>__TOC__</ref><references/>" + heading);
+      const restored = restoreWikitextRenderSnapshot(serializeWikitextRenderSnapshot(snapshot));
+      const render = (value: typeof snapshot) =>
+        renderToStaticMarkup(<WikitextView snapshot={value} idPrefix="test-" />);
+      const container = document.createElement("div");
+      container.innerHTML = render(restored);
+      expect(render(restored)).toBe(render(snapshot));
+      expect(container.querySelectorAll(".references li > .toc")).toHaveLength(heading ? 1 : 0);
+      expect(container.querySelector(".reference-text .toc")).toBeNull();
+    },
+  );
 
   it("does not treat source data attributes as TOC markers", () => {
     const html = renderView('<table data-wikitext-toc="toc"><tr><td>x</td></tr></table>');

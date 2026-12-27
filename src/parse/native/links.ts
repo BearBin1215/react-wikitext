@@ -1,13 +1,11 @@
 import { content, node, text, type ScanContext, type Token } from "./context";
-import { protocolEnd, scanExternal } from "./linkExternal";
-import { imageParameters } from "./linkFiles";
+import { hasProtocol, scanExternal } from "./linkExternal";
+import { imageParameter } from "./linkFiles";
 import { title } from "./title";
 
 function linkPart(ctx: ScanContext, type: string, start: number, end: number): Token {
   const children =
-    type === "noinclude"
-      ? [text(ctx.source, start, end)]
-      : content(start, end, type === "link-target" ? "link-target" : "link");
+    type === "noinclude" ? [text(ctx.source, start, end)] : content(start, end, "link");
   return node(type, start, end, children);
 }
 
@@ -29,15 +27,13 @@ function internalLink(
   kind: "link" | "gallery-image" | "redirect-target",
 ): Token | undefined {
   const gallery = kind === "gallery-image";
+  if (kind === "link" && ctx.close(start + 1) !== undefined) return undefined;
   const from = gallery ? start : start + 2;
   const to = gallery ? end : end - 2;
-  const separators = ctx.split(from, to, "|", 1);
-  const targetEnd = separators[0] ?? to;
+  const targetEnd = ctx.nextSeparator(from, to, "|") ?? to;
   const raw = ctx.source.slice(from, targetEnd);
   if (gallery && raw.includes("<!--")) return undefined;
-  if (!gallery && (raw.startsWith("//") || protocolEnd(ctx, from, targetEnd) !== undefined)) {
-    return undefined;
-  }
+  if (kind === "redirect-target" && hasProtocol(ctx.config, raw)) return undefined;
   const target = title(ctx, from, targetEnd, kind);
   if (!target) return undefined;
   if (!target.name && !target.nameParts && !target.fragment) {
@@ -53,11 +49,14 @@ function internalLink(
   }
   const file = gallery || target.kind === "file";
   if (!file && targetEnd < to && hasInnerLink(ctx, targetEnd + 1, to)) return undefined;
-  // 标题已经校验过。没有调用、转换规则或注释时，无需再次扫描内部语法。
-  const field =
-    raw.includes("{") || raw.includes("<")
-      ? linkPart(ctx, "link-target", from, targetEnd)
-      : node("link-target", from, targetEnd, [text(ctx.source, from, targetEnd)]);
+  const field = node(
+    "link-target",
+    from,
+    targetEnd,
+    target.hasSwitch || raw.includes("{") || raw.includes("<")
+      ? content(from, targetEnd, target.hasSwitch ? "link-target-switches" : "link-target")
+      : [text(ctx.source, from, targetEnd)],
+  );
   const children = [field];
   const props: Token["props"] = {};
   if (target.nameParts) {
@@ -65,17 +64,17 @@ function internalLink(
     props.dynamic = true;
   } else props.name = target.name;
   if (file && targetEnd < to) {
-    for (const separator of ctx.split(targetEnd + 1, to, "|")) separators.push(separator);
     // 仅末尾的静态文字可能提供 .svg 或 .pdf 等扩展名。
     const suffix = target.name ?? target.nameParts.at(-1);
-    for (const param of imageParameters(
-      ctx,
-      separators,
-      to,
-      typeof suffix === "string" ? suffix : "",
-      gallery,
-    ))
-      children.push(param);
+    const filename = typeof suffix === "string" ? suffix : "";
+    // 先核对文件、目标及所有参数的最小预算，超限时不构造参数节点。
+    const separators = ctx.split(targetEnd, to, "|");
+    ctx.requireNodes(3 + separators.length);
+    for (let i = 0; i < separators.length; i++) {
+      children.push(
+        imageParameter(ctx, separators[i]! + 1, separators[i + 1] ?? to, filename, gallery),
+      );
+    }
   } else if (targetEnd < to) {
     const labelType = kind === "redirect-target" ? "noinclude" : "link-text";
     children.push(linkPart(ctx, labelType, targetEnd + 1, to));

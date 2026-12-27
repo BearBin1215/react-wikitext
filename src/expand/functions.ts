@@ -146,38 +146,25 @@ export function urlDecode(input: string): string {
   }
 }
 
-const TAG_NAME = /^[A-Za-z][A-Za-z0-9]*$/u;
-const TAG_ATTRIBUTE = /^[A-Za-z][A-Za-z0-9-]*$/u;
-
-/**
- * 构造 `#tag` 的 wikitext 输出；标签名非法时返回 null，超出剩余额度返回 undefined。
- * 内容与属性值都按 wikitext 处理，之后仍会经过正常解析与清洗。
- */
+/** 求值器已校验标签名与属性名。先计入引号转义后的长度，额度足够才拼接 wikitext。 */
 export function tagOutput(
-  name: string,
+  tag: string,
   content: string,
   attributes: ReadonlyArray<{ readonly name: string; readonly value: string }>,
   maxLength: number,
-): string | null | undefined {
-  const tag = name.trim();
-  if (!TAG_NAME.test(tag)) return null;
+): string | undefined {
   let length = tag.length * 2 + content.length + 5;
   if (length > maxLength) return undefined;
-  const valid: Array<{ name: string; value: string }> = [];
-  for (const attribute of attributes) {
-    const key = attribute.name.trim();
-    if (!TAG_ATTRIBUTE.test(key)) continue;
-    const { value } = attribute;
+  for (const { name: key, value } of attributes) {
     length += key.length + value.length + 4;
     if (length > maxLength) return undefined;
     for (let i = value.indexOf('"'); i >= 0; i = value.indexOf('"', i + 1)) {
       length += 5;
       if (length > maxLength) return undefined;
     }
-    valid.push({ name: key, value });
   }
   let rendered = "";
-  for (const { name: key, value } of valid)
+  for (const { name: key, value } of attributes)
     rendered += ` ${key}="${value.replace(/"/gu, "&quot;")}"`;
   return `<${tag}${rendered}>${content}</${tag}>`;
 }

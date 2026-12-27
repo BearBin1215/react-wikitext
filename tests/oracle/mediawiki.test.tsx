@@ -3,6 +3,7 @@ import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { flattenNodes, type WikitextRoot } from "@/ast";
 import { prepareWikitext } from "@/hast";
+import { decodeLinkTarget } from "@/shared/url";
 import { WikitextView } from "@/view";
 import fixtures from "../fixtures/mediawiki/cases.json";
 import htmlFixtures from "../fixtures/mediawiki/html-containers.json";
@@ -42,6 +43,27 @@ function headingAnchorIds(root: ParentNode): string[] {
 
 function readExpected(file: string) {
   return readFileSync(new URL("../fixtures/mediawiki/expected/" + file, import.meta.url), "utf8");
+}
+
+function headingTargets(root: ParentNode) {
+  return Array.from(root.querySelectorAll(".mw-heading > [id]"), (heading) => "#" + heading.id);
+}
+
+// Vector 2022 在没有章节时也保留显式目录标记。此时只比较标记两侧的段落。
+function checkToc(view: Element, site: ParentNode) {
+  const marker = site.querySelector('meta[property="mw:PageProp/toc"]');
+  if (!marker) return;
+  const expected = headingTargets(site);
+  expect(headingTargets(view)).toEqual(expected);
+  const tocs = view.querySelectorAll(".toc");
+  expect(tocs).toHaveLength(expected.length ? 1 : 0);
+  const toc = tocs[0];
+  if (!toc) return marker.remove();
+  const links = Array.from(toc.querySelectorAll("a"), (link) =>
+    decodeLinkTarget(link.getAttribute("href") ?? ""),
+  );
+  expect(links).toEqual(expected);
+  toc.replaceWith(marker.cloneNode());
 }
 
 function checkTargets(ast: WikitextRoot, expected: Evidence) {
@@ -118,6 +140,7 @@ describe.each([
       footer!.remove();
     }
     if (id === "file-missing") checkMissingFile(view, expected.content, evidence.images![0]!);
+    checkToc(view, expected.content);
     view.normalize();
     expect(structure(view)).toEqual(structure(expected.content));
     expect(paragraphAndHeadingText(view)).toEqual(paragraphAndHeadingText(expected.content));

@@ -27,9 +27,11 @@
 
 支持范围以[模板指南](../../website/docs/zh/guide/templates.mdx)为准。新增纯文本函数时，补充[求值用例](../../tests/expand/semantics.test.ts)和[展开后解析用例](../../tests/expand/integration.test.ts)。需要 Lua、站点状态或远程数据的能力由宿主提供，无法取得确切结果时应保留调用并给出诊断。
 
+编译器在创建时读取 `parser.extensionTags`，让[嵌入过滤](../../src/expand/include.ts)、[调用遍历](../../src/expand/syntax.ts)和 `#tag` 采用相同的[扩展正文规则](../../src/lexical/tags.ts)。内置解析器使用 `config.ext`。自定义适配器省略该字段时沿用兼容列表，显式空数组禁用扩展。测试[词法作用域](../../tests/expand/scopes.test.ts)时同时检查最终文字、请求次数、比较身份和过滤后的长度预算。
+
 [参数键](../../src/expand/argumentKey.ts)中的普通文字按字面比较，实体和数字保持原样。受保护片段按同一实参的身份匹配，独立写出的同形标签不能互换。键中的未闭合注释止于所在输出片段。[动态名称用例](../../tests/expand/dynamic.test.ts)覆盖链接内嵌调用、注释与受保护的扩展标签。
 
-`#tag` 的动态属性名先于属性值求值，`#switch` 只读取选定分支所需的键和值。动态模板名因依赖未解决而无法确定时，来源图的 `invocation.name` 可以为空字符串。按调用记录的文本源和区间读取原文。
+`#tag` 先校验标签名，名称非法时不读取正文和属性。属性名可以动态求值，只有通过校验的属性才读取值。`#switch` 只读取选定分支所需的键和值。动态模板名因依赖未解决而无法确定时，来源图的 `invocation.name` 可以为空字符串。按调用记录的文本源和区间读取原文。
 
 ## 输出与预算
 

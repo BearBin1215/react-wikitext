@@ -8,90 +8,73 @@ import {
   templateSourceId,
 } from "../ast/sourceGraph/graph";
 import type { WikitextSourceSegment, WikitextTextSource } from "../ast/sourceGraph/types";
-import { isRawExtension } from "./syntax";
+import { createTagScanner, protectsExpansion, type ScannedTag } from "../lexical/tags";
 
 interface IncludeTag {
-  readonly name: "noinclude" | "includeonly" | "onlyinclude";
-  readonly kind: "open" | "close" | "self";
+  readonly kind: "open" | "close" | "remove";
   readonly start: number;
   readonly end: number;
 }
 
-/** 过滤先于语法编译。扫描控制标签时直接越过注释和原文扩展，无需另存受保护区间。 */
-function* scanTags(source: string): IterableIterator<IncludeTag> {
-  const marker = /<!--|<(\/?)([a-zA-Z]+)(?=[\t\n\f\r >]|\/>)/gu;
-  const closingTail = /[\t\n\f\r ]*>/uy;
-  const closings = new Map<string, RegExp | null>();
-  let match;
-  while ((match = marker.exec(source))) {
-    const start = match.index;
-    if (match[0] === "<!--") {
-      const close = source.indexOf("-->", marker.lastIndex);
-      if (close < 0) break;
-      marker.lastIndex = close + 3;
-      continue;
-    }
+type ReadTag = ReturnType<typeof createTagScanner>;
 
-    const closing = match[1] === "/";
-    const name = match[2]!.toLowerCase();
-    if (name === "onlyinclude") {
-      // MediaWiki 只用这两个字面标记切换选区，不接受属性、空白或大小写变体。
-      if (match[2] !== name || source[marker.lastIndex] !== ">") continue;
-      const end = ++marker.lastIndex;
-      yield { name, kind: closing ? "close" : "open", start, end };
+/** 可展开的扩展正文有独立的结束位置。内部残缺标记不能遮蔽容器后的控制标签。 */
+function* scanTags(
+  source: string,
+  readTag: ReadTag,
+  selected?: () => boolean,
+): IterableIterator<IncludeTag> {
+  const stack: ScannedTag[] = [];
+  let end = source.length;
+  let cursor = 0;
+  while (cursor < source.length) {
+    const start = source.indexOf("<", cursor);
+    if (start < 0) break;
+    if (start >= end) {
+      cursor = stack.pop()!.stop;
+      end = stack.at(-1)?.innerEnd ?? source.length;
       continue;
     }
-
-    if (name !== "noinclude" && name !== "includeonly" && (closing || !isRawExtension(name))) {
+    const tag = readTag(start, end, selected?.());
+    if (tag === undefined || typeof tag === "number") {
+      cursor = tag ?? start + 1;
       continue;
     }
-    if (closing && name === "noinclude") {
-      closingTail.lastIndex = marker.lastIndex;
-      if (!closingTail.test(source)) continue;
-      marker.lastIndex = closingTail.lastIndex;
-      yield { name, kind: "close", start, end: marker.lastIndex };
-      continue;
+    cursor = tag.stop;
+    if (tag.name === "onlyinclude") {
+      yield { kind: tag.closing ? "close" : "open", start, end: cursor };
+    } else if (tag.mode === "hidden" || tag.mode === "include") {
+      // includeonly 只移除标记本身。noinclude 连同正文跳过，内部注释不改变闭合位置。
+      yield { kind: "remove", start, end: cursor };
+    } else if (!protectsExpansion(tag.mode) && tag.after < tag.innerEnd) {
+      stack.push(tag);
+      cursor = tag.after;
+      end = tag.innerEnd;
     }
-    const gt = source.indexOf(">", marker.lastIndex);
-    if (gt < 0) break;
-    const end = gt + 1;
-    marker.lastIndex = end;
-    const selfClosing = source[gt - 1] === "/";
-    if (name === "noinclude" || name === "includeonly") {
-      yield { name, kind: closing ? "close" : selfClosing ? "self" : "open", start, end };
-      continue;
-    }
-
-    if (selfClosing) continue;
-    // 每种原文标签最多查找失败一次。未闭合时保留开标签并继续识别后文。
-    let close = closings.get(name);
-    if (close === null) continue;
-    if (!close) {
-      close = new RegExp("</" + name + "[\\t\\n\\f\\r ]*>", "gi");
-      closings.set(name, close);
-    }
-    close.lastIndex = end;
-    if (close.test(source)) marker.lastIndex = close.lastIndex;
-    else closings.set(name, null);
   }
 }
 
-function hasOnlyInclude(source: string): boolean {
+function hasOnlyInclude(source: string, readTag: ReadTag): boolean {
   if (!source.includes("<onlyinclude>") || !source.includes("</onlyinclude>")) return false;
   let opened = false;
-  for (const tag of scanTags(source)) {
-    if (tag.name !== "onlyinclude") continue;
+  for (const tag of scanTags(source, readTag)) {
     if (tag.kind === "open") opened = true;
-    else if (opened) return true;
+    else if (tag.kind === "close" && opened) return true;
   }
   return false;
 }
 
 /** 按源码顺序切换嵌入状态。选区外只寻找 onlyinclude，选区内的 noinclude 到首个闭合处结束。 */
-function keptRanges(source: string, maxSegments: number, used: number): WikitextRange[] {
+function keptRanges(
+  source: string,
+  maxSegments: number,
+  used: number,
+  extensions: ReadonlySet<string>,
+): WikitextRange[] {
   // 原文为空时保留唯一的插入点。过滤或裁剪后变空只登记删除关系。
   if (!source) return [[0, 0]];
-  const only = hasOnlyInclude(source);
+  const readTag = createTagScanner(source, extensions, "transclusion");
+  const only = hasOnlyInclude(source, readTag);
   const kept: WikitextRange[] = [];
   // 最后一段可能只剩一个待裁剪的换行。在下一段出现前，暂不把它算入必需片段。
   function keep(start: number, end: number): void {
@@ -99,34 +82,22 @@ function keptRanges(source: string, maxSegments: number, used: number): Wikitext
     if (used + kept.length > maxSegments) throw sourceGraphOverflow("segment", maxSegments);
     kept.push([start, end]);
   }
-  let state: "outside" | "keep" | "skip" = only ? "outside" : "keep";
+  let selected = !only;
   let cursor = 0;
-  for (const { name, kind, start, end } of scanTags(source)) {
-    if (state === "outside") {
-      if (name === "onlyinclude" && kind === "open") {
-        state = "keep";
+  for (const { kind, start, end } of scanTags(source, readTag, () => selected)) {
+    if (!selected) {
+      if (kind === "open") {
+        selected = true;
         cursor = end;
       }
       continue;
     }
-    if (state === "skip") {
-      if (name === "noinclude" && kind === "close") {
-        state = "keep";
-        cursor = end;
-      }
-      continue;
-    }
-    if (name === "onlyinclude") {
-      if (!only || kind !== "close") continue;
-      state = "outside";
-    } else if (name === "noinclude") {
-      if (kind === "close") continue;
-      if (kind === "open") state = "skip";
-    }
+    if (kind === "open" || (kind === "close" && !only)) continue;
+    if (kind === "close") selected = false;
     keep(cursor, start);
     cursor = end;
   }
-  if (state === "keep") keep(cursor, source.length);
+  if (selected) keep(cursor, source.length);
   const last = kept.at(-1);
   if (last && source[last[1] - 1] === "\n") {
     if (last[1] - last[0] === 1) kept.pop();
@@ -141,6 +112,7 @@ export function prepareTemplateSource(
   identity: { key: string; revision: string; title: string },
   maxSourceLength: number,
   maxSegments: number,
+  extensions: ReadonlySet<string>,
 ) {
   const { key, revision, title } = identity;
   const rawId = templateSourceId(key, revision, title);
@@ -151,7 +123,7 @@ export function prepareTemplateSource(
   const segments = normalized ? normalizationSegments(text, rawId, baseId, maxSegments) : [];
   if (normalized) sources.push({ id: baseId, ...identity, role: "normalized", text: source });
 
-  const kept = keptRanges(source, maxSegments, segments.length);
+  const kept = keptRanges(source, maxSegments, segments.length, extensions);
   function add(segment: WikitextSourceSegment): void {
     if (segments.length >= maxSegments) throw sourceGraphOverflow("segment", maxSegments);
     segments.push(segment);

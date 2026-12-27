@@ -30,6 +30,25 @@ describe("tag syntax", () => {
     expect(pairs.close(source.indexOf("{{Label"))).toBe(source.indexOf("]]"));
   });
 
+  it("skips comments in HTML attributes but ends extension openings at the first >", () => {
+    const html = '<span <!--x--> title="T">';
+    expect(syntax(html)[0]).toMatchObject({
+      type: "html",
+      range: [0, html.length],
+      attributes: [{ name: "title", value: "T" }],
+    });
+
+    const open = "<nowiki <!--x-->";
+    const body = " />{{lc:A}}";
+    const [ext, tail] = syntax(open + body + "</nowiki>tail");
+    expect(ext!.children[1]).toMatchObject({
+      type: "ext-inner",
+      range: [open.length, open.length + body.length],
+      children: [{ type: "text", props: { data: body } }],
+    });
+    expect(tail?.props.data).toBe("tail");
+  });
+
   it("bounds unfinished comments by the surrounding extension body", () => {
     const source = "<ref>visible<!--hidden</ref>{{T}}";
     const [ref, next] = syntax(source);
@@ -39,6 +58,27 @@ describe("tag syntax", () => {
       props: { closed: false },
     });
     expect(next?.type).toBe("template");
+  });
+
+  it("bounds an unfinished gallery comment by its own caption", () => {
+    const source = "<gallery>a.png|<!--oops\nb.png|[[Page|label]]</gallery>tail";
+    const [gallery, tail] = syntax(source);
+    const [first, second] = gallery!.children[1]!.children;
+    expect(first!.children[1]!.children).toMatchObject([
+      {
+        type: "comment",
+        range: [source.indexOf("<!--"), source.indexOf("\n")],
+        props: { closed: false },
+      },
+    ]);
+    expect(second!.children[1]!.children).toMatchObject([
+      {
+        type: "link",
+        range: [source.indexOf("[["), source.indexOf("</gallery>")],
+        props: { name: "Page" },
+      },
+    ]);
+    expect(tail?.props.data).toBe("tail");
   });
 
   it("only pairs converters in pre, including nested conversion inside literal comments", () => {

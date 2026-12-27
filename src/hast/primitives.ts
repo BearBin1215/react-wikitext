@@ -1,12 +1,12 @@
 import type { Element, ElementContent, Properties, Text } from "hast";
 import type {
   WikitextAttribute,
-  WikitextBehaviorSwitch,
   WikitextDiagnostic,
   WikitextDiagnosticCode,
   WikitextNode,
   WikitextReference,
 } from "../ast/model";
+import type { TocState } from "./symbols";
 import { getSourceText } from "../ast/query";
 import { sanitizedAttributesToProps } from "./sanitize";
 import type { WikitextHastData, WikitextHastMeta, WikitextToHastContext } from "./types";
@@ -62,7 +62,7 @@ export interface LinkState {
 export type BuildContext = WikitextToHastContext & {
   readonly [REFERENCE_STATE]: ReferenceState;
   readonly [LINK_STATE]: LinkState;
-  readonly [TOC_STATE]: WikitextBehaviorSwitch | undefined;
+  readonly [TOC_STATE]: TocState;
   readonly authorizedImages: Set<string>;
   readonly diagnostics: WikitextDiagnostic[];
   readonly convert: (node: WikitextNode) => ElementContent | ElementContent[] | null;

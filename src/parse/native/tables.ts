@@ -1,6 +1,6 @@
 import { hiddenTagEnd } from "./blocks";
 import { content, node, text, type ScanContext, type Token } from "./context";
-import { behaviorSwitch } from "./inline";
+import { readBehaviorSwitch } from "./inline";
 import { MIN_ATTRIBUTE_NODES, scanAttributes } from "./tagAttributes";
 
 type CellKind = "td" | "th" | "caption";
@@ -33,7 +33,7 @@ function scanLine(ctx: ScanContext, start: number, end: number, cell?: Cell): nu
     ) {
       const close = ctx.close(cursor);
       if (close !== undefined && close <= end) {
-        cursor = close;
+        cursor = ctx.lineBreak(cursor) ?? close;
         continue;
       }
     }
@@ -84,8 +84,8 @@ function skipIndent(ctx: ScanContext, start: number, end: number, lineStart = fa
     if (source[cursor] === " " || source[cursor] === "\t") {
       lineStart = false;
       cursor++;
-    } else if (lineStart && source.startsWith("__", cursor)) {
-      const control = behaviorSwitch(ctx, cursor, end);
+    } else if (lineStart && source[cursor] === "_") {
+      const control = readBehaviorSwitch(ctx, cursor, end);
       if (!control) break;
       cursor = control.end;
     } else if (source[cursor] === "<") {

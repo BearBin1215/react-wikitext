@@ -34,7 +34,7 @@ React Wikitext 将一段 wikitext 转换成可嵌入宿主页面的 React 内容
 入口划分使宿主可以在服务端或 Worker 中生成快照，在浏览器中只加载展示所需的代码。各入口的用途见[入口总览](../../website/docs/zh/api/index.mdx)。修改依赖时尤其需要检查以下边界。
 
 - [通用解析器工厂](../../src/parse/factory.ts)组合适配器和语义归一化。`/ast` 直接导出该工厂，应用可以使用自定义适配器而无需加载默认解析器。根入口与 `/parse` 通过[默认解析器](../../src/parse/default.ts)接入[源码扫描器](../../src/parse/native/scan.ts)。
-- `/expand` 和 `/unified` 接受宿主注入的解析器。[表达式求值器](../../src/expand/expression.ts)独立于源码扫描器。准备层从定义数据的模块直接导入所需值，避免经 `/ast` 汇总入口引入解析流程。
+- `/expand` 和 `/unified` 接受宿主注入的解析器。解析与展开共用[标签词法规则](../../src/lexical/tags.ts)，由调用方传入本次使用的扩展标签集合。共享规则不加载默认解析器、站点配置或展开器。[表达式求值器](../../src/expand/expression.ts)独立于源码扫描器。准备层从定义数据的模块直接导入所需值，避免经 `/ast` 汇总入口引入解析流程。
 - 解析、展开、准备和 Worker 消息处理均无需 React 或页面 DOM。`/preview` 提供 React 调度，`/worker` 提供消息处理，两端通过[可序列化协议](../../src/worker/protocol.ts)协作。
 - `/view` 只接收已经准备的渲染快照。`/devtools` 独立读取快照，正式视图无需加载调试组件。[内部验收台](./preview.md#验收台与调试面板)通过包的公开入口使用库，编辑器和会话状态留在验收台内。
 

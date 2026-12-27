@@ -97,8 +97,9 @@ File nodes render as a placeholder by default:
 
 - Once a page has four headings, a table of contents is generated before the top-level block that contains the first heading (headings may live inside block HTML).
 - The `toc` prepare option adjusts `minHeadings`, `columns`, or disables the TOC.
-- With headings, the first `__TOC__` sets the position and `__FORCETOC__` forces a TOC before the first heading. Both take precedence over `__NOTOC__`, regardless of directive order. The `toc: false` prepare option always disables the TOC.
+- With headings, `__TOC__` sets the position and `__FORCETOC__` in the page body forces a TOC before the first heading. Both take precedence over `__NOTOC__`. The `toc: false` prepare option always disables the TOC.
 - `A__TOC__B__TOC__C` renders as paragraph `A`, the TOC, then paragraph `BC`. The TOC sits outside paragraphs and inline formatting, preserving the formatting on both sides. The paragraphs stay separate even with TOCs disabled or no headings.
+- The page body, each `<poem>`, and each `<ref>` recognize their own first `__TOC__`. The page displays at most one TOC, giving priority to the first marker rendered in a poem or footnote. `__NOTOC__` in footnotes appended automatically at the end of the page does not affect the automatic TOC.
 - If the first marker is in a hidden inline image caption, no TOC appears in the body. A visible thumbnail caption can display the TOC.
 - The table includes levels, numbers, text, and links to HTML5 primary anchors. See the [anchor rules](./customization.mdx#heading-anchors); with `headingIdStrategy: "none"` it contains text only.
 - The TOC follows the inline structure used by MediaWiki 1.43. The full theme uses CSS and a checkbox for folding. It provides no scroll synchronization, collapse script, or sticky behavior. When embedding a view, check [how skin styles affect TOC controls](./customization.mdx#using-a-mediawiki-sites-styles).

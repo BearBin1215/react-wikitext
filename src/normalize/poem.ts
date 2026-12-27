@@ -4,6 +4,7 @@ import { nodeLocation } from "./context";
 import { normalizeInlinePieces, trimInlinePieces, type InlinePiece } from "./inline";
 import { isBlockHtmlStart } from "./html";
 import { normalizeHtmlBlock } from "./html-block";
+import { tocChildren } from "./toc";
 import { SYNTAX_ONLY_TYPES } from "./syntax-types";
 import { decodeText, splitTextLines } from "./text";
 
@@ -249,7 +250,7 @@ export function poemChildren(
   limit: number,
 ): WikitextNode[] {
   const { source } = context;
-  const children = inner.children;
+  const children = tocChildren(context, inner);
   const lines = poemLines(context, inner, limit);
   const pieces: InlinePiece[] = [];
   let index = 0;

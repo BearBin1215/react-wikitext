@@ -48,6 +48,8 @@ export function Article({ source }: { source: string }) {
 - 省略页名的片段（例如 `[[#Section|跳转]]`）传入的请求没有 `page`，并带有 `fragment`。回调返回 `undefined` 时使用当前视图的本地片段。
 - 双括号内链按最外层的第一个 `#` 或 `%23` 分隔页名和片段。自动标签去掉前导冒号。自动标签、链接提示和本地片段只解码外层的一层百分号转义，保留未展开的调用和语言转换规则原文。显式标签保留原有编码。
 - 回调目标保留普通 URL 转义，但完整 HTML 实体会解码一次，包括 `%26amp%3B` 这样的写法。示例中的 `path` 保留已有转义，避免将 `A%20B` 重复编码为 `A%2520B`。
+- `[[A__NOTOC__B]]` 隐藏自动目录，`resolveLink` 收到 `AB`。若指定目录位置的 `__TOC__` 截断内链目标，或页名解码一次后仍含实体（如 `[[A%26unknown%3B]]`），则保留文字，不调用 `resolveLink`。
+- 移除注释或开关后出现的协议参与外链识别。例如 `[[http__NOTOC__s://example.org label]]` 向回调传入外链 `https://example.org`，外层方括号显示为文字。
 - 链接标签中嵌套另一个链接时，输出会在嵌套边界截断，避免生成非法的嵌套 `<a>`；脚注标记仍作为独立导航单元保留。
 
 外链默认不设置 `target`，并使用 `rel="nofollow"`。如需新窗口，设置 `policy.externalLinkTarget: "_blank"`；库会添加 `noopener noreferrer`。允许相对链接的默认值和策略合并规则见[准备 API](../api/prepare.mdx#安全策略)。

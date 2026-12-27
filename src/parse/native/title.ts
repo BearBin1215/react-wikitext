@@ -1,24 +1,38 @@
 import { decodeHTMLStrict } from "entities";
 import type { WikitextRange } from "../../ast/model";
-import { INVALID_TITLE_TEXT, RELATIVE_TITLE_SEGMENT } from "../../shared/title";
+import { INVALID_TITLE_TEXT, RELATIVE_TITLE_SEGMENT, titleLiteral } from "../../shared/title";
 import { decodeLinkTarget } from "../../shared/url";
 import type { ScanContext } from "./context";
+import { readBehaviorSwitch } from "./inline";
+import { hasProtocol } from "./linkExternal";
 
 type LinkKind = "link" | "category" | "file" | "gallery-image" | "redirect-target" | "template";
 
 /** 只校验可见的静态标题。注释不占宽度，调用和转换规则内部的标记不属于外层标题。 */
-function titleParts(ctx: ScanContext, start: number, end: number, template: boolean) {
+function titleParts(ctx: ScanContext, start: number, end: number, kind: LinkKind) {
   const { source } = ctx;
+  const template = kind === "template";
   let value = "";
   let literal = "";
   let fragment = false;
   let hasCall = false;
+  let hasSwitch = false;
   let tail: (string | WikitextRange)[] | undefined;
   let from = start;
   for (let i = start; i <= end; i++) {
     if (i < end) {
       // 外层目标遇到裸左方括号即失效，不能把每个内链的全文都重新扫描一遍。
       if (!template && source[i] === "[") return undefined;
+      if (kind === "link" && source[i] === "_") {
+        const control = readBehaviorSwitch(ctx, i, end);
+        if (control) {
+          hasSwitch = true;
+          literal += source.slice(from, i);
+          from = control.end;
+          i = from - 1;
+          continue;
+        }
+      }
       if (!"{<-".includes(source[i]!)) continue;
     }
     const close = i === end ? end : ctx.close(i);
@@ -34,13 +48,16 @@ function titleParts(ctx: ScanContext, start: number, end: number, template: bool
     if (!template && /[\n[\]{}<>|]/u.test(literal)) return undefined;
     if (!fragment) {
       // 内链允许 URL 转义。模板名中的百分号序列按原文验证，不可解码为另一个模板名。
-      const plain = decodeHTMLStrict(template ? literal : decodeLinkTarget(literal));
+      const decoded = template ? literal : decodeLinkTarget(literal);
+      // 协议判断在实体解码前。百分号转义拼出的协议会使内链失效，不能据此新建外链。
+      if (kind === "link" && !tail && hasProtocol(ctx.config, decoded)) return undefined;
+      const plain = decodeHTMLStrict(decoded);
       const hash = plain.indexOf("#");
       fragment = hash >= 0;
-      const page = fragment ? plain.slice(0, hash) : plain;
+      const page = titleLiteral(fragment ? plain.slice(0, hash) : plain);
       if (!template && INVALID_TITLE_TEXT.test(page)) return undefined;
-      if (!tail) value += page;
-      else if (page) tail.push(page.replace(/[\s_]+/gu, "_"));
+      if (!tail) value = page;
+      else if (page) tail.push(page.replace(/\s+/gu, "_"));
     }
     literal = "";
     if (i === end) break;
@@ -61,7 +78,7 @@ function titleParts(ctx: ScanContext, start: number, end: number, template: bool
     return undefined;
   const last = tail?.at(-1);
   if (tail && typeof last === "string") tail[tail.length - 1] = last.replace(/_$/u, "");
-  return { value, fragment, tail, hasCall };
+  return { value, fragment, tail, hasCall, hasSwitch };
 }
 
 /** 转换规则两端的连字符属于路径段。分段校验时保留它们，避免把相邻的点当成独立路径段。 */
@@ -86,11 +103,12 @@ function hasRelativeSegment(source: string, name: string, tail?: (string | Wikit
 /** 标题名用于分类和文件识别，原始目标及片段仍由 link-target 保留。 */
 export function title(ctx: ScanContext, start: number, end: number, kind: LinkKind) {
   const { nsid, namespaces } = ctx.config;
-  const parts = titleParts(ctx, start, end, kind === "template");
+  const parts = titleParts(ctx, start, end, kind);
   if (!parts) return undefined;
   const { value, fragment } = parts;
+  // 字面量已合并普通空格。其余空白（如动态模板名中的换行）需在校验后处理。
+  const normalized = /[^\S ]/u.test(value) ? value.replace(/\s+/gu, " ") : value;
   // 首个调用或转换规则前的空白属于标题内部，只能裁剪整个标题的两端。
-  const normalized = value.replace(/[\s_]+/gu, " ");
   const target = parts.tail ? normalized.trimStart() : normalized.trim();
   const escaped = target.startsWith(":");
   let name = escaped ? target.slice(1).trimStart() : target;
@@ -123,5 +141,5 @@ export function title(ctx: ScanContext, start: number, end: number, kind: LinkKi
   if (prefix && (name || parts.tail)) name = prefix + ":" + name;
   name = name.replaceAll(" ", "_");
   const fields = parts.tail ? { nameParts: [name, ...parts.tail] } : { name };
-  return { ...fields, kind, fragment, prefix, namespace };
+  return { ...fields, kind, fragment, prefix, namespace, hasSwitch: parts.hasSwitch };
 }

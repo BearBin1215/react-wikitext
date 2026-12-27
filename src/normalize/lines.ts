@@ -71,7 +71,7 @@ export function effectiveLines(
       node.type === "include" ||
       node.type === "noinclude" ||
       isReferencesExtension(node) ||
-      (node.type === "double-underscore" && node !== context.explicitToc)
+      (node.type === "double-underscore" && !context.explicitTocs.has(node))
     ) {
       hidden.push({ start, end });
     }

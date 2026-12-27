@@ -43,7 +43,7 @@ function validOption(name: string, value: string, filename: string): boolean {
   }
 }
 
-function imageParameter(
+export function imageParameter(
   ctx: ScanContext,
   start: number,
   end: number,
@@ -69,18 +69,4 @@ function imageParameter(
   }
   // 说明中的链接、脚注和模板仍参与正文解析；无法识别的键交由语义层按原文处理。
   return node("image-parameter", start, end, content(start, end), { name: "caption" });
-}
-
-export function* imageParameters(
-  ctx: ScanContext,
-  separators: number[],
-  end: number,
-  filename: string,
-  gallery: boolean,
-): Iterable<Token> {
-  // 文件、目标与目标内容至少占三个节点，每个分隔符产生一个参数。
-  ctx.requireNodes(3 + separators.length);
-  for (let i = 0; i < separators.length; i++) {
-    yield imageParameter(ctx, separators[i]! + 1, separators[i + 1] ?? end, filename, gallery);
-  }
 }

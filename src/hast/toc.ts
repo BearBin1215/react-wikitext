@@ -9,7 +9,7 @@ export const TOC_AUTO_MIN_HEADINGS = 4;
 
 /** 目录标记与列数只存入 HAST 元数据，不输出 DOM 属性。 */
 export interface TocData {
-  readonly marker: "explicit" | "toc";
+  readonly marker: "explicit" | "extension" | "toc";
   readonly columns?: 1 | 2 | 3;
 }
 

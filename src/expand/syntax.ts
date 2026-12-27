@@ -1,3 +1,5 @@
+import { extensionMode, protectsExpansion } from "../lexical/tags";
+import { isStringArray } from "../shared/guards";
 import { WikitextExpandError } from "../ast/errors";
 import type { ResolvedParseLimits } from "../ast/limits";
 import type { WikitextSyntaxNode, WikitextSyntaxRoot } from "../ast/model";
@@ -36,8 +38,8 @@ export function isFatalParserError(error: unknown): boolean {
   );
 }
 
-/** 内容保持原文、不参与模板展开的扩展标签。 */
-const RAW_EXTENSION_NAMES = new Set([
+/** 未声明站点词表的适配器沿用固定的原文保护范围。 */
+const FALLBACK_EXTENSIONS: ReadonlySet<string> = new Set([
   "nowiki",
   "pre",
   "math",
@@ -53,7 +55,23 @@ const RAW_EXTENSION_NAMES = new Set([
   "timeline",
   "mapframe",
   "graph",
+  "ref",
+  "references",
+  "poem",
+  "indicator",
 ]);
+
+export function expansionExtensions(parser: WikitextParser): ReadonlySet<string> {
+  const { extensionTags } = parser;
+  if (extensionTags === undefined) return FALLBACK_EXTENSIONS;
+  if (!isStringArray(extensionTags)) {
+    throw new WikitextExpandError(
+      "INCOMPATIBLE_PARSER",
+      "extensionTags must be an array of tag names.",
+    );
+  }
+  return new Set(extensionTags.map((name) => name.toLowerCase()));
+}
 
 export function findChild(
   node: WikitextSyntaxNode | WikitextSyntaxRoot,
@@ -66,14 +84,9 @@ function isCallNode(node: WikitextSyntaxNode): boolean {
   return node.type === "template" || node.type === "magic-word" || node.type === "arg";
 }
 
-export function isRawExtension(name: string): boolean {
-  return RAW_EXTENSION_NAMES.has(name.toLowerCase());
-}
-
-export function isRawNode(node: WikitextSyntaxNode): boolean {
-  return (
-    node.type === "ext" && typeof node.props.name === "string" && isRawExtension(node.props.name)
-  );
+export function isRawExtension(extensions: ReadonlySet<string>, name: string): boolean {
+  const key = name.toLowerCase();
+  return extensions.has(key) && protectsExpansion(extensionMode(key));
 }
 
 /**
@@ -81,6 +94,7 @@ export function isRawNode(node: WikitextSyntaxNode): boolean {
  * 普通标记的嵌套深度不能跨模板累加到 JavaScript 调用栈。调用的子树由求值器按需读取。
  */
 export function* evaluationNodes(
+  extensions: ReadonlySet<string>,
   node: WikitextSyntaxNode | WikitextSyntaxRoot,
 ): IterableIterator<WikitextSyntaxNode> {
   const stack = [{ children: node.children, index: 0 }];
@@ -89,7 +103,12 @@ export function* evaluationNodes(
     const child = current.children[current.index++];
     if (!child) {
       stack.pop();
-    } else if (isCallNode(child) || isRawNode(child)) {
+    } else if (
+      isCallNode(child) ||
+      (child.type === "ext" &&
+        typeof child.props.name === "string" &&
+        isRawExtension(extensions, child.props.name))
+    ) {
       yield child;
     } else if (child.type !== "comment" && child.children.length) {
       stack.push({ children: child.children, index: 0 });
@@ -97,6 +116,9 @@ export function* evaluationNodes(
   }
 }
 
-export function needsEvaluation(node: WikitextSyntaxNode): boolean {
-  return node.children.length > 0 && !evaluationNodes(node).next().done;
+export function needsEvaluation(
+  extensions: ReadonlySet<string>,
+  node: WikitextSyntaxNode,
+): boolean {
+  return node.children.length > 0 && !evaluationNodes(extensions, node).next().done;
 }

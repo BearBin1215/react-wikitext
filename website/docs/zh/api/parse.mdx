@@ -124,6 +124,8 @@ interface WikitextParsedSnapshot {
 
 接入其他解析器时从 [`/ast`](./ast.mdx) 导入 `createWikitextParser`。该入口无需加载内置解析器或 React。适配器形状、语法树要求与完整示例见[自定义解析器](../guide/custom-parser.mdx)；源码归一化、预算、校验、语义 AST、诊断与 `meta` 由工厂处理。
 
+`parser.extensionTags` 是供模板展开使用的可选只读标签名列表。内置解析器在创建时从 `config.ext` 读取并固定该列表。
+
 手写 `WikitextParser` 还需实现 `resolveOptions()`；由 `createWikitextParser` 创建的对象自动提供。
 
 ## 错误

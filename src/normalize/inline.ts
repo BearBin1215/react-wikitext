@@ -33,6 +33,7 @@ import { needsBlockNormalization } from "./block-policy";
 import { fieldName } from "../shared/template";
 import { readLinkTarget } from "./links";
 import { isBlankAscii, trimEndAscii, trimStartAscii } from "../shared/whitespace";
+import { switchTarget, tocChildren } from "./toc";
 import { poemChildren } from "./poem";
 import { decodeRawText, decodeText } from "./text";
 
@@ -898,7 +899,7 @@ function referenceNode(
     raw: decodeRawText(raw),
     children:
       inner && hasBody
-        ? containerChildren(context, state, inner.children, {
+        ? containerChildren(context, state, tocChildren(context, inner), {
             paragraphMode: "listItem",
             blockGapParagraphs: false,
           })
@@ -1102,6 +1103,12 @@ function appendSyntaxPiece(state: InlineState, piece: SyntaxPiece): void {
   }
   const node = inlineConversion(state, syntax);
   if (node) appendNode(state, node);
+  // 目标中的开关不属于链接标签、文件说明或分类排序键，但仍参与全页目录决策。
+  const target = switchTarget(syntax);
+  if (!target) return;
+  for (const part of target.children) {
+    if (part.type === "double-underscore") appendSyntaxPiece(state, syntaxPiece(part));
+  }
 }
 
 export function normalizeInlinePieces(
@@ -1184,7 +1191,7 @@ function trimSide(context: NormalizeContext, pieces: InlinePiece[], fromEnd: boo
       piece.kind === "syntax" &&
       ((fromEnd && piece.syntax.type === "comment") ||
         piece.syntax.type === "category" ||
-        (piece.syntax.type === "double-underscore" && piece.syntax !== context.explicitToc))
+        (piece.syntax.type === "double-underscore" && !context.explicitTocs.has(piece.syntax)))
     ) {
       index += fromEnd ? -1 : 1;
       continue;

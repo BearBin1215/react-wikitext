@@ -38,7 +38,22 @@ describe("module reference parsing", () => {
 });
 
 describe("layer boundaries", () => {
-  const parserLayers = ["src/parse", "src/ast", "src/normalize", "src/configs", "src/expand"];
+  const parserLayers = [
+    "src/parse",
+    "src/lexical",
+    "src/ast",
+    "src/normalize",
+    "src/configs",
+    "src/expand",
+  ];
+
+  it("keeps shared lexical rules independent of the parser and the compiler", () => {
+    for (const { file, specifier } of valueReferences("src/lexical")) {
+      expect(specifier, file).not.toMatch(
+        /(?:^|\/)(?:parse|expand|normalize|configs|hast|view|unified)(?:\/|$)/u,
+      );
+    }
+  });
 
   it("uses only project modules and HTML entity utilities at runtime", () => {
     for (const directory of parserLayers) {

@@ -33,7 +33,7 @@ import { measureAsync, measureSync } from "../instrumentation";
 import { createTitleResolver } from "./title";
 import { assemble, recordInvocations } from "./assemble";
 import { integerOption, invalid, limitsKey, resolveBudgets } from "./options";
-import { compileSyntax, isFatalParserError } from "./syntax";
+import { compileSyntax, expansionExtensions, isFatalParserError } from "./syntax";
 import { WikitextLruCache } from "./cache";
 import { Evaluator, type TemplateProgram } from "./evaluate";
 import { prepareTemplateSource } from "./include";
@@ -152,6 +152,7 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
   if (!provider || typeof provider.open !== "function") {
     invalid("The compiler requires a template provider with open().");
   }
+  const extensions = expansionExtensions(parser);
   const profile = options.profile;
   const cacheEntries = integerOption(
     options.cache?.maxEntries,
@@ -291,6 +292,7 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
       { key: snapshot.key, revision, title },
       limits.maxSourceLength,
       maxSegments,
+      extensions,
     );
     const program = compileSyntax(parser, prepared.source.text, limits, {
       pageName: title,
@@ -404,6 +406,7 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
 
     const buildEvaluator = (): Evaluator =>
       new Evaluator({
+        extensions,
         pageName,
         program: (title) => programs.get(title),
         failure: (title) => {

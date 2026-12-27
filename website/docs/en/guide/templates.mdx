@@ -91,6 +91,8 @@ const provider: WikitextTemplateProvider = {
 
 Expansion supports anonymous and named parameters, defaults, dynamic parameter names, and include tags. It hides `noinclude` content and keeps `includeonly` content. When `<onlyinclude>` and `</onlyinclude>` appear as a pair in that order, only the selected sections are included. Write both tags exactly as shown, with no changes in case, extra whitespace, or attributes.
 
+The built-in parser reads extension tags from `config.ext`. [Custom parsers](./custom-parser.mdx) can declare them with `extensionTags`. Expansion preserves the contents of `<nowiki>`, `<pre>`, `<gallery>`, and custom raw tags. Template calls inside them make no requests, and include tags inside them do not affect selection. The bodies of `<ref>`, `<references>`, `<poem>`, and `<indicator>` allow expansion.
+
 Leading and trailing ordinary spaces are trimmed from parameter names. Ideographic spaces, nonbreaking spaces, and form feeds are preserved. Use plain text for parameter names. Two independently written `<nowiki>` tags in a name will not match, even if their contents are identical.
 
 When passing an external link or ordinary HTML attribute containing an equals sign as a positional argument, supply the argument number explicitly, as in `{{Box|1=[https://example.org/?a=b label]}}`. Without `1=`, the equals sign in the URL separates a parameter name from its value. Equals signs inside internal links, `<ref>`, and `<nowiki>` do not split the outer argument.

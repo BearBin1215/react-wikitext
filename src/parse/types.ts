@@ -68,6 +68,8 @@ export interface WikitextParserAdapter {
   readonly name: string;
   /** 解析器版本。 */
   readonly version: string;
+  /** 站点已启用的扩展标签名。展开器用它区分原文与可展开的正文。 */
+  readonly extensionTags?: readonly string[];
   /**
    * 把源码转换为本包定义的源码语法树。
    * @param source 归一化后的源码。
@@ -114,6 +116,8 @@ export interface WikitextParser {
   readonly version: string;
   /** 稳定的解析器身份；缓存键必须包含它。 */
   readonly key: string;
+  /** 解析器启用的扩展标签名。省略时展开器按内置的兼容列表保护原文。 */
+  readonly extensionTags?: readonly string[];
   /**
    * 计算本次解析实际生效的选项；不会解析源码。
    * @param options 本次解析的选项，未提供的字段使用创建时的默认值。
@@ -143,6 +147,6 @@ export interface WikitextParser {
 export interface CreateParserOptions {
   /** 每次解析都会先套用的默认选项。 */
   readonly defaults?: WikitextParseOptions;
-  /** 稳定的解析器身份；缺省时由适配器名称与版本组成。 */
+  /** 稳定的解析器身份。缺省时由适配器名称、版本以及显式声明的扩展标签列表确定。 */
   readonly key?: string;
 }

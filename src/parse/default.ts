@@ -50,6 +50,7 @@ function addParserFunctionAliases(config: ParserConfig): void {
  */
 export function createWikiparser(options: CreateWikiparserOptions = {}): WikitextParser {
   const config = normalizeConfig(options.config);
+  config.ext = config.ext.map((name) => name.toLowerCase());
   addParserFunctionAliases(config);
   // 配置快照进入解析器身份：不同站点配置不能共用语法缓存。
   const configKey = hashText(JSON.stringify(config));
@@ -58,6 +59,7 @@ export function createWikiparser(options: CreateWikiparserOptions = {}): Wikitex
     {
       name,
       version,
+      extensionTags: config.ext,
       scanForBuild: (context) => scanSyntax(config, context),
       scan: (context, positions) => scanSyntax(config, context, positions),
     },

@@ -32,4 +32,6 @@ pnpm oracle:mediawiki http://localhost:8081/w/api.php
 
 [对照测试](../../oracle/mediawiki.test.tsx)直接挂载 React 视图，合并相邻文本节点，比较标签层级、兼容类名、文本和引用导航。段落与 `h2` 另查行内内容间的空格，`pre` 逐字符比较 `textContent`。名称以 `heading` 开头的用例还比较主锚点和备用锚点。
 
+Vector 2022 用 `meta[property="mw:PageProp/toc"]` 标明目录位置。有章节时，检查视图中唯一的目录及其链接，解码一次片段后须依次指向与站点一致的标题锚点。随后用同一标记替换视图副本中的目录，比较正文位置。没有章节时，视图应无目录，移除站点标记后仍须保留两侧的段落边界。
+
 [结构比较](../../helpers/mediawikiDom.ts)会折叠空白，忽略 `wikitext-` 前缀类名和 `new`。服务端渲染后的预格式化空白、链接地址、实例前缀与属性需要在[渲染测试](../../render/)中单独验证。保留有意差异的依据见[MediaWiki 兼容范围](../../../.agents/docs/roadmap.md#mediawiki-兼容范围)。
