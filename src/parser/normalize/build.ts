@@ -10,7 +10,12 @@ export function buildSemanticTree(
   source: string,
   options: Pick<
     NormalizeContext,
-    "sourceId" | "positions" | "maxDepth" | "diagnostics" | "countReconstructedFormat"
+    | "sourceId"
+    | "positions"
+    | "maxDepth"
+    | "diagnostics"
+    | "countReconstructedFormat"
+    | "normalizeTitle"
   >,
 ): WikitextRoot {
   const context: NormalizeContext = {

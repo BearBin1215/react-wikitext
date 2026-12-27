@@ -2,7 +2,7 @@ import type { Element, ElementContent } from "hast";
 import type { WikitextFile } from "../ast/model";
 import { isBlockFileOption } from "../ast/file-options";
 import { getFileParameters } from "../query/parameters";
-import { fileLinkRequest } from "../site/title";
+import { fileLinkRequest } from "../core/title";
 import { resolveAuxiliaryLink, resolveInternalHref, resolvedHref, titleText } from "./links";
 import {
   classNames,
@@ -99,8 +99,13 @@ function imageAnchor(
 ): FileLinkAnchor | null | undefined {
   const request = fileLinkRequest(value);
   if (!request) return request;
-  const title =
-    request.kind === "internal" ? (tooltip ?? titleText(context, request.page ?? "")) : tooltip;
+  let title = tooltip;
+  if (request.kind === "internal" && title === undefined) {
+    title =
+      node.siteTitle && node.siteTitle.page === request.page
+        ? node.siteTitle.name
+        : titleText(context, request.page ?? "");
+  }
   const resolved = resolveAuxiliaryLink(context, node, request);
   const href = resolvedHref(context, resolved, request.kind === "external" ? request.target : null);
   if (href === null) {

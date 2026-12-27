@@ -27,7 +27,15 @@ describe("nested HTML block boundaries", () => {
       ],
     ],
     ["<div><b><ul>A</b>B</ul>C</div>", ["div", ["b"], ["ul", "A", "B"], "C"]],
+    ["<div>x<div>y\n  ", ["div", "x", ["div", "y", "\n"]]],
+    ["<div>x\n<references/></div>", ["div", "x", ["extension"]]],
+    ["<ul>\n* a\n b</ul>", ["ul", ["list", ["listItem", "a"]], " b"]],
+    ["<ul>\n* a\n b\n</ul>", ["ul", ["list", ["listItem", "a"]], " b", "\n"]],
     ["<div>\n* <div>A\nB</div>\n</div>", ["div", ["list", ["listItem", ["div", "A"]]], "B", "\n"]],
+    [
+      "<div>\n* <div>A\n <div>B</div>\n</div>\n</div>",
+      ["div", ["list", ["listItem", ["div", "A"]]], ["div", "B"], "\n"],
+    ],
     [
       "<blockquote><div>\n foo\n</div><div>bar</div></blockquote>",
       ["blockquote", ["div", ["paragraph", "foo", "\n"]], ["div", "bar"]],
@@ -48,6 +56,61 @@ describe("nested HTML block boundaries", () => {
         expect.objectContaining({ code: "SOURCE_TOO_COMPLEX" }),
       );
     }
+  });
+
+  it.each([
+    ["<div>x", "</div>", 961, "xy"],
+    ["<div>x", "", 961, "xy"],
+    ["<div>\nx\n", "</div>", 962, "y"],
+  ] as const)(
+    "builds deeply nested mixed content for %j ... %j",
+    (open, close, maxDepth, value) => {
+      const parser = createWikiparser();
+      const source = open.repeat(960) + "y" + close.repeat(960);
+      const program = parser.compile(source);
+      const nodes = flattenNodes(parser.build(program, { maxDepth }));
+      const containers = nodes.filter((node) => node.type === "htmlElement");
+      expect(containers).toHaveLength(960);
+      expect(containers.at(-1)?.origin).toMatchObject({
+        start: 959 * open.length,
+        end: 960 * open.length + 1 + close.length,
+      });
+      expect(nodes.at(-1)).toMatchObject({ type: "text", value });
+      expect(() => parser.build(program, { maxDepth: maxDepth - 1 })).toThrowError(
+        expect.objectContaining({ code: "SOURCE_TOO_COMPLEX" }),
+      );
+    },
+  );
+
+  it.each([
+    ["<div>x<!--c-->", "</div>"],
+    ["<div>x", ""],
+    ["<div>x<ul>", "</div></ul>"],
+  ])("visits each syntax range a bounded number of times for %j ... %j", (open, close) => {
+    const parser = createWikiparser();
+    function reads(depth: number) {
+      const program = parser.compile(open.repeat(depth) + "y" + close.repeat(depth));
+      let count = 0;
+      const children = program.syntax.children.map((child) => ({
+        ...child,
+        get range() {
+          count++;
+          return child.range;
+        },
+      }));
+      parser.build({ ...program, syntax: { ...program.syntax, children } });
+      return count;
+    }
+    expect(reads(256)).toBeLessThan(reads(128) * 2.2);
+  });
+
+  it("uses the requested tree depth even for deeply nested wiki lists", () => {
+    const source = "*".repeat(2048) + " item";
+    const { ast } = parseWikitext(source, { maxDepth: 4097 });
+    const nodes = flattenNodes(ast);
+    expect(nodes).toHaveLength(4098);
+    expect(nodes.at(-1)).toMatchObject({ type: "text", value: "item" });
+    expect(nodes[1]?.origin).toMatchObject({ start: 2049, end: source.length });
   });
 });
 

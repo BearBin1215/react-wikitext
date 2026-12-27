@@ -1,14 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { createMediaWikiConfig } from "react-wikitext/configs";
-import { createWikiparser, type WikitextSyntaxNode } from "react-wikitext/parse";
+import { createWikiparser } from "react-wikitext/parse";
 import { createPairs } from "@/parser/scanner/pairs";
 import { scanTable } from "@/parser/scanner/tables";
+import { syntaxNodes } from "../helpers/syntax";
 
 const parser = createWikiparser();
-
-function descendants(node: WikitextSyntaxNode): WikitextSyntaxNode[] {
-  return [node, ...node.children.flatMap(descendants)];
-}
 
 describe("block syntax boundaries", () => {
   it("keeps hidden markup and complete blank lines in the heading trail", () => {
@@ -66,7 +63,7 @@ describe("block syntax boundaries", () => {
       const inner = "{|\n| nested\n|}";
       const outer = "{|\n| first\n" + prefix + inner + "\n| second\n|}";
       const source = prefix + outer + "\nAfter";
-      const tables = descendants(parser.compile(source).syntax).filter(
+      const tables = syntaxNodes(parser.compile(source).syntax).filter(
         (part) => part.type === "table",
       );
       expect(tables.map((part) => source.slice(...part.range))).toEqual([outer, inner]);
@@ -78,7 +75,7 @@ describe("block syntax boundaries", () => {
     (prefix) => {
       const outer = "{|\n| first\n" + prefix + "{|\n| second\n|}";
       const source = prefix + "{|\n" + outer + "\nAfter";
-      const tables = descendants(parser.compile(source).syntax).filter(
+      const tables = syntaxNodes(parser.compile(source).syntax).filter(
         (part) => part.type === "table",
       );
       expect(tables.map((part) => source.slice(...part.range))).toEqual([outer]);
@@ -89,7 +86,7 @@ describe("block syntax boundaries", () => {
     const inner = "{|\n| <nowiki>\n|}\n</nowiki>\n|}";
     const middle = "{|\n| middle\n <!--x--> ::\t" + inner + " tail <ref>\n|}\n</ref>\n| next\n|}";
     const outer = "{|\n| outer\n__NOTOC__: " + middle + "\n| next\n|}";
-    const parts = descendants(parser.compile(outer).syntax);
+    const parts = syntaxNodes(parser.compile(outer).syntax);
     const tables = parts.filter((part) => part.type === "table");
     expect(tables.map((part) => outer.slice(...part.range))).toEqual([outer, middle, inner]);
     expect(
@@ -103,7 +100,7 @@ describe("block syntax boundaries", () => {
     const outer = "{|\n| o\n" + middle;
     const sibling = "{|\n| s\n|}";
     const source = "<ref>\n" + outer + "</ref>\n" + sibling;
-    const tables = descendants(parser.compile(source).syntax).filter(
+    const tables = syntaxNodes(parser.compile(source).syntax).filter(
       (part) => part.type === "table",
     );
     expect(tables.map((part) => source.slice(...part.range))).toEqual([
@@ -127,7 +124,7 @@ describe("block syntax boundaries", () => {
     ["[[A|a<!--\n|}-->b]]", 2],
   ] as const)("only splits cells on the first effective line of %j", (link, count) => {
     const source = "{|\n| " + link + " || next\n|}";
-    const parts = descendants(parser.compile(source).syntax);
+    const parts = syntaxNodes(parser.compile(source).syntax);
     expect(parts.filter((part) => part.type === "td")).toHaveLength(count);
     expect(parts.find((part) => part.type === "link")?.range).toEqual([5, 5 + link.length]);
   });
@@ -161,7 +158,7 @@ describe("block syntax boundaries", () => {
   it.each(["{{T|* first\n* second}}", "{|\n|* first\n* second\n|}"])(
     "recognizes block markers after a newline in %s",
     (source) => {
-      const lists = descendants(parser.compile(source).syntax).filter(
+      const lists = syntaxNodes(parser.compile(source).syntax).filter(
         (part) => part.type === "list",
       );
       expect(lists.map((part) => part.range[0])).toEqual([source.indexOf("* second")]);

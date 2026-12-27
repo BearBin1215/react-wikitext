@@ -1,14 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { flattenNodes, type WikitextNode, type WikitextSyntaxNode } from "react-wikitext/ast";
+import { flattenNodes, type WikitextNode } from "react-wikitext/ast";
 import { NodeInspector } from "react-wikitext/devtools";
 import { parse, prepare } from "../helpers/parse";
+import { syntaxNodes } from "../helpers/syntax";
 
 afterEach(cleanup);
-
-function flattenSyntax(root: WikitextSyntaxNode): WikitextSyntaxNode[] {
-  return [root, ...root.children.flatMap((child) => flattenSyntax(child))];
-}
 
 describe("NodeInspector", () => {
   it("shows the empty state without a node", () => {
@@ -20,7 +17,7 @@ describe("NodeInspector", () => {
 
   it("shows syntax type, range, props, attributes and source", () => {
     const doc = parse('<span class="x">hi</span>');
-    const html = flattenSyntax(doc.syntax!).find((node) => node.type === "html")!;
+    const html = syntaxNodes(doc.syntax!).find((node) => node.type === "html")!;
     render(<NodeInspector document={doc} node={html} />);
     expect(screen.getByText("html")).toBeTruthy();
     expect(screen.getByText("props")).toBeTruthy();
@@ -104,7 +101,7 @@ describe("NodeInspector", () => {
 
   it("shows a zero-length syntax range as empty source", () => {
     const doc = parse("== H ==");
-    const trail = flattenSyntax(doc.syntax!).find((node) => node.type === "heading-trail")!;
+    const trail = syntaxNodes(doc.syntax!).find((node) => node.type === "heading-trail")!;
     const { container } = render(<NodeInspector document={doc} node={trail} />);
     expect(screen.getByText("[7, 7)")).toBeTruthy();
     expect(screen.queryByText("Generated content")).toBeNull();
@@ -117,7 +114,7 @@ describe("NodeInspector", () => {
 
   it("uses h3 for inspector section titles", () => {
     const doc = parse('<span class="x">hi</span>');
-    const html = flattenSyntax(doc.syntax!).find((node) => node.type === "html")!;
+    const html = syntaxNodes(doc.syntax!).find((node) => node.type === "html")!;
     const { container } = render(<NodeInspector document={doc} node={html} />);
     expect(container.querySelector("h4")).toBeNull();
     expect(screen.getAllByRole("heading", { level: 3 }).length).toBeGreaterThan(0);
@@ -125,7 +122,7 @@ describe("NodeInspector", () => {
 
   it("supports independent labels for section titles and booleans", () => {
     const doc = parse("<span title>x</span>");
-    const html = flattenSyntax(doc.syntax!).find((node) => node.type === "html")!;
+    const html = syntaxNodes(doc.syntax!).find((node) => node.type === "html")!;
     render(
       <NodeInspector
         document={doc}

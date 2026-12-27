@@ -1,5 +1,7 @@
 import { version } from "../../package.json";
-import { scanSyntax } from "./scanner/scan";
+import { PREPROCESSOR, type Preprocessor } from "../syntax/preprocess";
+import { resolveTitle } from "../site/title";
+import { scanCalls, scanSyntax } from "./scanner/scan";
 import { createParser } from "./factory";
 import type { WikitextParseOptions, WikitextParser } from "./types";
 import { hashText } from "../core/source/graph";
@@ -55,10 +57,12 @@ export function createWikiparser(options: CreateWikiparserOptions = {}): Wikitex
   // 配置快照进入解析器身份：不同站点配置不能共用语法缓存。
   const configKey = hashText(JSON.stringify(config));
   const name = "react-wikitext";
-  return createParser(
+  const normalizeTitle = (value: string) => resolveTitle(config, value)?.name.replaceAll("_", " ");
+  const parser = createParser(
     {
       name,
       version,
+      normalizeTitle,
       extensionTags: config.ext,
       scanForBuild: (context) => scanSyntax(config, context),
       scan: (context, positions) => scanSyntax(config, context, positions),
@@ -68,6 +72,13 @@ export function createWikiparser(options: CreateWikiparserOptions = {}): Wikitex
       key: `${name}@${version}:${configKey}`,
     },
   );
+  const preprocessor: Preprocessor = {
+    compile: parser.compile,
+    scanCalls: (source, pageName, limits) => scanCalls(config, { source, pageName, limits }),
+    normalizeTitle,
+  };
+  Object.defineProperty(parser.resolveOptions, PREPROCESSOR, { value: preprocessor });
+  return parser;
 }
 
 let defaultParser: WikitextParser | undefined;

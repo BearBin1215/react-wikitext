@@ -7,10 +7,10 @@ import {
   restoreWikitextSnapshot,
   serializeWikitextSnapshot,
   type WikitextPoint,
-  type WikitextSyntaxNode,
 } from "react-wikitext/ast";
 import { createWikiparser, WikitextParseError } from "react-wikitext/parse";
 import { compileWikitext } from "../helpers/expand";
+import { syntaxNodes } from "../helpers/syntax";
 
 const parser = createWikiparser();
 const shapes = ["deep", "wide", "unclosed", "protected"] as const;
@@ -96,16 +96,13 @@ function checkInput(input: string, shape: (typeof shapes)[number]) {
     );
   }
   const ids = new Set<string>();
-  const pending: WikitextSyntaxNode[] = [syntax];
-  while (pending.length) {
-    const node = pending.pop()!;
+  for (const node of syntaxNodes(syntax)) {
     ids.add(node.id);
     checkPoint(node.position.start, node.range[0]);
     checkPoint(node.position.end, node.range[1]);
     if (node.type === "text") {
       assert(node.props.data === source.slice(...node.range), "incorrect text range");
     }
-    pending.push(...node.children);
   }
   const nodes = flattenNodes(snapshot.ast);
   for (const { origin } of nodes) {

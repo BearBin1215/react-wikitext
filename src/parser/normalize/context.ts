@@ -9,8 +9,8 @@ import type { HtmlBoundaries } from "./html-pairing";
 
 /** 块级归一化选项；只有容器需要覆盖默认行为时传入。 */
 export interface NormalizeBlockOptions {
-  /** 单元格仅首行不分段。表题、列表项和脚注遇块级结构后可恢复分段，行间正文始终不分段。 */
-  readonly paragraphMode?: "cell" | "caption" | "listItem" | "tableInter";
+  /** 单元格仅首行不分段。表题及行内容器遇块级结构后可恢复分段，表格行间正文始终不分段。 */
+  readonly paragraphMode?: "cell" | "caption" | "inline" | "tableInter";
   /** 禁用行首空格预格式化；`blockquote` 内容使用。 */
   readonly disablePreformatted?: boolean;
   /**
@@ -26,8 +26,6 @@ export interface NormalizeBlockOptions {
    * 未闭合的容器只提供开标签，末尾仍按普通正文处理。
    */
   readonly htmlBoundary?: { readonly open: number; readonly close?: number };
-  /** 父 HTML 容器结束的源码起点，供省略结束标签的子元素继承。 */
-  readonly htmlClosingBoundary?: number;
   /** 首行从容器内容开始，内容可能位于源码行中间。 */
   readonly lineStartOffset?: number;
 }
@@ -43,6 +41,8 @@ export type NormalizeBlockBuilder = (
 /** 归一化上下文；源码行索引、块级深度预算与诊断收集都在这里统一提供。 */
 export interface NormalizeContext {
   readonly source: string;
+  /** 仅在取得参数的可见文字后才能校验的标题，例如文件的 link=。 */
+  readonly normalizeTitle?: (value: string) => string | undefined;
   /** 语义节点的 `origin` 所属文本源。 */
   readonly sourceId: WikitextSourceId;
   /** 源码行索引，供列表/块级行扫描共用。 */

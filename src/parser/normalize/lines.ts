@@ -1,6 +1,6 @@
 import type { WikitextRange } from "../../core/source/types";
 import type { SyntaxRecord } from "../../syntax/model";
-import { isBlankAscii } from "../../core/whitespace";
+import { asciiTrimStartIndex } from "../../core/whitespace";
 import type { NormalizeContext } from "./context";
 import { htmlTagName } from "./html";
 import {
@@ -11,11 +11,15 @@ import {
   type RemovedRange,
 } from "./removed";
 
-/** 外层有效行的源码边界和去掉不可见标记后的文本。列表正文起点仍使用原文偏移。 */
+/** 外层有效行的源码边界和去掉不可见标记后的行首信息。列表正文起点仍使用原文偏移。 */
 export interface EffectiveLine {
   readonly start: number;
   readonly end: number;
-  readonly text: string;
+  /** 首个非 ASCII 空白字符的源码位置，整行空白时等于行尾。 */
+  readonly firstContent: number;
+  readonly leadingSpace: boolean;
+  /** 仅含空格和制表符。 */
+  readonly blank: boolean;
   /** 本行起始的表格，包含完整的跨行语法区间。 */
   readonly table?: SyntaxRecord;
   readonly listPrefix?: string;
@@ -29,11 +33,18 @@ export interface EffectiveLine {
 
 export interface EffectiveLines {
   readonly removed: readonly RemovedRange[];
-  readonly at: (offset: number) => EffectiveLine;
+  readonly startAt: (offset: number) => number;
+  readonly at: (offset: number, limit?: number) => EffectiveLine;
 }
 
 /** 片段边界对应后一片段的起点，所有片段结束后对应行尾。 */
-function sourceOffset(spans: readonly WikitextRange[], index: number, endOffset: number): number {
+function sourceOffset(
+  spans: readonly WikitextRange[] | undefined,
+  index: number,
+  startOffset: number,
+  endOffset: number,
+): number {
+  if (!spans) return startOffset + index;
   for (const [start, end] of spans) {
     if (index < end - start) return start + index;
     index -= end - start;
@@ -85,9 +96,7 @@ export function effectiveLines(
   }
   const invisible = mergeRanges(hidden);
   const runs = mergeRanges(joined, false);
-  let last: EffectiveLine | undefined;
-  const at = (offset: number): EffectiveLine => {
-    if (last && last.start <= offset && offset <= last.end) return last;
+  const bounds = (offset: number) => {
     const index = positions.lineAt(offset);
     const run = runs[firstRangeEndingAfter(runs, index)];
     const inRun = run && run.start <= index;
@@ -98,9 +107,17 @@ export function effectiveLines(
         ? Math.max(naturalStart, lineStartOffset)
         : naturalStart;
     const lastLine = inRun ? run.end - 1 : index;
-    const end = Math.min(positions.lineRange(lastLine)[1], limit);
-    const spans = visibleSpans(start, end, invisible);
-    const text = spans.map(([from, to]) => source.slice(from, to)).join("");
+    return { start, lastLine };
+  };
+  const startAt = (offset: number) => bounds(offset).start;
+  const read = (offset: number, cap: number): EffectiveLine => {
+    const { start, lastLine } = bounds(offset);
+    const end = Math.min(positions.lineRange(lastLine)[1], cap);
+    const spans = invisible.length ? visibleSpans(start, end, invisible) : undefined;
+    const text = spans
+      ? spans.map(([from, to]) => source.slice(from, to)).join("")
+      : source.slice(start, end);
+    const visible = asciiTrimStartIndex(text);
     const table = tables?.get(lastLine);
     // 表格在预格式化之前识别，允许缩进冒号前有空白。普通列表仍要求标记位于行首。
     const listPrefix = table ? /^[ \t]*(:+)/u.exec(text)?.[1] : LIST_PREFIX.exec(text)?.[0];
@@ -110,8 +127,8 @@ export function effectiveLines(
     let commentOnly = false;
     if (listPrefix) {
       // 上游通常保留 list/dd。引用区或分类在前时，标记可能仍在普通文本中。
-      contentStart = table?.range[0] ?? sourceOffset(spans, listPrefix.length, end);
-      const marker = table ? sourceOffset(spans, text.indexOf(":"), end) : spans[0]![0];
+      contentStart = table?.range[0] ?? sourceOffset(spans, listPrefix.length, start, end);
+      const marker = sourceOffset(spans, table ? text.indexOf(":") : 0, start, end);
       for (let i = firstRangeEndingAfter(nodes, start); i < nodes.length; i++) {
         const node = nodes[i]!;
         if (node.range[0] > marker) break;
@@ -121,7 +138,7 @@ export function effectiveLines(
         }
         if (node.type === "category") listStart ??= node;
       }
-    } else if (isBlankAscii(text)) {
+    } else if (visible === text.length) {
       let hasSwitch = false;
       for (let i = firstRangeEndingAfter(nodes, start); i < nodes.length; i++) {
         const node = nodes[i]!;
@@ -132,10 +149,12 @@ export function effectiveLines(
       }
       commentOnly &&= !hasSwitch && lastReference === undefined;
     }
-    last = {
+    return {
       start,
       end,
-      text,
+      firstContent: sourceOffset(spans, visible, start, end),
+      leadingSpace: text.startsWith(" "),
+      blank: visible === text.length && /^[ \t]*$/u.test(text),
       table,
       listPrefix,
       contentStart,
@@ -143,7 +162,19 @@ export function effectiveLines(
       commentOnly,
       lastReference,
     };
-    return last;
   };
-  return { removed, at };
+  let last: EffectiveLine | undefined;
+  let clipped: EffectiveLine | undefined;
+  const at = (offset: number, cap = limit): EffectiveLine => {
+    if (!last || offset < last.start || offset > last.end) {
+      last = read(offset, limit);
+      clipped = undefined;
+    }
+    if (last.end <= cap) return last;
+    if (clipped?.end === cap) return clipped;
+    // 只有截断后变成空白行时，注释和引用区的行语义才会改变。
+    clipped = last.firstContent >= cap ? read(offset, cap) : { ...last, end: cap };
+    return clipped;
+  };
+  return { removed, at, startAt };
 }

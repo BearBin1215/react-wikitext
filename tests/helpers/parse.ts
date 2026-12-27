@@ -5,23 +5,13 @@ import {
   parseWikitext,
   type WikitextParsedSnapshot,
   type WikitextParseOptions,
-  type WikitextParser,
 } from "react-wikitext/parse";
-import { MEDIAWIKI_CONFIG, type ParserConfig } from "react-wikitext/configs";
-import { normalizeConfig } from "@/site/config";
+import type { ParserConfig } from "react-wikitext/configs";
 import { prepareWikitext, type WikitextPrepareOptions } from "react-wikitext/hast";
 import { WikitextView, type WikitextViewProps } from "react-wikitext/view";
 
 interface TestParseOptions extends WikitextParseOptions {
   readonly config?: ParserConfig;
-}
-
-export function cloneConfig(config: ParserConfig = MEDIAWIKI_CONFIG): ParserConfig {
-  return normalizeConfig(config);
-}
-
-function createParser(config: ParserConfig = MEDIAWIKI_CONFIG): WikitextParser {
-  return createWikiparser({ config: cloneConfig(config) });
 }
 
 export function parse(source: string, options: TestParseOptions = {}): WikitextParsedSnapshot {
@@ -32,7 +22,7 @@ export function parse(source: string, options: TestParseOptions = {}): WikitextP
     ...rest,
   };
   return config
-    ? createParser(config).parse(source, parseOptions)
+    ? createWikiparser({ config }).parse(source, parseOptions)
     : parseWikitext(source, parseOptions);
 }
 
@@ -54,12 +44,7 @@ export function renderView(
   props: Omit<WikitextViewProps, "snapshot"> = {},
   prepareOptions: WikitextPrepareOptions = {},
 ): string {
-  return renderToStaticMarkup(
-    createElement(WikitextView, {
-      snapshot: prepare(source, { ...TEST_PREPARE_OPTIONS, ...prepareOptions }),
-      ...props,
-    }),
-  );
+  return renderViewWithConfig(source, undefined, props, prepareOptions);
 }
 
 /** 提取渲染结果中的段落文本并折叠空白，便于比较段落边界与 `<br>` 位置。 */
@@ -71,7 +56,7 @@ export function renderedParagraphs(source: string): string[] {
 
 export function renderViewWithConfig(
   source: string,
-  config: ParserConfig,
+  config: ParserConfig | undefined,
   props: Omit<WikitextViewProps, "snapshot"> = {},
   prepareOptions: WikitextPrepareOptions = {},
 ): string {

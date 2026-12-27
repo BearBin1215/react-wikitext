@@ -1,8 +1,25 @@
-import { escapeText } from "entities";
+import { decodeHTMLStrict, escapeText } from "entities";
 
-/** `#titleparts`：按 `/` 切分并取指定区段；`first` 为 1 基，负数从末尾计数。 */
-export function titleParts(input: string, count: number, first: number): string {
-  const parts = input.split("/");
+/** 标题按站点规则解码并移除片段。无效标题原样返回，第 25 段包含余下的所有斜线。 */
+export function titleParts(
+  input: string,
+  count: number,
+  first: number,
+  normalize?: (value: string) => string | undefined,
+): string {
+  let title = input;
+  if (normalize) {
+    const page = normalize(decodeHTMLStrict(input).split("#", 1)[0]!.normalize());
+    if (page === undefined) return input;
+    title = page;
+  }
+  if (!count && (first === 0 || first === 1)) return title;
+  const parts = title.split("/", 24);
+  if (parts.length === 24) {
+    let offset = 0;
+    for (const part of parts) offset += part.length + 1;
+    if (offset <= title.length) parts.push(title.slice(offset));
+  }
   const start = first < 0 ? Math.max(0, parts.length + first) : Math.max(0, first - 1);
   if (count === 0) {
     return parts.slice(start).join("/");
@@ -123,18 +140,41 @@ export function isErrorOutput(text: string): boolean {
 }
 
 /** 未配对的代理码元返回 null，超出剩余额度返回 undefined。即使过长也优先报告编码错误。 */
-export function urlEncode(input: string, maxLength: number): string | null | undefined {
+export function urlEncode(
+  input: string,
+  maxLength: number,
+  mode?: string,
+): string | null | undefined {
   if (/[\ud800-\udfff]/u.test(input)) return null;
   let length = input.length;
   if (length > maxLength) return undefined;
   // 一个 UTF-8 字节编码成三个 ASCII 字符。补充平面字符已在原长度里占两个码元。
-  const encoded = /[^A-Za-z0-9_.!~*'()-]/gu;
-  while (encoded.test(input)) {
-    const last = input.charCodeAt(encoded.lastIndex - 1);
-    length += last < 0x80 ? 2 : last < 0x800 ? 5 : last >= 0xdc00 && last <= 0xdfff ? 10 : 8;
-    if (length > maxLength) return undefined;
+  const encoded =
+    mode === undefined
+      ? /[^A-Za-z0-9_.!~*'()-]+/gu
+      : mode === "WIKI"
+        ? /[^A-Za-z0-9_.!~$()*,/:;@ -]+/gu
+        : mode === "PATH"
+          ? /[^A-Za-z0-9_.~-]+/gu
+          : /[^A-Za-z0-9_. -]+/gu;
+  let run;
+  while ((run = encoded.exec(input))) {
+    for (let i = run.index; i < encoded.lastIndex;) {
+      const point = input.codePointAt(i)!;
+      length += point < 0x80 ? 2 : point < 0x800 ? 5 : point < 0x10000 ? 8 : 10;
+      if (length > maxLength) return undefined;
+      i += point < 0x10000 ? 1 : 2;
+    }
   }
-  return encodeURIComponent(input);
+  if (mode === undefined) return encodeURIComponent(input);
+  // 按连续区间编码，避免为每个非 ASCII 字符分配中间串。仅补转义该模式下不保留的标点。
+  const value = input.replace(encoded, (part) =>
+    encodeURIComponent(part).replace(
+      /[!'()*~]/gu,
+      (char) => "%" + char.charCodeAt(0).toString(16).toUpperCase(),
+    ),
+  );
+  return mode === "PATH" ? value : value.replaceAll(" ", mode === "WIKI" ? "_" : "+");
 }
 
 /** `#urldecode`：非法序列保留原文。 */

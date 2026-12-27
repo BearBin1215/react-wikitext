@@ -4,7 +4,7 @@ import type { WikitextNode } from "../../ast/model";
 import { getNodeIndex } from "../../ast/nodeIndex";
 import { getSourceText } from "../../query/nodes";
 import { hastNodeId } from "../../snapshots/hast";
-import { bridgeTagNames, createBridgeComponents } from "./bridge";
+import { createBridgeComponents } from "./bridge";
 import { createHastIndex, WikitextViewContext, type WikitextViewContextValue } from "./context";
 import { renderHastNodes } from "./render";
 import { RenderErrorBoundary } from "./RenderErrorBoundary";
@@ -116,11 +116,8 @@ export function WikitextView({
   );
 
   const bridgeComponents = useMemo(
-    () =>
-      createBridgeComponents(
-        bridgeTagNames(snapshot.meta.policy.extraTags, components as Record<string, unknown>),
-      ),
-    [snapshot, components],
+    () => createBridgeComponents(snapshot.meta.policy.extraTags, components),
+    [snapshot.meta.policy.extraTags, components],
   );
 
   const context = useMemo<WikitextViewContextValue>(

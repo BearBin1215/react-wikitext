@@ -1,19 +1,10 @@
 import type { Element, Root, RootContent } from "hast";
 import type { WikitextDiagnostic } from "../core/diagnostic";
 import type { WikitextHastData } from "./types";
-
-const FILLER_CLASS = "wikitext-table__cell--filler";
+import { FILLER_CLASS } from "./tableLayout";
 
 function isElement(node: RootContent): node is Element {
   return node.type === "element";
-}
-
-function classTokens(element: Element): string[] {
-  const value: unknown = element.properties?.className;
-  if (typeof value === "string") {
-    return value.split(/\s+/u).filter(Boolean);
-  }
-  return Array.isArray(value) ? value.map(String) : [];
 }
 
 function isLibraryFiller(node: RootContent): node is Element {
@@ -22,13 +13,15 @@ function isLibraryFiller(node: RootContent): node is Element {
     node.tagName !== "td" ||
     node.children.length > 0 ||
     node.properties?.dataNodeId !== undefined ||
-    (node as { data?: unknown }).data !== undefined
+    node.data !== undefined
   ) {
     return false;
   }
   // 只删除带库专用标记的空补位格；插件修改内容或标记后会保留该单元格。
-  const classes = classTokens(node);
-  return classes.length === 1 && classes[0] === FILLER_CLASS;
+  const classes: unknown = node.properties?.className;
+  return Array.isArray(classes)
+    ? classes.length === 1 && classes[0] === FILLER_CLASS
+    : typeof classes === "string" && classes.trim() === FILLER_CLASS;
 }
 
 function tableRows(table: Element): Element[] {
@@ -40,7 +33,9 @@ function tableRows(table: Element): Element[] {
     if (child.tagName === "tr") {
       rows.push(child);
     } else if (child.tagName === "tbody") {
-      rows.push(...child.children.filter(isElement).filter((row) => row.tagName === "tr"));
+      for (const row of child.children) {
+        if (isElement(row) && row.tagName === "tr") rows.push(row);
+      }
     }
   }
   return rows;
@@ -52,24 +47,20 @@ function tableRows(table: Element): Element[] {
  * 只删除每行末尾连续的空 `td`，不移动真实单元格，也不处理 HTML 表格或插件
  * 新增的内容，避免改变作者内容或其它表格的布局。
  */
-export function omitEmptyTableFillers(root: Root, diagnostics: WikitextDiagnostic[]): void {
+export function omitEmptyTableFillers(root: Root, diagnostics: WikitextDiagnostic[]): boolean {
+  let changed = false;
   const visit = (element: Element): void => {
     const meta = (element.data as WikitextHastData | undefined)?.wikitext;
     if (element.tagName === "table" && meta?.type === "table") {
       let tableOmitted = 0;
       for (const row of tableRows(element)) {
-        let index = row.children.length - 1;
-        while (index >= 0) {
-          const child = row.children[index]!;
-          if (!isLibraryFiller(child)) {
-            break;
-          }
-          index--;
+        while (row.children.length && isLibraryFiller(row.children.at(-1)!)) {
+          row.children.pop();
+          tableOmitted++;
         }
-        tableOmitted += row.children.splice(index + 1).length;
       }
       if (tableOmitted > 0) {
-        // 插件重排后，节点 ID 只在当前工作树内有效。
+        changed = true;
         const location = meta.origin;
         diagnostics.push({
           code: "TABLE_FILLER_BUDGET_EXCEEDED",
@@ -92,4 +83,5 @@ export function omitEmptyTableFillers(root: Root, diagnostics: WikitextDiagnosti
       visit(child);
     }
   }
+  return changed;
 }

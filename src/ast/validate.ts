@@ -8,6 +8,19 @@ import {
 import type { WikitextRoot } from "./model";
 import { isSpanShape } from "../core/source/span";
 import type { WikitextSourceGraph } from "../core/source/types";
+import { fileLinkRequest } from "../core/title";
+
+function fileLinkPage(parameters: unknown): string | undefined {
+  if (!Array.isArray(parameters)) return undefined;
+  for (let i = parameters.length - 1; i >= 0; i--) {
+    const parameter: unknown = parameters[i];
+    if (!isRecord(parameter) || parameter.name !== "link") continue;
+    const request =
+      typeof parameter.value === "string" ? fileLinkRequest(parameter.value) : undefined;
+    return request?.kind === "internal" ? request.page : undefined;
+  }
+  return undefined;
+}
 
 const preparedLimits = {
   maxSemanticNodes: PREPARE_MAX_SEMANTIC_NODES,
@@ -15,8 +28,8 @@ const preparedLimits = {
 };
 
 /**
- * 工作树尚未重新编号，按对象身份查重。恢复快照时要求已有唯一的字符串 ID。
- * 解析快照按记录的预算校验；工作树和渲染快照共用固定准备预算。
+ * 按对象身份检查插件工作树，清除失效标题并重新编号。恢复快照时保留并校验原有 ID。
+ * 解析快照按记录的预算校验，工作树和渲染快照共用固定准备预算。
  */
 export function validateSemanticTree(
   root: unknown,
@@ -52,6 +65,25 @@ export function validateSemanticTree(
     }
     const node = frame.nodes[frame.index++];
     if (!isRecord(node) || typeof node.type !== "string") invalid("Invalid semantic node.");
+    if (
+      (node.type === "link" || node.type === "redirect" || node.type === "file") &&
+      node.siteTitle !== undefined
+    ) {
+      const site = node.siteTitle;
+      if (
+        !isRecord(site) ||
+        typeof site.page !== "string" ||
+        typeof site.name !== "string" ||
+        (site.self !== undefined && typeof site.self !== "boolean")
+      ) {
+        invalid("Invalid site title.");
+      }
+      if (mode === "working") {
+        const page = node.type === "file" ? fileLinkPage(node.parameters) : node.page;
+        if (site.page !== page || (node.type === "link" && node.kind !== "internal"))
+          delete node.siteTitle;
+      }
+    }
     if (mode === "snapshot" && typeof node.id !== "string") invalid("Missing semantic node ID.");
     const key = mode === "working" ? node : node.id;
     if (seen.has(key)) {
@@ -74,5 +106,10 @@ export function validateSemanticTree(
       if (!Array.isArray(node.children)) invalid("Semantic node has invalid children.");
       if (node.children.length) stack.push({ nodes: node.children, index: 0 });
     }
+  }
+  if (mode === "working") {
+    // 查重集合已按先序保存节点。整棵树通过校验后再写入 ID。
+    let index = 0;
+    for (const node of seen as Set<{ id: string }>) node.id = (index++).toString(36);
   }
 }

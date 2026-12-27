@@ -57,9 +57,6 @@ export interface WikitextProcessorOptions extends Omit<
 
 /**
  * 固定顺序的处理器：解析 → 语义树插件 → 转 HAST → HAST 插件 → 清洗与最终整理。
- *
- * 最终阶段由库在内部追加，宿主无法把插件排在清洗之后，因此从处理器拿到的
- * 渲染快照始终与最终输出一致。
  */
 export interface WikitextProcessor {
   /** 追加处理语义树的插件；在转换为 HAST 之前运行。 */
@@ -80,10 +77,7 @@ function invalidProcessor(message: string): never {
 }
 
 /**
- * 创建一个固定顺序的 wikitext 处理器。
- *
- * 与直接拼装 unified 插件相比，最终清洗阶段由库内部追加，宿主插件永远在清洗之前运行；
- * 因此不需要、也无法把插件排在最终整理之后。
+ * 创建 wikitext 处理器。所有宿主插件均在清洗与最终整理之前运行。
  * @param options 解析器、解析选项与准备设置。
  * @throws 缺少 options 或 parser 时抛 `WikitextPrepareError`（`PREPARE_FAILED`）；
  *   准备设置非法时同样抛出。

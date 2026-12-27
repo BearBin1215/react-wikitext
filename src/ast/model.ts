@@ -84,6 +84,16 @@ export type WikitextPreformatted = WikitextParentBase<"preformatted">;
 /** 链接类型：内部链接、带方括号的外部链接、裸外部链接。 */
 export type WikitextLinkKind = "internal" | "external" | "bareExternal";
 
+/** 依赖站点规则的静态标题。插件改写页名后应丢弃原有比较结果。 */
+export interface WikitextSiteTitle {
+  /** 与路由字段 page 相同的原始页名。 */
+  readonly page: string;
+  /** 含规范命名空间的显示标题，不含片段。 */
+  readonly name: string;
+  /** 有页面上下文时，内链是否按自链接处理。特殊页始终按普通内链处理。 */
+  readonly self?: boolean;
+}
+
 /** 链接。 */
 export interface WikitextLink extends WikitextParentBase<"link"> {
   /** 链接类别，取值见 {@link WikitextLinkKind}。 */
@@ -94,6 +104,7 @@ export interface WikitextLink extends WikitextParentBase<"link"> {
   readonly page?: string;
   /** 内部链接的片段部分（不含 `#`）。 */
   readonly fragment?: string;
+  readonly siteTitle?: WikitextSiteTitle;
 }
 
 /** 文件参数。 */
@@ -117,6 +128,8 @@ export interface WikitextFile extends WikitextParentBase<"file"> {
   readonly name: string;
   /** 非说明文字的结构化参数。 */
   readonly parameters: readonly WikitextFileParameter[];
+  /** 生效的 link= 参数若指向站内页，保留规范标题供图片提示使用。 */
+  readonly siteTitle?: WikitextSiteTitle;
   /** 说明文字的来源；对应说明子树与参数的划分方式。 */
   readonly captionKind: WikitextFileCaptionKind;
   /** 文件标签上解析出的 HTML 属性。 */
@@ -238,6 +251,7 @@ export interface WikitextRedirect extends WikitextNodeBase<"redirect"> {
   readonly target: string;
   readonly page?: string;
   readonly fragment?: string;
+  readonly siteTitle?: WikitextSiteTitle;
 }
 
 /** 源码中的 HTML 元素。 */

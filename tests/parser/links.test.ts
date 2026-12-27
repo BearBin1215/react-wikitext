@@ -26,6 +26,52 @@ describe("internal links and titles", () => {
     ]);
   });
 
+  it.each([
+    ["[[A|[b]]]", "[b]"],
+    ["[[A|]abc]]]", "]abc"],
+    ["[[A|<!--x-->]]]", "<!--x-->]"],
+    ["[[A|[x] [https://e.com z]]]]", "[x] [https://e.com z]"],
+    ["[[A|[https://e.com z]y]]]", "[https://e.com z]y]"],
+    ["[[A|x]]]", "x"],
+    ["[[A|]]]", "]"],
+    ["[[A|[c]]]]", "[c]"],
+    ["[[A|[b]]", "[b"],
+    ["[[A|<!-- [ -->b]]]", "<!-- [ -->b"],
+    ["[[A|<nowiki>[</nowiki>b]]]", "<nowiki>[</nowiki>b"],
+    ["[[A|[https://e.org x]]]]", "[https://e.org x]"],
+  ])("keeps the label and trailing brackets distinct in %s", (source, label) => {
+    const parsed = parse(source);
+    const link = parsed.syntax!.children[0]!;
+    expect(childrenOf(link, source)).toEqual([
+      ["link-target", "A"],
+      ["link-text", label],
+    ]);
+    expect(
+      getSourceText(
+        parsed,
+        flattenNodes(parsed.ast).find((n) => n.type === "link")!,
+      ),
+    ).toBe("[[A|" + label + "]]");
+  });
+
+  it.each(["", "]"])("keeps the outer file delimiter before a trailing %j", (extra) => {
+    const file = "[[File:X.png|[[A|[x]]]]";
+    const parsed = parse(file + extra);
+    const nodes = flattenNodes(parsed.ast);
+    expect(
+      getSourceText(
+        parsed,
+        nodes.find((n) => n.type === "file")!,
+      ),
+    ).toBe(file);
+    expect(
+      getSourceText(
+        parsed,
+        nodes.find((n) => n.type === "link")!,
+      ),
+    ).toBe("[[A|[x]]");
+  });
+
   it("honors site aliases and the leading colon that suppresses namespace behavior", () => {
     const source = "[[分类:测试]][[:分类:测试]][[文件:a.png]][[:文件:a.png]]";
     const zh = parse(source, { config: ZH_CONFIG }).syntax!;

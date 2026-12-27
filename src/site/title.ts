@@ -1,4 +1,6 @@
-import { decodeLinkTarget, isExternalHref } from "../core/url";
+import { INVALID_TITLE_TEXT, RELATIVE_TITLE_SEGMENT, titleLiteral } from "../core/title";
+import { decodeLinkTarget } from "../core/url";
+import type { ParserConfig } from "./types";
 
 /** 只解码外层字面量，页名、片段和自动标签各自决定如何显示其空白。 */
 export function displayLinkParts(
@@ -13,36 +15,120 @@ export function displayLinkParts(
   return result;
 }
 
-/** 站点校验和显示标题前会移除双向控制符，并折叠下划线和指定空白。路由保留原始拼写。 */
-export function titleLiteral(value: string): string {
-  return value
-    .replace(/[\u200E\u200F\u202A-\u202E]+/gu, "")
-    .replace(/[ _\u00A0\u1680\u180E\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+/gu, " ");
+/** Unicode 标题形式与大写形式不同，包括拉丁双字母、希腊下标和格鲁吉亚字母。 */
+function titleCase(first: string, language?: string): string {
+  if (first === "i" && language && /^(?:tr|az)(?:-|$)/iu.test(language)) return "İ";
+  if (/^[\u10D0-\u10FF]$/u.test(first)) return first;
+  const upper = first.toUpperCase();
+  if (/^[ǄǇǊǱ]$/u.test(upper)) return String.fromCharCode(upper.charCodeAt(0) + 1);
+  if (upper.length === first.length || first === "ŉ") return upper;
+  if (upper.endsWith("Ι")) {
+    const marked = upper.slice(0, -1) + "\u0345";
+    return marked.includes("\u0342") ? marked : marked.normalize("NFC");
+  }
+  return upper[0]! + upper.slice(1).toLowerCase();
 }
 
-/** 解码并规范空白后仍像转义或实体的页名无法稳定往返。片段不受此限制。 */
-export const INVALID_TITLE_TEXT =
-  /[\p{Cc}[\]{}<>|]|%[\da-fA-F]{2}|&(?:[\da-zA-Z]|\P{ASCII})+;|~~~/u;
-export const RELATIVE_TITLE_SEGMENT = /(?:^|\/)\.{1,2}(?:\/|$)/u;
+/** 只改变首个码点，保留其余字符的拼写。 */
+export function titleFirstLetter(value: string, language?: string): string {
+  if (!value) return value;
+  const first = String.fromCodePoint(value.codePointAt(0)!);
+  const head = titleCase(first, language);
+  return head === first ? value : head + value.slice(first.length);
+}
 
-/** 空目标禁用导航。缺失或无效目标沿用所在容器的默认行为。 */
-export function fileLinkRequest(value: string | undefined) {
-  if (value === undefined) return undefined;
-  if (value === "") return null;
-  if (value.startsWith("//") || isExternalHref(value))
-    return { kind: "external" as const, target: value };
-  const target = decodeLinkTarget(value).replace(/^:/u, "");
-  const hash = target.indexOf("#");
-  const page = hash < 0 ? target : target.slice(0, hash);
-  const fragment = hash < 0 ? "" : target.slice(hash + 1);
-  const title = titleLiteral(page);
-  if (target.startsWith(":") || INVALID_TITLE_TEXT.test(title)) return undefined;
-  const normalized = title.trim();
-  if ((!normalized && !fragment) || RELATIVE_TITLE_SEGMENT.test(normalized)) return undefined;
-  return {
-    kind: "internal" as const,
-    target,
-    ...(page ? { page } : {}),
-    ...(fragment ? { fragment } : {}),
-  };
+const aliases = new WeakMap<ParserConfig, Map<string, number>>();
+
+/** 规范名也能作为命名空间前缀。显式别名覆盖同名的规范名，空格与下划线等价。 */
+function namespaceId(config: ParserConfig, prefix: string): number | undefined {
+  let byPrefix = aliases.get(config);
+  if (!byPrefix) {
+    byPrefix = new Map();
+    for (const [id, name] of Object.entries(config.namespaces)) {
+      byPrefix.set(titleLiteral(name).trim().toLowerCase(), Number(id));
+    }
+    for (const [name, id] of Object.entries(config.nsid)) {
+      byPrefix.set(titleLiteral(name).trim().toLowerCase(), id);
+    }
+    aliases.set(config, byPrefix);
+  }
+  return byPrefix.get(prefix.trimEnd().toLowerCase());
+}
+
+/** 先判断尾斜线缩写，再折叠页名空白。标签中的下划线和空格保留原样。 */
+function relativeTitle(
+  config: ParserConfig,
+  pageName: string,
+  value: string,
+  dynamic: boolean,
+): { value: string; label?: string } | undefined {
+  const enabled = config.subpageNamespaces;
+  if (!enabled) return value.startsWith("/") ? { value: pageName + value } : undefined;
+  const page = resolveTitle(config, pageName);
+  if (!page || !enabled.includes(page.namespace)) return undefined;
+  pageName = page.name.replaceAll("_", " ");
+  let end = pageName.length;
+  let start = 0;
+  while (value.startsWith("../", start)) {
+    end = pageName.lastIndexOf("/", end - 1);
+    if (end <= (page.prefix ? page.prefix.length + 1 : 0)) return undefined;
+    start += 3;
+  }
+  const from = start || 1;
+  let stop = value.length;
+  if (!dynamic) while (stop > from && value[stop - 1] === "/") stop--;
+  const suffix = value.slice(from, stop);
+  const full = pageName.slice(0, end) + (start && !suffix ? "" : "/" + suffix);
+  const label = stop < value.length && suffix ? suffix : start || !suffix ? full : undefined;
+  const title = titleLiteral(full);
+  return { value: dynamic ? title : title.trimEnd(), label };
+}
+
+/** 调用方先按语境解码并去除片段。页名用于身份比较，路由和显示标签仍读取原文。 */
+export function resolveTitle(
+  config: ParserConfig,
+  value: string,
+  options: { pageName?: string; namespace?: number; dynamic?: boolean } = {},
+) {
+  const { pageName, dynamic = false } = options;
+  const normalized = titleLiteral(value);
+  const target = dynamic ? normalized.trimStart() : normalized.trim();
+  if (!dynamic && INVALID_TITLE_TEXT.test(target)) return undefined;
+  const escaped = target.startsWith(":");
+  let name = escaped ? target.slice(1).trimStart() : target;
+  if (name.startsWith(":")) return undefined;
+  const path =
+    pageName && config.subpageNamespaces && !dynamic ? value.replace(/^ +|(?<! ) +$/gu, "") : name;
+  const relative =
+    !escaped && pageName && (path.startsWith("/") || path.startsWith("../"))
+      ? relativeTitle(config, pageName, path, dynamic)
+      : undefined;
+  if (relative) name = relative.value;
+  let explicit: number | undefined;
+  const colon = name.indexOf(":");
+  if (colon > 0) {
+    const prefix = name.slice(0, colon);
+    explicit = namespaceId(config, relative ? titleLiteral(prefix) : prefix);
+    if (explicit !== undefined) {
+      name = name.slice(colon + 1).trimStart();
+      if ((!name && !dynamic) || name.startsWith(":")) return undefined;
+    }
+  }
+  const namespace = explicit ?? (escaped || relative ? 0 : (options.namespace ?? 0));
+  if (!dynamic) {
+    // 先检查未大写的页名。命名空间和片段不计入字节数，短标题无需分配编码缓冲区。
+    const max = namespace === -1 ? 512 : 255;
+    if (
+      name.length > max ||
+      (name.length * 3 > max && new TextEncoder().encode(name).length > max) ||
+      RELATIVE_TITLE_SEGMENT.test(name)
+    )
+      return undefined;
+  }
+  const prefix = config.namespaces[namespace]?.replaceAll(" ", "_");
+  if (config.capitalLinks !== false) name = titleFirstLetter(name, config.contentLanguage);
+  if (prefix && (name || dynamic)) name = prefix + ":" + name;
+  // 主命名空间也可声明非空别名，编号 0 不能区分显式前缀与无前缀的页名。
+  const siteTitle = explicit !== undefined || !!(prefix || relative || config.contentLanguage);
+  return { name: name.replaceAll(" ", "_"), namespace, prefix, escaped, relative, siteTitle };
 }

@@ -1,4 +1,4 @@
-import type { Element, Root } from "hast";
+import type { Root } from "hast";
 import { describe, expect, it } from "vitest";
 import {
   prepareWikitext,
@@ -6,6 +6,7 @@ import {
   serializeWikitextRenderSnapshot,
   type WikitextPrepareOptions,
 } from "react-wikitext/hast";
+import { findElements } from "../helpers/hast";
 import { parse } from "../helpers/parse";
 
 function withRehype(
@@ -17,23 +18,6 @@ function withRehype(
     ...options,
     rehypePlugins: [() => plugin],
   });
-}
-
-function findElements(root: Root | Element, tagName: string): Element[] {
-  const found: Element[] = [];
-  const visitChildren = (node: Root | Element): void => {
-    for (const child of node.children) {
-      if (child.type !== "element") {
-        continue;
-      }
-      if (child.tagName === tagName) {
-        found.push(child);
-      }
-      visitChildren(child);
-    }
-  };
-  visitChildren(root);
-  return found;
 }
 
 describe("internal rendering metadata", () => {
@@ -57,14 +41,7 @@ describe("internal rendering metadata", () => {
     const prepared = withRehype(
       '__TOC__\n== A ==\nText<ref name="note">note</ref><references />',
       (tree) => {
-        const visit = (node: Root | Element): void => {
-          for (const child of node.children) {
-            if (child.type !== "element") continue;
-            delete child.properties.className;
-            visit(child);
-          }
-        };
-        visit(tree);
+        for (const node of findElements(tree)) delete node.properties.className;
       },
       { headingIdStrategy: "mediawiki", toc: { columns: 2 } },
     );

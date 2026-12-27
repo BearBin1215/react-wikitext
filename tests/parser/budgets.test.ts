@@ -7,10 +7,9 @@ import {
   type WikitextParserAdapter,
   type WikitextSyntaxRoot,
 } from "react-wikitext/parse";
-import { MINIMUM_CONFIG } from "../helpers/configs";
+import { emptySyntax, parseError } from "../helpers/syntax";
 import { normalizeConfig } from "@/site/config";
 import { createPositionIndex } from "@/core/source/position";
-import type { ParserConfig } from "react-wikitext/configs";
 import { converter } from "@/parser/scanner/inline";
 import { scanLink } from "@/parser/scanner/links";
 import { createPairs } from "@/parser/scanner/pairs";
@@ -18,30 +17,8 @@ import { scanSyntax } from "@/parser/scanner/scan";
 import { scanTable } from "@/parser/scanner/tables";
 import { scanTag } from "@/parser/scanner/tags";
 
-function emptyRoot(source: string): WikitextSyntaxRoot {
-  return {
-    id: "0",
-    type: "root",
-    range: [0, source.length],
-    position: createPositionIndex(source).position([0, source.length]),
-    props: {},
-    attributes: [],
-    children: [],
-  };
-}
-
 function adapterWith(root: WikitextSyntaxRoot): WikitextParserAdapter {
   return { name: "fixture", version: "1", parse: () => root };
-}
-
-function parseError(run: () => unknown): WikitextParseError {
-  try {
-    run();
-  } catch (error) {
-    expect(error).toBeInstanceOf(WikitextParseError);
-    return error as WikitextParseError;
-  }
-  throw new Error("Expected a WikitextParseError.");
 }
 
 describe("parse budgets", () => {
@@ -174,7 +151,7 @@ describe("parse budgets", () => {
   it("rejects invalid default budgets when the parser is created", () => {
     expect(
       parseError(() =>
-        createWikitextParser(adapterWith(emptyRoot("a")), {
+        createWikitextParser(adapterWith(emptySyntax("a")), {
           defaults: { maxDepth: Number.NaN },
         }),
       ).code,
@@ -182,21 +159,21 @@ describe("parse budgets", () => {
   });
 
   it("rejects a syntax tree whose root is not a root", () => {
-    const root = { ...emptyRoot("a"), type: "text" } as unknown as WikitextSyntaxRoot;
+    const root = { ...emptySyntax("a"), type: "text" } as unknown as WikitextSyntaxRoot;
     expect(parseError(() => createWikitextParser(adapterWith(root)).parse("a")).code).toBe(
       "PARSE_FAILED",
     );
   });
 
   it("rejects a root without children", () => {
-    const root = { ...emptyRoot("a"), children: undefined } as unknown as WikitextSyntaxRoot;
+    const root = { ...emptySyntax("a"), children: undefined } as unknown as WikitextSyntaxRoot;
     expect(parseError(() => createWikitextParser(adapterWith(root)).parse("a")).code).toBe(
       "PARSE_FAILED",
     );
   });
 
   it("rejects non-finite ranges", () => {
-    const root = emptyRoot("a");
+    const root = emptySyntax("a");
     const broken = {
       ...root,
       children: [
@@ -214,7 +191,7 @@ describe("parse budgets", () => {
   });
 
   it("rejects a position that disagrees with the range", () => {
-    const root = emptyRoot("abc");
+    const root = emptySyntax("abc");
     const broken = {
       ...root,
       children: [
@@ -255,26 +232,5 @@ describe("normalize depth budget", () => {
       node = node.children[0];
     }
     expect(levels).toBe(depth);
-  });
-});
-
-function minimumConfig(): ParserConfig {
-  return structuredClone(MINIMUM_CONFIG) as ParserConfig;
-}
-
-describe("parser config tuples", () => {
-  const base = minimumConfig;
-
-  it.each([
-    ["doubleUnderscore", { doubleUnderscore: [null, [], {}, {}] }],
-    ["doubleUnderscore", { doubleUnderscore: [[], [], null, {}] }],
-    ["doubleUnderscore", { doubleUnderscore: [["toc", 1], [], {}, {}] }],
-    ["parserFunction", { parserFunction: [null, {}, [], []] }],
-    ["parserFunction", { parserFunction: [{}, {}, null, []] }],
-    ["html", { html: [[], null, []] }],
-    ["ext", { ext: [null] }],
-  ])("rejects malformed %s tuple elements", (_field, override) => {
-    const config = { ...base(), ...override } as unknown as ParserConfig;
-    expect(parseError(() => normalizeConfig(config)).code).toBe("INVALID_CONFIG");
   });
 });

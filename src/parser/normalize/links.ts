@@ -3,6 +3,7 @@ import type { SyntaxRecord } from "../../syntax/model";
 import type { WikitextRange } from "../../core/source/types";
 import { stripComments } from "../../lexical/comments";
 import { LINK_PARTS, type LinkExpression } from "../../ast/links";
+import type { WikitextSiteTitle } from "../../ast/model";
 import { decodeLinkTarget } from "../../core/url";
 import type { NormalizeContext } from "./context";
 import { syntaxText } from "./fields";
@@ -54,6 +55,7 @@ function pipeTrickLabel(target: string): string | undefined {
 interface LinkTarget {
   target: string;
   page?: string;
+  siteTitle?: WikitextSiteTitle;
   fragment?: string;
   label?: string;
   data?: Record<string, LinkExpression[]>;
@@ -90,8 +92,30 @@ function linkExpressions(field: SyntaxRecord): WikitextRange[] | undefined {
   return ranges;
 }
 
-/** 只在外层文本里识别片段分隔符。路由保留百分号转义，自动标签只解码外层。 */
+/** 规范标题与路由页名分别保留。插件更改页名后，准备阶段将忽略原来的比较结果。 */
 export function readLinkTarget(
+  context: NormalizeContext,
+  syntax: SyntaxRecord,
+  field: SyntaxRecord,
+  autoLabel?: "default" | "empty",
+): LinkTarget {
+  const result = routeTarget(context, field, autoLabel);
+  const { name, self, relativeLabel, siteTitle } = syntax.props;
+  if (siteTitle === true && typeof name === "string" && result.page) {
+    result.siteTitle = {
+      page: result.page,
+      name: name.replaceAll("_", " "),
+      ...(typeof self === "boolean" ? { self } : {}),
+    };
+    if (autoLabel === "default" && result.label && typeof relativeLabel === "string") {
+      result.label = relativeLabel + result.label.slice(decodeLinkTarget(result.page).length);
+    }
+  }
+  return result;
+}
+
+/** 只在外层文本里识别片段分隔符。路由保留百分号转义，自动标签只解码外层。 */
+function routeTarget(
   context: NormalizeContext,
   field: SyntaxRecord,
   autoLabel?: "default" | "empty",

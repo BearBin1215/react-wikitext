@@ -1,39 +1,13 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { Element, Root, RootContent } from "hast";
+import type { Element, Root } from "hast";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WikitextView } from "react-wikitext/view";
 import { prepare, renderView } from "../helpers/parse";
-import { readSourceFiles } from "../helpers/sources";
+import { findElements } from "../helpers/hast";
+import { readSourceEntries } from "../helpers/sources";
 
 afterEach(cleanup);
-
-function renderSource(source: string): string {
-  return renderView(source);
-}
-
-function collectAnchors(root: Root): Element[] {
-  const anchors: Element[] = [];
-  const visit = (node: Root | RootContent): void => {
-    if (node.type === "root") {
-      for (const child of node.children) {
-        visit(child);
-      }
-      return;
-    }
-    if (node.type !== "element") {
-      return;
-    }
-    if (node.tagName === "a") {
-      anchors.push(node);
-    }
-    for (const child of node.children) {
-      visit(child);
-    }
-  };
-  visit(root);
-  return anchors;
-}
 
 function ThrowingUnknown(): never {
   throw new Error("render failure");
@@ -41,16 +15,16 @@ function ThrowingUnknown(): never {
 
 describe("security", () => {
   it("never uses dangerouslySetInnerHTML in library code", () => {
-    const sources = readSourceFiles("src");
+    const sources = readSourceEntries("src");
     expect(sources.length).toBeGreaterThan(0);
-    for (const source of sources) {
+    for (const { file, code } of sources) {
       // 类型层用 Omit 排除该属性是安全的；这里只禁止实际传值。
-      expect(source).not.toMatch(/dangerouslySetInnerHTML\s*[:=]/u);
+      expect(code, file).not.toMatch(/dangerouslySetInnerHTML\s*[:=]/u);
     }
   });
 
   it("escapes banned HTML instead of emitting it", () => {
-    const html = renderSource('<script>alert(1)</script>\n<img src="x" onerror="alert(1)">');
+    const html = renderView('<script>alert(1)</script>\n<img src="x" onerror="alert(1)">');
     expect(html).not.toContain("<script");
     expect(html).not.toContain("<img");
     expect(html).toContain("&lt;script&gt;");
@@ -136,7 +110,7 @@ describe("security", () => {
         },
       ],
     });
-    const anchors = collectAnchors(prepared.hast);
+    const anchors = findElements(prepared.hast, "a");
     const byHref = new Map(
       anchors.map((anchor) => [String(anchor.properties.href), anchor] as const),
     );
@@ -166,7 +140,7 @@ describe("security", () => {
     const prepared = prepare("[[File:X.png|link=mailto:file@example.com]]", {
       resolveImage: () => ({ src: "https://example.com/x.png" }),
     });
-    const fileLink = collectAnchors(prepared.hast).find(
+    const fileLink = findElements(prepared.hast, "a").find(
       (anchor) => anchor.properties.href === "mailto:file@example.com",
     );
     expect(fileLink).toBeDefined();

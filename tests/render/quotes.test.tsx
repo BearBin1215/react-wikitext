@@ -1,6 +1,10 @@
+import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { flattenNodes } from "react-wikitext/ast";
-import { MEDIAWIKI_COMPARE_OPTIONS, parse, renderView } from "../helpers/parse";
+import { WikitextView } from "react-wikitext/view";
+import { compileWikitext } from "../helpers/expand";
+import { expectStableHydration } from "../helpers/hydration";
+import { MEDIAWIKI_COMPARE_OPTIONS, parse, prepare, renderView } from "../helpers/parse";
 
 describe("ambiguous runs of apostrophes", () => {
   it.each([
@@ -47,6 +51,66 @@ describe("ambiguous runs of apostrophes", () => {
     ["<ref>'''x''</ref><references/>", "&#x27;<i>x</i></span>"],
   ])("uses the surrounding container's quote boundaries in %s", (source, expected) => {
     expect(renderView(source, {}, MEDIAWIKI_COMPARE_OPTIONS)).toContain(expected);
+  });
+});
+
+describe("formatting across inline boundaries", () => {
+  it.each([
+    ["'<!--c-->'x''", "<i>x</i>"],
+    ["'<!--\n-->'x''", "<i>x</i>"],
+    ["'__NOTOC__'x''", "<i>x</i>"],
+    ["'\n'x''", "&#x27; &#x27;x<i></i>"],
+    ["''<!--c-->''x''", "&#x27;&#x27;<i>x</i>"],
+    ["'<nowiki/>'x''", "&#x27;&#x27;x<i></i>"],
+    ["''x<b>y''z</b>t", "<i>x<b>y</b></i><b>z</b>t"],
+    ["<span>''x</span>y''", "<span><i>x</i></span><i>y</i>"],
+    ["'''x [https://e.test label'']", "&#x27;<i>x <a>label</a></i>"],
+    ["''a[https://e.test a''<!--x-->]b''", "<i>a<a>a</a></i>b<i></i>"],
+    ["''[https://e.test x'' y]", "<a><i>x</i> y</a>"],
+    ["''a [[A|x'']] b''", "<i>a <a>x<i></i></a> b</i>"],
+    ["[https://e.test ''x] y''", "<a><i>x</i></a><i> y</i>"],
+  ])("resolves the visible quote runs in %s", (source, expected) => {
+    const html = renderView(source, {}, MEDIAWIKI_COMPARE_OPTIONS);
+    expect(html.replace(/<(span|a) [^>]*>/gu, "<$1>")).toContain("<p>" + expected + "</p>");
+  });
+
+  it("combines apostrophes from the page and an expanded template", async () => {
+    const { snapshot } = await compileWikitext("'{{Mark}}x''", {
+      templates: { "Template:Mark": "'" },
+    });
+    expect(snapshot.ast.children).toMatchObject([
+      {
+        type: "paragraph",
+        children: [{ type: "emphasis", children: [{ type: "text", value: "x" }] }],
+      },
+    ]);
+  });
+
+  it("keeps a separate source range for each surviving literal apostrophe", () => {
+    const { ast } = parse("'<!--x-->'<!--y-->''x''");
+    expect(
+      flattenNodes(ast).filter((node) => node.type === "text" && node.value === "'"),
+    ).toMatchObject([{ origin: { start: 0, end: 1 } }, { origin: { start: 9, end: 10 } }]);
+  });
+
+  it("resolves a link once when the surrounding format ends midway through its label", async () => {
+    const calls: string[] = [];
+    const snapshot = prepare("<div>before\n* ''x [https://e.test label'' y] tail\n</div>", {
+      resolveLink({ target }) {
+        calls.push(target);
+        return { href: target };
+      },
+    });
+    const view = <WikitextView snapshot={snapshot} />;
+    const root = document.createElement("div");
+    root.innerHTML = renderToString(view);
+    const link = root.querySelector("li > a")!;
+    expect(link.getAttribute("href")).toBe("https://e.test/");
+    expect(link.innerHTML).toBe("<i>label</i> y");
+    expect(link.previousElementSibling?.outerHTML).toBe("<i>x </i>");
+    expect(link.nextSibling?.textContent).toBe(" tail");
+    await expectStableHydration(root, view, "div, ul, li, a, i");
+    expect(calls).toEqual(["https://e.test"]);
   });
 });
 

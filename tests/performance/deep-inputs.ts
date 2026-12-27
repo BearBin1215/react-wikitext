@@ -23,7 +23,8 @@ export const deepInputCases = [
     name: `deep-name-${depth}-${innerChars}`,
     depth,
     innerChars,
-    source: "{{A ".repeat(depth) + "x ".repeat(innerChars / 2) + " }}".repeat(depth),
+    // 长文本放入最内层实参，避免静态模板名超过站点标题的字节上限。
+    source: "{{A ".repeat(depth - 1) + "{{A|" + "x ".repeat(innerChars / 2) + " }}".repeat(depth),
     timed: depth === 200,
   })),
 ];

@@ -25,7 +25,11 @@ export function isModifier(config: ParserConfig, raw: string): boolean {
 }
 
 /** 只读取仍有可能命中别名的可见前缀。注释和首尾空白不占用名称长度。 */
-export function functionAlias(ctx: ScanContext, start: number, end: number): string | undefined {
+export function functionAlias(
+  ctx: Pick<ScanContext, "source" | "config" | "close">,
+  start: number,
+  end: number,
+): string | undefined {
   const { config, source } = ctx;
   const limit = nameLimit(config);
   let word = "";

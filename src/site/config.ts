@@ -56,55 +56,24 @@ function isStringMap(value: unknown): boolean {
   return isDictionary(value) && Object.values(value).every((entry) => typeof entry === "string");
 }
 
-function validateHtml(config: ParserConfig): void {
-  if (!Array.isArray(config.html) || config.html.length !== 3) {
-    invalid("html");
-  }
-  for (const group of config.html) {
-    if (!isStringArray(group)) {
-      invalid("html");
-    }
-  }
+function isTuple(value: unknown, ...checks: ((part: unknown) => boolean)[]): boolean {
+  return (
+    Array.isArray(value) &&
+    value.length === checks.length &&
+    checks.every((check, index) => check(value[index]))
+  );
 }
 
-function validateParserFunction(config: ParserConfig): void {
-  const value = config.parserFunction as readonly unknown[];
-  if (!Array.isArray(value) || value.length !== 4) {
-    invalid("parserFunction");
-  }
-  if (!isStringMap(value[0]) || !isStringMap(value[1])) {
-    invalid("parserFunction");
-  }
-  if (!isStringArray(value[2]) || !isStringArray(value[3])) {
-    invalid("parserFunction");
-  }
-}
-
-function validateDoubleUnderscore(config: ParserConfig): void {
-  const value = config.doubleUnderscore as readonly unknown[];
-  if (!Array.isArray(value) || value.length !== 4) {
-    invalid("doubleUnderscore");
-  }
-  if (!isStringArray(value[0]) || !isStringArray(value[1])) {
-    invalid("doubleUnderscore");
-  }
-  if (!isStringMap(value[2]) || !isStringMap(value[3])) {
-    invalid("doubleUnderscore");
-  }
-}
-
-/**
- * 校验站点配置并返回深拷贝；缺失的可选字段会在这里补齐。
- * 元组字段逐项校验，避免坏配置推迟到解析器内部才抛出原生 TypeError。
- * @param config 站点配置，默认使用内置的 MediaWiki 配置。
- */
+/** 校验站点配置，并在深拷贝中补齐默认值。 */
 export function normalizeConfig(config: ParserConfig = MEDIAWIKI_CONFIG): ParserConfig {
   if (!isDictionary(config)) {
     invalid("config");
   }
-  validateHtml(config);
-  validateParserFunction(config);
-  validateDoubleUnderscore(config);
+  if (!isTuple(config.html, isStringArray, isStringArray, isStringArray)) invalid("html");
+  if (!isTuple(config.parserFunction, isStringMap, isStringMap, isStringArray, isStringArray))
+    invalid("parserFunction");
+  if (!isTuple(config.doubleUnderscore, isStringArray, isStringArray, isStringMap, isStringMap))
+    invalid("doubleUnderscore");
   if (
     !isStringMap(config.namespaces) ||
     Object.keys(config.namespaces).some(
@@ -131,6 +100,24 @@ export function normalizeConfig(config: ParserConfig = MEDIAWIKI_CONFIG): Parser
   if (config.excludes !== undefined && !isStringArray(config.excludes)) invalid("excludes");
   if (config.capitalLinks !== undefined && typeof config.capitalLinks !== "boolean") {
     invalid("capitalLinks");
+  }
+  if (
+    config.contentLanguage !== undefined &&
+    (typeof config.contentLanguage !== "string" ||
+      !/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/u.test(config.contentLanguage))
+  ) {
+    invalid("contentLanguage");
+  }
+  if (config.subpageNamespaces !== undefined) {
+    if (!Array.isArray(config.subpageNamespaces)) invalid("subpageNamespaces");
+    for (const id of config.subpageNamespaces)
+      if (!Number.isSafeInteger(id)) invalid("subpageNamespaces");
+  }
+  if (
+    config.linkTrail !== undefined &&
+    (typeof config.linkTrail !== "string" || /[^\p{L}\p{M}\p{N}]/u.test(config.linkTrail))
+  ) {
+    invalid("linkTrail");
   }
   for (const field of ["articlePath", "server"] as const) {
     if (config[field] !== undefined && typeof config[field] !== "string") invalid(field);

@@ -1,6 +1,12 @@
 import type { ScanContext } from "./context";
 import { bracketUrlEnd } from "./linkExternal";
-import { createTagScanner, galleryLines, type ScannedTag } from "../../lexical/tags";
+import { templateHeader } from "./templates";
+import {
+  createTagScanner,
+  galleryLines,
+  protectsExpansion,
+  type ScannedTag,
+} from "../../lexical/tags";
 
 interface Opening {
   type: "braces" | "link" | "external" | "converter";
@@ -10,11 +16,20 @@ interface Opening {
   bareBreak?: boolean;
   inLabel?: boolean;
   wrappedUrlEnd?: number;
+  hiddenEnd?: boolean;
+}
+
+interface Recovery {
+  readonly unparsed?: ReadonlySet<number>;
+  readonly pending: [number, number][];
+  readonly pairs: Map<number, number | undefined>;
 }
 
 /** 每段源码只在所属作用域内配对。未闭合的起始符没有索引，扫描时按普通文字处理。 */
-export function createPairs(ctx: Pick<ScanContext, "config" | "source">) {
-  const { source, config } = ctx;
+export function createPairs(
+  ctx: Pick<ScanContext, "config" | "source" | "pageName" | "callsOnly">,
+) {
+  const { source, config, callsOnly } = ctx;
   const readTag = createTagScanner(source, new Set(config.ext), {
     html: new Set(config.excludes?.includes("html") ? [] : config.html.flat()),
   });
@@ -22,13 +37,28 @@ export function createPairs(ctx: Pick<ScanContext, "config" | "source">) {
   // 外链与普通 HTML 在模板预处理之后才生效，其中的等号和竖线仍可分隔实参。
   const transparent = new Set<number>();
   const widths = new Map<number, 2 | 3>();
-  const scopes: [number, number, "gallery"?][] = [[0, source.length]];
-  let lineBreaks: Map<number, { offset: number; bare: boolean }> | undefined;
+  const scopes: [number, number, ("gallery" | "references")?][] = [[0, source.length]];
+  let lineBreaks: Map<number, number> | undefined;
+  // 正文恢复只覆盖受影响的结束位置。预处理始终按第一次配对结果分隔字段。
+  let recovered: Map<number, number | undefined> | undefined;
 
-  function close(start: number): number | undefined {
+  function originalClose(start: number): number | undefined {
     const pair = closes.get(start);
     return typeof pair === "number" ? pair : pair?.stop;
   }
+
+  function close(start: number): number | undefined {
+    return recovered?.has(start) ? recovered.get(start) : originalClose(start);
+  }
+
+  const braces = (start: number) => widths.get(start);
+  const templateContext = {
+    ...ctx,
+    close: originalClose,
+    braces,
+    nextSeparator: (start: number, end: number, delimiter: string) =>
+      findSeparator(start, end, delimiter, true),
+  };
 
   // pre 中只有语言转换标记参与配对，原样显示的标签、注释和括号不改变转换范围。
   function pairPre(start: number, end: number): void {
@@ -43,12 +73,21 @@ export function createPairs(ctx: Pick<ScanContext, "config" | "source">) {
     }
   }
 
-  function saveBreak(start: number, offset: number, bare: boolean) {
-    (lineBreaks ??= new Map()).set(start, { offset, bare });
-  }
-
-  function pairScope(start: number, end: number, recover = false): void {
+  function pairScope(start: number, end: number, body: boolean, recover?: Recovery): void {
     const stack: Opening[] = [];
+    let unparsed: Set<number> | undefined;
+    function reset(offset: number) {
+      if (closes.has(offset)) recover?.pairs.set(offset, undefined);
+      lineBreaks?.delete(offset);
+    }
+    function savePair(offset: number, stop: number, external: boolean, line?: number) {
+      if (recover) recover.pairs.set(offset, stop);
+      else {
+        closes.set(offset, stop);
+        if (external) transparent.add(offset);
+      }
+      if (line !== undefined) (lineBreaks ??= new Map()).set(offset, line);
+    }
     // 外链在遇到左括号时预读地址。跳过的注释仍须保留区间，供目标字段和模板分隔符使用。
     const urlContext = {
       source,
@@ -84,17 +123,20 @@ export function createPairs(ctx: Pick<ScanContext, "config" | "source">) {
       const char = source[i];
       const next = i + 1 < end ? source[i + 1] : undefined;
       if (recover) {
-        // 单括号外链可能占用外层内链的第一个 ]，恢复时须按新的父容器重新配对。
-        if (char === "[" && transparent.delete(i)) {
-          closes.delete(i);
-          lineBreaks?.delete(i);
-        }
-        const stop = close(i);
-        if (stop !== undefined) {
-          const line = lineBreaks?.get(i);
-          if (line) recordBreak(line.offset, line.bare);
-          i = stop;
-          continue;
+        // 重配链接和转换标记。跳过完整标签和有效调用，调用内部单独处理，区间不重复扫描。
+        if (char === "<" || char === "{") {
+          const stop = originalClose(i);
+          if (stop !== undefined && stop <= end && !recover.unparsed?.has(i)) {
+            if (char === "{" && recover.unparsed) {
+              const width = widths.get(i)!;
+              recover.pending.push([i + width, stop - width]);
+            }
+            i = stop;
+            continue;
+          }
+        } else if (char === "[" || char === "-") {
+          reset(i);
+          if (char === "[" && next === "[") reset(i + 1);
         }
       } else if (char === "<") {
         const tag = readTag(i, end);
@@ -107,9 +149,10 @@ export function createPairs(ctx: Pick<ScanContext, "config" | "source">) {
           if (tag.mode === "html") {
             transparent.add(i);
             if (tag.attrsStart < tag.attrsEnd) scopes.push([tag.attrsStart, tag.attrsEnd]);
-          } else if (tag.after < tag.innerEnd) {
+          } else if (tag.after < tag.innerEnd && !(callsOnly && protectsExpansion(tag.mode))) {
             if (tag.mode === "pre") pairPre(tag.after, tag.innerEnd);
-            else if (tag.mode === "gallery") scopes.push([tag.after, tag.innerEnd, "gallery"]);
+            else if (tag.mode === "gallery" || tag.mode === "references")
+              scopes.push([tag.after, tag.innerEnd, tag.mode]);
             else if (tag.mode !== "raw" && tag.mode !== "include")
               scopes.push([tag.after, tag.innerEnd]);
           }
@@ -126,12 +169,17 @@ export function createPairs(ctx: Pick<ScanContext, "config" | "source">) {
       }
       if (char === "[" && next === "[") {
         // 双方括号保护模板实参。内侧的外链另按首个有效 ] 闭合，二者的终点不必相邻。
-        const wrappedUrlEnd = bracketUrlEnd(urlContext, i + 1, end);
+        const wrappedUrlEnd = body ? bracketUrlEnd(urlContext, i + 1, end) : undefined;
         stack.push({ type: "link", start: i, width: 2, wrappedUrlEnd });
         i += 2;
         continue;
       }
-      if (char === "[" && stack.at(-1)?.type !== "external" && !stack.at(-1)?.wrappedUrlEnd) {
+      if (
+        body &&
+        char === "[" &&
+        stack.at(-1)?.type !== "external" &&
+        !stack.at(-1)?.wrappedUrlEnd
+      ) {
         const afterUrl = bracketUrlEnd(urlContext, i, end);
         if (afterUrl !== undefined) {
           stack.push({ type: "external", start: i, width: 1 });
@@ -156,7 +204,8 @@ export function createPairs(ctx: Pick<ScanContext, "config" | "source">) {
         }
       }
       if (char === "\n") {
-        recordBreak(i++);
+        if (body) recordBreak(i);
+        i++;
         continue;
       }
       // 两个右方括号优先封闭外层内链，三个才够同时结束标签内的外链。
@@ -170,13 +219,18 @@ export function createPairs(ctx: Pick<ScanContext, "config" | "source">) {
         abandon();
       }
       const top = stack.at(-1);
+      if (
+        body &&
+        top?.type === "braces" &&
+        stack.length > openTemplates &&
+        (char === "]" || (char === "}" && next === "-"))
+      )
+        top.hiddenEnd = true;
       if (char === "]" && top?.wrappedUrlEnd !== undefined) {
         // IPv6 的 ] 可能同时是预处理所见的第一个右括号，正文外链从地址末尾寻找 ]。
         const marker = Math.max(i, top.wrappedUrlEnd);
         if (marker < end && source[marker] === "]") {
-          closes.set(top.start + 1, marker + 1);
-          transparent.add(top.start + 1);
-          if (top.lineBreak !== undefined) saveBreak(top.start + 1, top.lineBreak, false);
+          savePair(top.start + 1, marker + 1, true, top.lineBreak);
           top.wrappedUrlEnd = undefined;
         }
       }
@@ -189,9 +243,22 @@ export function createPairs(ctx: Pick<ScanContext, "config" | "source">) {
         // 先确定实参边界。未知函数中的管道符也不能分隔外层模板。
         closes.set(from, i);
         widths.set(from, width);
+        // 只有调用内确实出现了外层可能使用的结束符，才需提前判断标题是否有效。
+        if (top.hiddenEnd) {
+          top.hiddenEnd =
+            width === 2 &&
+            !templateHeader(
+              templateContext,
+              from + width,
+              templateContext.nextSeparator(from + width, i - width, "|") ?? i - width,
+            );
+          if (top.hiddenEnd) (unparsed ??= new Set()).add(from);
+        }
         if (top.width < 2) {
           stack.pop();
           openTemplates--;
+          const parent = stack.at(-1);
+          if (top.hiddenEnd && parent?.type === "braces") parent.hiddenEnd = true;
         }
         continue;
       }
@@ -201,45 +268,46 @@ export function createPairs(ctx: Pick<ScanContext, "config" | "source">) {
           (char === "}" && next === "-" && top.type === "converter"))
       ) {
         i += top.width;
-        if (top.type === "external") transparent.add(top.start);
-        closes.set(top.start, i);
+        savePair(top.start, i, top.type === "external", top.lineBreak);
         stack.pop();
         if (top.lineBreak !== undefined) {
           const bare = !!top.bareBreak && !top.inLabel;
-          saveBreak(top.start, top.lineBreak, bare);
           recordBreak(top.lineBreak, bare);
         }
         continue;
       }
       i++;
     }
-    // 只有作用域结束时仍未闭合的花括号才可退回文字。提前弹栈会改变外层调用的参数。
-    if (
+    if (!body || recover) return;
+    // 到作用域结束才能确认未闭合的花括号。失效调用还可能遮住已有链接更早的右括号。
+    const unmatched =
       openTemplates &&
       stack.some(
         (opening) =>
           opening.type !== "braces" || (opening.start > start && source[opening.start - 1] === "-"),
-      )
-    ) {
-      const first = stack[0]!;
-      const from =
-        first.type === "braces" && first.start > start && source[first.start - 1] === "-"
-          ? first.start - 1
-          : first.start;
-      pairScope(from, end, true);
+      );
+    if (!unparsed && !unmatched) return;
+    recovered ??= new Map();
+    const repair: Recovery = { unparsed, pending: [[start, end]], pairs: recovered };
+    while (repair.pending.length) {
+      const [from, to] = repair.pending.pop()!;
+      pairScope(from, to, true, repair);
     }
   }
   while (scopes.length) {
     const [start, end, mode] = scopes.pop()!;
     if (mode === "gallery") {
       for (const [from, to] of galleryLines(source, start, end)) {
-        if (from < to) pairScope(from, to);
+        if (from < to) pairScope(from, to, true);
       }
-    } else pairScope(start, end);
+    } else {
+      // 引用列表只展开直接定义，须识别外链等整体隐藏的正文范围。
+      pairScope(start, end, !callsOnly || mode === "references");
+    }
   }
-  function nextSeparator(start: number, end: number, delimiter: string, template = false) {
+  function findSeparator(start: number, end: number, delimiter: string, template = false) {
     for (let i = start; i < end;) {
-      const stop = close(i);
+      const stop = template ? originalClose(i) : close(i);
       if (stop !== undefined && stop <= end && !(template && transparent.has(i))) i = stop;
       else if (source.startsWith(delimiter, i) && i + delimiter.length <= end) return i;
       else i++;
@@ -247,33 +315,15 @@ export function createPairs(ctx: Pick<ScanContext, "config" | "source">) {
     return undefined;
   }
 
-  function split(
-    start: number,
-    end: number,
-    delimiter: string,
-    limit = Infinity,
-    template = false,
-  ) {
-    const positions: number[] = [];
-    while (start < end && positions.length < limit) {
-      const pos = nextSeparator(start, end, delimiter, template);
-      if (pos === undefined) break;
-      positions.push(pos);
-      start = pos + delimiter.length;
-    }
-    return positions;
-  }
   return {
     close,
-    lineBreak: (start: number) => lineBreaks?.get(start)?.offset,
+    lineBreak: (start: number) => lineBreaks?.get(start),
     tag(start: number) {
       const pair = closes.get(start);
       return typeof pair === "number" ? undefined : pair;
     },
-    braces: (start: number) => widths.get(start),
-    nextSeparator,
-    split,
-    splitTemplate: (start: number, end: number, delimiter: string, limit?: number) =>
-      split(start, end, delimiter, limit, true),
+    braces,
+    nextSeparator: findSeparator,
+    templateContext,
   };
 }

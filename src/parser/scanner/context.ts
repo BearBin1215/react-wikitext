@@ -42,6 +42,10 @@ export interface ScanContext {
   readonly source: string;
   readonly config: ParserConfig;
   readonly pageName?: string;
+  /** 首次比较自链接时解析当前页，null 表示给定页名无效。 */
+  pageTitle?: { namespace: number; name: string } | null;
+  /** 展开预处理仅构造调用、参数字段和原样扩展。 */
+  readonly callsOnly?: boolean;
   /** 外表首次定位内表时记录的结束位置，只在本次扫描内复用。 */
   tableEnds?: Map<number, number>;
   braces(start: number): 2 | 3 | undefined;
@@ -53,12 +57,29 @@ export interface ScanContext {
   tag(start: number): ScannedTag | undefined;
   /** 查找下一个同层分隔符，供逐项消费字段的扫描器使用。 */
   nextSeparator(start: number, end: number, delimiter: string): number | undefined;
-  /** 寻找当前层的分隔符，跳过已配对的内部标记。 */
-  split(start: number, end: number, delimiter: string): number[];
-  /** 按模板预处理规则查找分隔符。 */
-  splitTemplate(start: number, end: number, delimiter: string, limit?: number): number[];
+  /** 标题与字段分隔均使用正文恢复前的配对。 */
+  readonly templateContext: Pick<
+    ScanContext,
+    "source" | "config" | "pageName" | "close" | "braces" | "nextSeparator"
+  >;
   /** 在批量构造字段前检查其必需的最少节点数。 */
   requireNodes(minimum: number): void;
+}
+
+/** 文件选项和调用字段都按同层竖线分隔，各自使用正文或预处理的配对规则。 */
+export function pipeSeparators(
+  ctx: Pick<ScanContext, "nextSeparator">,
+  start: number,
+  end: number,
+): number[] {
+  const positions: number[] = [];
+  while (start < end) {
+    const pos = ctx.nextSeparator(start, end, "|");
+    if (pos === undefined) break;
+    positions.push(pos);
+    start = pos + 1;
+  }
+  return positions;
 }
 
 export function node(

@@ -11,7 +11,7 @@ import {
   isSelfClosingHtml,
   trackBannedTag,
 } from "./html";
-import { normalizeHtmlBlock } from "./html-block";
+import { normalizeHtmlBlock, type BlockRange } from "./html-block";
 import { normalizeTable } from "./tables";
 import {
   enclosingOrigin,
@@ -45,7 +45,7 @@ interface VirtualItem {
   /** 只有子列表的项从子节点推导区间。 */
   range?: { start: number; end: number };
   readonly children: VirtualBlock[];
-  leading?: WikitextNode[];
+  body?: WikitextNode[];
   referencePrefix?: ReferencePrefix;
   trailing?: WikitextNode[];
 }
@@ -53,6 +53,7 @@ interface VirtualItem {
 interface VirtualBlock {
   readonly tag: VirtualBlockTag;
   readonly items: VirtualItem[];
+  node?: WikitextNode;
 }
 
 interface ListResult {
@@ -119,6 +120,7 @@ function lineContent(
   depth: number,
   buildBlocks: NormalizeBlockBuilder,
   removed: readonly RemovedRange[],
+  containers: BlockRange[],
 ): WikitextNode[] {
   const children: WikitextNode[] = [];
   const banned: string[] = [];
@@ -175,11 +177,12 @@ function lineContent(
       }
     }
     if (banned.length === 0 && node.range[0] >= consumed && isBlockHtmlStart(node)) {
-      const result = normalizeHtmlBlock(context, nodes, index, depth, buildBlocks, range.end);
+      const result = normalizeHtmlBlock(context, nodes, index, depth, range.end, containers);
       if (result.endOffset <= range.end) {
         flush(false);
         children.push(result.node);
         consumed = result.closed ? result.endOffset : range.end;
+        index = result.nextIndex - 1;
         continue;
       }
     }
@@ -192,24 +195,11 @@ function lineContent(
   return children;
 }
 
-function buildBlock(
-  context: NormalizeContext,
-  block: VirtualBlock,
-  nodes: readonly SyntaxRecord[],
-  depth: number,
-  buildBlocks: NormalizeBlockBuilder,
-  removed: readonly RemovedRange[],
-): WikitextNode {
-  assertBlockDepth(context, depth);
+function buildBlock(context: NormalizeContext, block: VirtualBlock): WikitextNode {
   const children: WikitextNode[] = block.items.map((item) => {
-    const content: WikitextNode[] = [...(item.leading ?? [])];
-    if (item.range) {
-      content.push(...lineContent(context, nodes, item.range, depth, buildBlocks, removed));
-    }
-    for (const child of item.children) {
-      content.push(buildBlock(context, child, nodes, depth + 1, buildBlocks, removed));
-    }
-    content.push(...(item.trailing ?? []));
+    const content = item.body ?? [];
+    for (const child of item.children) content.push(child.node!);
+    if (item.trailing) content.push(...item.trailing);
     // 行范围保留空项的插入点和未裁剪的空白，子列表与附属注释也属于该项。
     const origin = enclosingOrigin(
       content,
@@ -257,17 +247,18 @@ export function normalizeList(
   lines: EffectiveLines,
   limit: number,
   blockDepth: number,
+  containers: BlockRange[],
 ): ListResult {
   const { removed } = lines;
   const collected: ListLine[] = [];
   let pendingComments: SyntaxRecord[] = [];
   let endOffset = node.range[0];
   for (let offset = endOffset; offset < limit;) {
-    const line = lines.at(offset);
+    const line = lines.at(offset, limit);
     const { listPrefix, listStart, contentStart, table } = line;
     // 表格缩进自成一组，结束标记同行的后缀仍属于最内层 dd。
     if (table && collected.length > 0) break;
-    const end = table ? lines.at(table.range[1]).end : line.end;
+    const end = table ? lines.at(table.range[1], limit).end : line.end;
     offset = Math.min(end + 1, limit);
     if (line.commentOnly) {
       // 只有下一个列表项确实存在时才消费中间的注释行。
@@ -292,8 +283,21 @@ export function normalizeList(
   }
 
   const roots: VirtualBlock[] = [];
+  const blocks: VirtualBlock[] = [];
   // 前缀深度用于比较源码，栈只保存仍然打开的实际列表。嵌套释义可能先于前缀回退而闭合。
   const stack: Array<{ level: number; block: VirtualBlock; item: VirtualItem }> = [];
+  const addContent = (item: VirtualItem, start: number, end: number): void => {
+    item.range = { start, end };
+    item.body = lineContent(
+      context,
+      nodes,
+      item.range,
+      blockDepth + stack.length - 1,
+      buildBlocks,
+      removed,
+      containers,
+    );
+  };
   let previousPrefix = "";
   let openTerm = -1;
 
@@ -323,6 +327,7 @@ export function normalizeList(
       };
       if (level !== undefined) {
         const block: VirtualBlock = { tag, items: [item] };
+        blocks.push(block);
         (stack.at(-1)?.item.children ?? roots).push(block);
         stack.push({ level, block, item });
       } else {
@@ -341,7 +346,7 @@ export function normalizeList(
       append(char, level);
       if (char !== ";" || firstItem || !separator) return;
       firstItem = stack.at(-1)!.item;
-      firstItem.range = { start: contentStart, end: separator[0] };
+      addContent(firstItem, contentStart, separator[0]);
       if (line.referencePrefix) {
         let [left, right] = separator;
         while (left > contentStart && /[ \t]/u.test(context.source[left - 1]!)) left--;
@@ -361,10 +366,12 @@ export function normalizeList(
       }
     }
     const lastItem = stack.at(-1)!.item;
-    lastItem.range = { start: contentStart, end: line.end };
+    addContent(lastItem, contentStart, line.end);
     if (line.leading.length > 0) {
       const head = firstItem ?? lastItem;
-      head.leading = normalizeInlineSyntax(context, line.leading, { depth: blockDepth, limit });
+      head.body = normalizeInlineSyntax(context, line.leading, { depth: blockDepth, limit }).concat(
+        head.body!,
+      );
       if (line.referencePrefix) {
         head.referencePrefix = {
           prefix: line.referencePrefix,
@@ -382,10 +389,10 @@ export function normalizeList(
     previousPrefix = normalizedPrefix;
   }
 
-  return {
-    nodes: roots.map((block) =>
-      buildBlock(context, block, nodes, blockDepth, buildBlocks, removed),
-    ),
-    endOffset,
-  };
+  // 列表按源码顺序创建，倒序装配时子列表已就绪，可直接归并来源，避免深层递归。
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const block = blocks[i]!;
+    block.node = buildBlock(context, block);
+  }
+  return { nodes: roots.map((block) => block.node!), endOffset };
 }

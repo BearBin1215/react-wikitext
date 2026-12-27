@@ -1,7 +1,8 @@
 import { decodeHTMLStrict } from "entities";
 import { WikitextExpandError, type WikitextExpandErrorCode } from "../core/errors";
 import type { WikitextDiagnostic } from "../core/diagnostic";
-import type { WikitextSyntaxNode, WikitextSyntaxRoot } from "../syntax/model";
+import type { SyntaxRecord, SyntaxRootRecord } from "../syntax/model";
+import type { Preprocessor } from "../syntax/preprocess";
 import { sourceGraphOverflow } from "../core/source/graph";
 import {
   OutputBuffer,
@@ -39,13 +40,14 @@ import {
   urlEncode,
 } from "./functions";
 import { evaluationNodes, findChild, needsEvaluation, isRawExtension } from "./syntax";
+import { advance, type Task } from "./task";
 import { comparisonValue, equalValues, switchBranch } from "./switch";
 
-/** 规范化后的模板程序包含有效正文与语法树。 */
+/** 嵌入过滤后的正文与预处理调用结构。 */
 export interface TemplateProgram {
   /** 有效正文文本源（include 过滤后的 LF 文本）。 */
   readonly source: WikitextTextSource;
-  readonly syntax: WikitextSyntaxRoot;
+  readonly syntax: SyntaxRootRecord;
 }
 
 /** 求值调用记录；装配阶段由 `WikitextInvocation.outputs` 补齐它在展开结果中的出现位置。 */
@@ -85,6 +87,8 @@ interface EvaluateContext {
     | undefined;
   /** 把动态标题文本规范化为模板标题。 */
   readonly normalizeTitle: (text: string, pageName: string) => string | undefined;
+  readonly siteTitle: Preprocessor["normalizeTitle"] | undefined;
+  readonly scannedCalls: boolean;
   readonly reportDiagnostic: (diagnostic: WikitextDiagnostic) => void;
   readonly maxDepth: number;
   readonly maxInvocations: number;
@@ -97,7 +101,7 @@ interface EvaluateContext {
 /** 只有实际依赖待获取模板的表达式需要延后求值。 */
 const PENDING_OUTPUT: WikitextOutput = { ...EMPTY_OUTPUT, unresolved: "pending" };
 
-/** 调度器按模板需求决定是否重试。最后一轮的 partial 表示仍有保留调用或可见错误。 */
+/** 需求清空时，输出、调用与诊断均已按源码顺序提交。 */
 interface Evaluation {
   readonly demands: ReadonlyMap<string, TemplateDemand>;
   readonly output: WikitextOutput;
@@ -105,16 +109,22 @@ interface Evaluation {
   readonly partial: boolean;
 }
 
+/** 探测未超限时，调用数与新增记录数相等。 */
+interface ProbeCost {
+  calls: number;
+  length: number;
+}
+
 interface Binding {
   readonly key?: string;
-  readonly keyNode?: WikitextSyntaxNode;
-  readonly valueNode: WikitextSyntaxNode;
+  readonly keyNode?: SyntaxRecord;
+  readonly valueNode: SyntaxRecord;
   readonly caller: Frame;
   readonly trim: boolean;
 }
 
 interface ArgumentSlot {
-  readonly node: WikitextSyntaxNode;
+  readonly node: SyntaxRecord;
   readonly frame: Frame;
   readonly trim: boolean;
   cached?: WikitextOutput;
@@ -130,7 +140,7 @@ interface ArgumentScope {
 // MediaWiki 在调用方作用域内复用无参模板的展开结果。这里仅复用原文身份，调用记录仍逐次生成。
 class RawScope {
   private children?: Map<string, RawScope>;
-  private ids?: Map<WikitextSyntaxNode, symbol>;
+  private ids?: Map<SyntaxRecord, symbol>;
 
   child(title: string): RawScope {
     this.children ??= new Map();
@@ -139,7 +149,7 @@ class RawScope {
     return scope;
   }
 
-  id(node: WikitextSyntaxNode): symbol {
+  id(node: SyntaxRecord): symbol {
     this.ids ??= new Map();
     const id = this.ids.get(node) ?? Symbol();
     this.ids.set(node, id);
@@ -154,7 +164,7 @@ interface Frame {
   /** 词法模板祖先路径；循环检测只看这条路径。 */
   readonly ancestors: readonly string[];
   readonly scopeId: string;
-  /** 当前 frame 的调用方参数绑定；只有模板 frame 提供。 */
+  /** 仅带实参的模板需要绑定与值缓存。 */
   readonly args?: ArgumentScope;
 }
 
@@ -228,20 +238,21 @@ function implicitNewline(output: WikitextOutput, previousChar: string, heading: 
   return first !== undefined && (":;#*".includes(first) || (heading && first === "="));
 }
 
-function stringProp(node: WikitextSyntaxNode, key: string): string | undefined {
+function stringProp(node: SyntaxRecord, key: string): string | undefined {
   const value = node.props[key];
   return typeof value === "string" ? value : undefined;
 }
 
 /**
- * 在不可变 frame 上求值模板与解析器函数。
- *
- * 求值是同步的：需要尚未编译的模板时记录需求并推迟本轮，由调度器统一获取后
- * 重新求值。这样任务顺序、预算分配与输出都不依赖网络返回顺序。
+ * 按源码顺序提交调用。等待模板时停在缺失的调用点，用后续独立调用补齐本批请求。
+ * 探测产生的调用编号、预算和参数缓存不能提交，前面的模板仍可能消耗任意额度。
  */
 export class Evaluator {
   private readonly demands = new Map<string, TemplateDemand>();
   private readonly invocations: InvocationDraft[] = [];
+  private readonly stack: Task<WikitextOutput>[] = [];
+  private readonly lookahead: ((() => void) | undefined)[] = [];
+  private probe?: { count: number; undo: (() => void)[] };
   private invocationsUsed = 0;
   private remainingLength: number;
   private partial = false;
@@ -251,24 +262,58 @@ export class Evaluator {
     this.remainingLength = context.maxLength;
   }
 
-  /** 求值整份文档。 */
-  evaluate(source: WikitextSyntaxRoot, textSource: WikitextTextSource): Evaluation {
-    const frame: Frame = {
-      source: textSource,
-      ancestors: [],
-      scopeId: "scope:root",
-      rawScope: new RawScope(),
-    };
-    const output = this.evaluateContent(source, frame, { depth: 0 }, "");
+  /** 每次调用推进到下一批需求或最终输出。 */
+  evaluate(source: SyntaxRootRecord, textSource: WikitextTextSource): Evaluation {
+    this.demands.clear();
+    if (!this.stack.length)
+      this.stack.push(
+        this.evaluateContent(
+          source,
+          {
+            source: textSource,
+            ancestors: [],
+            scopeId: "scope:root",
+            rawScope: new RawScope(),
+          },
+          { depth: 0 },
+          "",
+        ),
+      );
+    const output = advance(this.stack);
+    if (!output && this.lookahead.length) {
+      const { invocationsUsed, remainingLength, partial } = this;
+      this.probe = { count: this.invocations.length, undo: [] };
+      // 由内向外，每个暂停的调用或字段只探测一次后续内容。已探测的位置也阻止重复检查外层。
+      try {
+        for (let i = this.lookahead.length - 1; i >= 0; i--) {
+          const check = this.lookahead[i];
+          if (!check || this.probeExhausted()) break;
+          this.lookahead[i] = undefined;
+          check();
+        }
+      } catch (error) {
+        // 前面的调用可能消耗额度或缓存实参。只有按顺序求值时才知道最终的分支、深度和记录数。
+        if (
+          !(error instanceof WikitextExpandError) ||
+          (error.code !== "SOURCE_GRAPH_TOO_LARGE" && error.code !== "EXPANSION_BUDGET_EXCEEDED")
+        )
+          throw error;
+      }
+      for (const reset of this.probe.undo) reset();
+      this.invocationsUsed = invocationsUsed;
+      this.remainingLength = remainingLength;
+      this.partial = partial;
+      this.probe = undefined;
+    }
     return {
-      output,
+      output: output ?? PENDING_OUTPUT,
       demands: this.demands,
       invocations: this.invocations,
       partial: this.partial,
     };
   }
 
-  private span(frame: Frame, node: WikitextSyntaxNode): WikitextSourceSpan {
+  private span(frame: Frame, node: SyntaxRecord): WikitextSourceSpan {
     return this.callSpan(frame, node.range[0], node.range[1]);
   }
 
@@ -285,6 +330,7 @@ export class Evaluator {
       readonly templateTitle?: string;
     },
   ): void {
+    if (this.probe) return;
     this.context.reportDiagnostic({
       code,
       stage: "expand",
@@ -302,7 +348,7 @@ export class Evaluator {
     message: string,
     draft: InvocationDraft,
     frame: Frame,
-    node: WikitextSyntaxNode,
+    node: SyntaxRecord,
     templateTitle?: string,
     cause?: unknown,
   ): WikitextOutput {
@@ -333,16 +379,16 @@ export class Evaluator {
     message: string,
     draft: InvocationDraft,
     frame: Frame,
-    node: WikitextSyntaxNode,
+    node: SyntaxRecord,
   ): WikitextOutput {
-    draft.status = "preserved";
-    draft.reason = diagnosticCode;
-    this.partial = true;
-    if (this.context.failureMode === "throw") {
+    if (this.probe || this.context.failureMode === "throw") {
       throw new WikitextExpandError("EXPANSION_BUDGET_EXCEEDED", message, {
         location: this.span(frame, node),
       });
     }
+    draft.status = "preserved";
+    draft.reason = diagnosticCode;
+    this.partial = true;
     if (!this.budgetDiagnosed) {
       this.budgetDiagnosed = true;
       this.diagnose(diagnosticCode, message, this.span(frame, node), {
@@ -352,33 +398,53 @@ export class Evaluator {
     return tagInvocation(this.preserve(frame, node), draft.id, this.context.maxSegments);
   }
 
-  private preserve(frame: Frame, node: WikitextSyntaxNode): WikitextOutput {
+  private preserve(frame: Frame, node: SyntaxRecord): WikitextOutput {
     return {
       ...this.literal(frame, node.range[0], node.range[1]),
       unresolved: "preserved",
     };
   }
 
-  private evaluateContent(
-    node: WikitextSyntaxNode | WikitextSyntaxRoot,
+  private *evaluateContent(
+    node: SyntaxRecord,
     frame: Frame,
     context: CallContext,
     previousChar: string,
-  ): WikitextOutput {
+  ): Task<WikitextOutput> {
     const [start, end] = node.range;
     if (!node.children.length) return this.literal(frame, start, end);
     const parts = new OutputBuffer(this.context.maxSegments);
     let cursor = start;
     let previous = previousChar;
-    for (const child of evaluationNodes(this.context.extensions, node)) {
+    const children = Array.from(evaluationNodes(this.context.extensions, node));
+    // 当前内容已选中，除原文标签外，每个直接调用都必须有记录，即使超限后保留原文。
+    const available = this.context.maxInvocationRecords - this.invocations.length;
+    if (
+      !this.probe &&
+      children.length > available &&
+      children.filter((child) => child.type !== "ext").length > available
+    )
+      throw sourceGraphOverflow("invocation", this.context.maxInvocationRecords);
+    let i = 0;
+    const lookahead =
+      !this.probe && children.length > 1
+        ? () => this.probeSiblings(children, i + 1, frame, context, previous)
+        : undefined;
+    for (; i < children.length; i++) {
+      if (this.probe && this.probeExhausted()) return PENDING_OUTPUT;
+      const child = children[i]!;
       if (child.range[0] > cursor) {
         parts.append(this.literal(frame, cursor, child.range[0]));
         previous = frame.source.text[child.range[0] - 1]!;
       }
-      const output =
-        child.type === "ext"
-          ? this.literal(frame, child.range[0], child.range[1], frame.rawScope.id(child))
-          : this.evaluateCall(child, frame, context, previous);
+      let output: WikitextOutput;
+      if (child.type === "ext") {
+        output = this.literal(frame, child.range[0], child.range[1], frame.rawScope.id(child));
+      } else {
+        if (lookahead) this.lookahead.push(lookahead);
+        output = yield this.evaluateCall(child, frame, context, previous);
+        if (lookahead) this.lookahead.pop();
+      }
       parts.append(output);
       const last = output.pieces.at(-1);
       if (last && last.text) {
@@ -392,6 +458,66 @@ export class Evaluator {
     return parts;
   }
 
+  /** 剩余额度和诊断由正式求值确认。没有调用额度时停止收集后续请求。 */
+  private probeExhausted(): boolean {
+    return this.invocationsUsed >= this.context.maxInvocations;
+  }
+
+  private reuseProbe(cost: ProbeCost): boolean {
+    const probe = this.probe!;
+    if (
+      this.invocationsUsed + cost.calls > this.context.maxInvocations ||
+      probe.count + cost.calls > this.context.maxInvocationRecords ||
+      this.remainingLength < cost.length
+    )
+      return false;
+    this.invocationsUsed += cost.calls;
+    probe.count += cost.calls;
+    this.remainingLength -= cost.length;
+    return true;
+  }
+
+  /** 同轮中，正文里连续相同的模板只需探测一次。不得复用调用记录、参数值或实际输出。 */
+  private probeSiblings(
+    children: readonly SyntaxRecord[],
+    start: number,
+    frame: Frame,
+    context: CallContext,
+    previous: string,
+  ): void {
+    const source = frame.source.text;
+    const probe = this.probe!;
+    let repeat: (ProbeCost & { text: string; before: string; after: string }) | undefined;
+    for (let i = start; i < children.length && !this.probeExhausted(); i++) {
+      const node = children[i]!;
+      if (node.range[0] > children[i - 1]!.range[1]) previous = source[node.range[0] - 1]!;
+      if (node.type === "ext") {
+        previous = source[node.range[1] - 1]!;
+        continue;
+      }
+      // 未绑定实参时，内置解析器识别的同文模板可复用本次探测成本。
+      const text =
+        !frame.args && this.context.scannedCalls && node.type === "template"
+          ? source.slice(...node.range)
+          : undefined;
+      if (repeat && repeat.text === text && repeat.before === previous && this.reuseProbe(repeat)) {
+        previous = repeat.after;
+        continue;
+      }
+      const before = previous;
+      const used = this.invocationsUsed;
+      const count = probe.count;
+      const remaining = this.remainingLength;
+      const result = advance([this.evaluateCall(node, frame, context, previous)])!;
+      previous = result.pieces.at(-1)?.text.slice(-1) ?? previous;
+      const calls = this.invocationsUsed - used;
+      repeat =
+        text && calls === probe.count - count && this.remainingLength >= 0
+          ? { text, before, after: previous, calls, length: remaining - this.remainingLength }
+          : undefined;
+    }
+  }
+
   private literal(frame: Frame, start: number, end: number, rawId?: symbol): WikitextOutput {
     if (end <= start) {
       return EMPTY_OUTPUT;
@@ -403,13 +529,9 @@ export class Evaluator {
     );
   }
 
-  private evaluateCall(
-    node: WikitextSyntaxNode,
-    frame: Frame,
-    context: CallContext,
-    previousChar: string,
-  ): WikitextOutput {
-    if (this.invocations.length >= this.context.maxInvocationRecords) {
+  private beginCall(node: SyntaxRecord, frame: Frame, context: CallContext): InvocationDraft {
+    const count = this.probe?.count ?? this.invocations.length;
+    if (count >= this.context.maxInvocationRecords) {
       throw sourceGraphOverflow("invocation", this.context.maxInvocationRecords);
     }
     const kind: WikitextInvocationKind =
@@ -419,7 +541,7 @@ export class Evaluator {
           ? "parserFunction"
           : "argument";
     const draft: InvocationDraft = {
-      id: `call-${this.invocations.length + 1}`,
+      id: `call-${count + 1}`,
       kind,
       name: stringProp(node, "name") ?? "",
       scopeId: frame.scopeId,
@@ -429,8 +551,18 @@ export class Evaluator {
       end: node.range[1],
       status: "expanded",
     };
-    this.invocations.push(draft);
+    if (this.probe) this.probe.count++;
+    else this.invocations.push(draft);
+    return draft;
+  }
 
+  private *evaluateCall(
+    node: SyntaxRecord,
+    frame: Frame,
+    context: CallContext,
+    previousChar: string,
+  ): Task<WikitextOutput> {
+    const draft = this.beginCall(node, frame, context);
     const depth = context.depth + 1;
     if (depth > this.context.maxDepth) {
       return this.budgetFailure(
@@ -455,10 +587,10 @@ export class Evaluator {
     const inner: CallContext = { depth, parentInvocationId: draft.id };
     const raw =
       node.type === "template"
-        ? this.evaluateTemplate(node, frame, draft, inner)
+        ? yield* this.evaluateTemplate(node, frame, draft, inner)
         : node.type === "magic-word"
-          ? this.evaluateMagicWord(node, frame, draft, inner)
-          : this.evaluateArgument(node, frame, draft, inner, previousChar);
+          ? yield* this.evaluateMagicWord(node, frame, draft, inner)
+          : yield* this.evaluateArgument(node, frame, draft, inner, previousChar);
 
     if (raw?.unresolved === "pending") return PENDING_OUTPUT;
     let length = raw?.length ?? 0;
@@ -469,7 +601,7 @@ export class Evaluator {
       implicitNewline(raw, previousChar, node.type === "template");
     if (prependNewline) length++;
     if (!raw || length > this.remainingLength) {
-      // 提前拒绝和生成后超限都耗尽本轮预算。保留的调用原文仍受整页硬上限约束。
+      // 提前拒绝和生成后超限都耗尽剩余预算。保留的调用原文仍受整页硬上限约束。
       this.remainingLength = -1;
       return this.budgetFailure(
         "LENGTH_BUDGET_EXCEEDED",
@@ -492,12 +624,12 @@ export class Evaluator {
     return tagInvocation(output, draft.id, maxSegments);
   }
 
-  private evaluateTemplate(
-    node: WikitextSyntaxNode,
+  private *evaluateTemplate(
+    node: SyntaxRecord,
     frame: Frame,
     draft: InvocationDraft,
     context: CallContext,
-  ): WikitextOutput {
+  ): Task<WikitextOutput> {
     const modifier = stringProp(node, "modifier") ?? "";
     if (modifier) {
       return this.recover(
@@ -509,7 +641,7 @@ export class Evaluator {
       );
     }
 
-    const name = this.resolveTemplateName(node, frame, context);
+    const name = yield* this.resolveTemplateName(node, frame, context);
     if (name === "pending") return PENDING_OUTPUT;
     if (name === "preserved") {
       return this.recover(
@@ -544,8 +676,8 @@ export class Evaluator {
       );
     }
 
-    const program = this.context.program(title);
-    if (!program) {
+    let program = this.context.program(title);
+    while (!program) {
       const failure = this.context.failure(title);
       if (failure) {
         return this.recover(
@@ -564,31 +696,30 @@ export class Evaluator {
           ...(frame.title === undefined ? {} : { callerTitle: frame.title }),
         });
       }
-      return PENDING_OUTPUT;
+      if (this.probe) return PENDING_OUTPUT;
+      yield undefined;
+      program = this.context.program(title);
     }
 
-    const args: ArgumentScope = {
-      bindings: this.buildBindings(node, frame),
-      slots: new Map(),
-      names: new ArgumentKeys(),
-      keys: "unread",
-    };
+    const bindings = this.buildBindings(node, frame);
     const templateFrame: Frame = {
       source: program.source,
       title,
       ancestors: [...frame.ancestors, title],
       scopeId: `scope:${draft.id}`,
-      rawScope: args.bindings.length ? new RawScope() : frame.rawScope.child(title),
-      args,
+      rawScope: bindings.length ? new RawScope() : frame.rawScope.child(title),
+      ...(bindings.length
+        ? { args: { bindings, slots: new Map(), names: new ArgumentKeys(), keys: "unread" } }
+        : {}),
     };
-    return this.evaluateContent(program.syntax, templateFrame, context, "");
+    return yield* this.evaluateContent(program.syntax, templateFrame, context, "");
   }
 
-  private resolveTemplateName(
-    node: WikitextSyntaxNode,
+  private *resolveTemplateName(
+    node: SyntaxRecord,
     frame: Frame,
     context: CallContext,
-  ): { text: string; title?: string } | "pending" | "preserved" {
+  ): Task<{ text: string; title?: string } | "pending" | "preserved"> {
     const nameNode = findChild(node, "template-name");
     if (!nameNode) {
       return { text: "" };
@@ -602,7 +733,7 @@ export class Evaluator {
       const title = parsed === undefined ? text : parsed;
       return { text, ...(title ? { title } : {}) };
     }
-    const evaluated = this.evaluateContent(nameNode, frame, context, "");
+    const evaluated = yield* this.evaluateContent(nameNode, frame, context, "");
     if (evaluated.unresolved) return evaluated.unresolved;
     const text = plainText(evaluated, true).trim();
     if (!text) {
@@ -612,7 +743,7 @@ export class Evaluator {
     return { text, ...(title ? { title } : {}) };
   }
 
-  private buildBindings(node: WikitextSyntaxNode, caller: Frame): Binding[] {
+  private buildBindings(node: SyntaxRecord, caller: Frame): Binding[] {
     const bindings: Binding[] = [];
     let anonymous = 0;
     for (const parameter of node.children) {
@@ -621,7 +752,7 @@ export class Evaluator {
       }
       const anonymousParam = parameter.props.anon === true;
       let key: string | undefined;
-      let keyNode: WikitextSyntaxNode | undefined;
+      let keyNode: SyntaxRecord | undefined;
       if (anonymousParam) {
         anonymous++;
         key = stringProp(parameter, "name") ?? String(anonymous);
@@ -653,26 +784,62 @@ export class Evaluator {
     return bindings;
   }
 
+  /** 只合批已确定要读取的字段。等待一个字段时，后续字段的结果仍须按顺序重新确认。 */
+  private *readField(
+    fields: readonly (SyntaxRecord | undefined)[],
+    index: number,
+    end: number,
+    frame: Frame,
+    context: CallContext,
+  ): Task<WikitextOutput> {
+    const node = fields[index];
+    if (!node) return EMPTY_OUTPUT;
+    const lookahead = !this.probe && index + 1 < end;
+    if (lookahead)
+      this.lookahead.push(() => {
+        for (let i = index + 1; i < end && !this.probeExhausted(); i++) {
+          const sibling = fields[i];
+          if (sibling) advance([this.evaluateContent(sibling, frame, context, "")]);
+        }
+      });
+    const value = yield* this.evaluateContent(node, frame, context, "");
+    if (lookahead) this.lookahead.pop();
+    return value;
+  }
+
   /** 参数名在首次读取时才求值，未使用的模板参数不触发解析。 */
-  private resolveArgument(
+  private *resolveArgument(
     frame: Frame,
     keyToRead: ArgumentKey,
     draft: InvocationDraft,
     context: CallContext,
-  ): ArgumentSlot | "pending" | undefined {
+  ): Task<ArgumentSlot | "pending" | undefined> {
     const args = frame.args;
     if (!args) {
       return undefined;
     }
     if (args.keys === "unread") {
-      args.keys = "resolved";
-      for (const binding of args.bindings) {
+      this.probe?.undo.push(() => {
+        args.keys = "unread";
+        args.slots.clear();
+      });
+      args.keys = "pending";
+      let pending = false;
+      let keys: (SyntaxRecord | undefined)[] | undefined;
+      for (const [index, binding] of args.bindings.entries()) {
         let key: ArgumentKey | undefined = binding.key;
         if (binding.keyNode) {
-          const evaluated = this.evaluateContent(binding.keyNode, binding.caller, context, "");
+          keys ??= args.bindings.map((item) => item.keyNode);
+          const evaluated = yield* this.readField(
+            keys,
+            index,
+            keys.length,
+            binding.caller,
+            context,
+          );
           if (evaluated.unresolved === "pending") {
             // 键名可能覆盖任何已绑定的参数，不能提前读取旧值或默认值。
-            args.keys = "pending";
+            pending = true;
             continue;
           }
           if (evaluated.unresolved) {
@@ -696,22 +863,23 @@ export class Evaluator {
           });
         }
       }
+      if (!pending) args.keys = "resolved";
     }
     return args.keys === "pending" ? "pending" : args.slots.get(keyToRead);
   }
 
-  private evaluateArgument(
-    node: WikitextSyntaxNode,
+  private *evaluateArgument(
+    node: SyntaxRecord,
     frame: Frame,
     draft: InvocationDraft,
     context: CallContext,
     previousChar: string,
-  ): WikitextOutput {
+  ): Task<WikitextOutput> {
     const nameNode = findChild(node, "arg-name");
     let key: ArgumentKey = "";
     if (nameNode) {
       if (needsEvaluation(this.context.extensions, nameNode)) {
-        const evaluated = this.evaluateContent(nameNode, frame, context, "");
+        const evaluated = yield* this.evaluateContent(nameNode, frame, context, "");
         if (evaluated.unresolved === "pending") return PENDING_OUTPUT;
         if (evaluated.unresolved) {
           return this.recover(
@@ -733,11 +901,20 @@ export class Evaluator {
       }
     }
 
-    const slot = this.resolveArgument(frame, key, draft, context);
+    const slot = yield* this.resolveArgument(frame, key, draft, context);
     if (slot === "pending") return PENDING_OUTPUT;
     if (slot) {
       if (!slot.cached) {
-        const value = this.evaluateContent(slot.node, slot.frame, context, ARGUMENT_PREVIOUS_CHAR);
+        this.probe?.undo.push(() => {
+          delete slot.cached;
+        });
+        slot.cached = PENDING_OUTPUT;
+        const value = yield* this.evaluateContent(
+          slot.node,
+          slot.frame,
+          context,
+          ARGUMENT_PREVIOUS_CHAR,
+        );
         slot.cached = slot.trim ? trimOutput(value) : value;
       }
       return slot.cached;
@@ -745,7 +922,7 @@ export class Evaluator {
 
     const defaultNode = findChild(node, "arg-default");
     if (defaultNode) {
-      return this.evaluateContent(defaultNode, frame, context, previousChar);
+      return yield* this.evaluateContent(defaultNode, frame, context, previousChar);
     }
     // 既没有实参也没有默认值：原文保留，整次编译标记为 partial。
     draft.status = "preserved";
@@ -755,12 +932,12 @@ export class Evaluator {
   }
 
   /** 参数求值也会消耗额度。函数在生成结果前检查剩余额度，超限时返回 undefined。 */
-  private evaluateMagicWord(
-    node: WikitextSyntaxNode,
+  private *evaluateMagicWord(
+    node: SyntaxRecord,
     frame: Frame,
     draft: InvocationDraft,
     context: CallContext,
-  ): WikitextOutput | undefined {
+  ): Task<WikitextOutput | undefined> {
     const name = (stringProp(node, "name") ?? "").toLowerCase();
     const modifier = stringProp(node, "modifier") ?? "";
     draft.name = name;
@@ -791,39 +968,35 @@ export class Evaluator {
 
     const anchor = this.span(frame, node);
     const params = node.children.filter((child) => child.type === "parameter");
-    const values = new Map<WikitextSyntaxNode, WikitextOutput>();
     let pending = false;
-    const read = (param: WikitextSyntaxNode | undefined): WikitextOutput => {
-      if (!param) {
-        return EMPTY_OUTPUT;
-      }
-      const cached = values.get(param);
-      if (cached) {
-        return cached;
-      }
-      const output = this.evaluateContent(param, frame, context, "");
+    const evaluate = this.evaluateContent.bind(this);
+    function* read(param: SyntaxRecord | undefined): Task<WikitextOutput> {
+      if (!param) return EMPTY_OUTPUT;
+      const output = yield* evaluate(param, frame, context, "");
       pending ||= output.unresolved === "pending";
-      values.set(param, output);
       return output;
-    };
-    const readValue = (param: WikitextSyntaxNode | undefined): WikitextOutput =>
-      trimOutput(read(param));
-    const readComparison = (param: WikitextSyntaxNode | undefined) => {
-      const output = read(param);
+    }
+    function* readValue(param: SyntaxRecord | undefined) {
+      return trimOutput(yield* read(param));
+    }
+    function* readComparison(param: SyntaxRecord | undefined) {
+      const output = yield* read(param);
       return output.unresolved ? undefined : comparisonValue(output);
-    };
-    const readArg = (index: number): string | undefined => {
-      const output = read(params[index]);
+    }
+    const readField = this.readField.bind(this);
+    function* readArg(index: number, groupEnd?: number) {
+      const output = groupEnd
+        ? yield* readField(params, index, groupEnd, frame, context)
+        : yield* read(params[index]);
+      pending ||= output.unresolved === "pending";
       return output.unresolved ? undefined : trimAscii(plainText(output));
-    };
-    const readNumberArg = (index: number): number | undefined => {
-      const text = readArg(index);
-      if (text === undefined) {
-        return undefined;
-      }
+    }
+    function* readNumberArg(index: number, groupEnd?: number) {
+      const text = yield* readArg(index, groupEnd);
+      if (text === undefined) return undefined;
       const value = Number.parseInt(text, 10);
       return Number.isFinite(value) ? value : 0;
-    };
+    }
     const dependency = (): WikitextOutput =>
       pending
         ? PENDING_OUTPUT
@@ -839,47 +1012,47 @@ export class Evaluator {
       if (params.length <= 1) {
         return EMPTY_OUTPUT;
       }
-      const condition = read(params[0]);
+      const condition = yield* read(params[0]);
       if (condition.unresolved) {
         return dependency();
       }
       const nonempty =
         condition.pieces.some((piece) => piece.rawId) || !isBlankAscii(plainText(condition));
-      return readValue(nonempty ? params[1] : params[2]);
+      return yield* readValue(nonempty ? params[1] : params[2]);
     }
 
     if (name === "ifeq") {
       if (params.length < 3) {
         return EMPTY_OUTPUT;
       }
-      const left = readComparison(params[0]);
+      const left = yield* readComparison(params[0]);
       if (left === undefined) {
         return dependency();
       }
-      const right = readComparison(params[1]);
+      const right = yield* readComparison(params[1]);
       if (right === undefined) {
         return dependency();
       }
       const branch = equalValues(left, right) ? params[2] : params[3];
-      return readValue(branch);
+      return yield* readValue(branch);
     }
 
     if (name === "iferror") {
-      const condition = readValue(params[0]);
+      const condition = yield* readValue(params[0]);
       if (condition.unresolved) {
         return dependency();
       }
       if (isErrorOutput(decodeHTMLStrict(plainText(condition)))) {
-        return readValue(params[1]);
+        return yield* readValue(params[1]);
       }
       if (params.length >= 3) {
-        return readValue(params[2]);
+        return yield* readValue(params[2]);
       }
       return condition;
     }
 
     if (name === "expr" || name === "ifexpr") {
-      const expression = read(params[0]);
+      const expression = yield* read(params[0]);
       if (expression.unresolved) return dependency();
       const text = trimAscii(plainText(expression, true));
       const value = evaluateExpression(decodeHTMLStrict(text));
@@ -893,11 +1066,11 @@ export class Evaluator {
       }
       if (name === "expr") return generatedOutput(value);
       const branch = Number(value) !== 0 ? params[1] : params[2];
-      return readValue(branch);
+      return yield* readValue(branch);
     }
 
     if (name === "len") {
-      const text = readArg(0);
+      const text = yield* readArg(0);
       if (text === undefined) {
         return dependency();
       }
@@ -905,15 +1078,15 @@ export class Evaluator {
     }
 
     if (name === "sub") {
-      const text = readArg(0);
+      const text = yield* readArg(0);
       if (text === undefined) {
         return dependency();
       }
-      const start = readNumberArg(1);
+      const start = yield* readNumberArg(1);
       if (start === undefined) {
         return dependency();
       }
-      const lengthText = readArg(2);
+      const lengthText = yield* readArg(2);
       if (lengthText === undefined) {
         return dependency();
       }
@@ -928,13 +1101,13 @@ export class Evaluator {
     }
 
     if (name === "replace") {
-      const text = readArg(0);
-      const from = readArg(1);
-      const to = readArg(2);
+      const text = yield* readArg(0, 3);
+      const from = yield* readArg(1, 3);
+      const to = yield* readArg(2);
       if (text === undefined || from === undefined || to === undefined) {
         return dependency();
       }
-      const limitText = readArg(3);
+      const limitText = yield* readArg(3);
       if (limitText === undefined) return dependency();
       const limit = limitText ? Number.parseInt(limitText, 10) : -1;
       const output = replaceText(
@@ -948,23 +1121,23 @@ export class Evaluator {
     }
 
     if (name === "titleparts") {
-      const text = readArg(0);
+      const text = yield* readArg(0);
       if (text === undefined) {
         return dependency();
       }
-      const count = readNumberArg(1);
-      const first = readNumberArg(2);
+      const count = yield* readNumberArg(1, 3);
+      const first = yield* readNumberArg(2);
       if (count === undefined || first === undefined) return dependency();
-      return generatedOutput(titleParts(text, count, first));
+      return generatedOutput(titleParts(text, count, first, this.context.siteTitle));
     }
 
     if (name === "padleft" || name === "padright") {
-      const text = readArg(0);
+      const text = yield* readArg(0);
       if (text === undefined) {
         return dependency();
       }
-      const length = readNumberArg(1);
-      const padding = readArg(2);
+      const length = yield* readNumberArg(1, 3);
+      const padding = yield* readArg(2);
       if (length === undefined || padding === undefined) return dependency();
       const output = pad(
         text,
@@ -977,12 +1150,21 @@ export class Evaluator {
     }
 
     if (name === "urlencode" || name === "urldecode") {
-      const text = readArg(0);
+      const text = yield* readArg(0);
       if (text === undefined) {
         return dependency();
       }
       if (name === "urldecode") return generatedOutput(urlDecode(text));
-      const encoded = urlEncode(text, this.remainingLength);
+      const mode = yield* readArg(1);
+      if (mode === undefined) return dependency();
+      const field = findChild(node, "magic-word-name");
+      const alias =
+        !params[1] &&
+        field &&
+        stripComments(frame.source.text.slice(...field.range))
+          .trimStart()
+          .startsWith("#");
+      const encoded = urlEncode(text, this.remainingLength, alias ? undefined : mode.toUpperCase());
       if (encoded === undefined) return undefined;
       return encoded === null
         ? this.recover(
@@ -1002,7 +1184,7 @@ export class Evaluator {
       name === "ucfirst" ||
       name === "trim"
     ) {
-      const text = readArg(0);
+      const text = yield* readArg(0);
       if (text === undefined) {
         return dependency();
       }
@@ -1015,7 +1197,7 @@ export class Evaluator {
     }
 
     if (name === "tag") {
-      const tagName = readArg(0)?.trim();
+      const tagName = (yield* readArg(0))?.trim();
       if (tagName === undefined) {
         return dependency();
       }
@@ -1028,7 +1210,7 @@ export class Evaluator {
           node,
         );
       }
-      const content = readValue(params[1]);
+      const content = yield* readValue(params[1]);
       if (content.unresolved) {
         return dependency();
       }
@@ -1038,13 +1220,13 @@ export class Evaluator {
         let key: string | undefined;
         const field = findChild(param, "parameter-key");
         if (field && needsEvaluation(this.context.extensions, field)) {
-          const evaluated = readValue(field);
+          const evaluated = yield* readValue(field);
           if (evaluated.unresolved) return dependency();
           key = trimParameterName(plainText(evaluated, true));
         } else key = stringProp(param, "name");
         key = key?.trim();
         if (!key || !TAG_ATTRIBUTE.test(key)) continue;
-        const value = readValue(findChild(param, "parameter-value"));
+        const value = yield* readValue(findChild(param, "parameter-value"));
         if (value.unresolved) {
           return dependency();
         }
@@ -1058,6 +1240,6 @@ export class Evaluator {
       );
     }
 
-    return switchBranch(params, readComparison, readValue, dependency);
+    return yield* switchBranch(params, readComparison, readValue, dependency, () => pending);
   }
 }

@@ -25,13 +25,9 @@ export function splitTextLines(text: string, start: number): TextLineSegment[] {
   return lines;
 }
 
-function normalizeInlineText(text: string): string {
-  return text.replace(/\n/gu, " ");
-}
-
 /** 语义文本只在这里解码一次实体；后续 HAST 与 React 阶段不再解码。 */
 export function decodeText(text: string): string {
-  return decodeHTMLStrict(normalizeInlineText(text));
+  return decodeHTMLStrict(text.replace(/\n/gu, " "));
 }
 
 export function decodeRawText(text: string): string {

@@ -3,21 +3,15 @@ import {
   flattenNodes,
   restoreWikitextSnapshot,
   serializeWikitextSnapshot,
-  type WikitextSyntaxNode,
 } from "react-wikitext/ast";
 import { createWikiparser } from "react-wikitext/parse";
 import { scanSyntax } from "@/parser/scanner/scan";
 import { createMediaWikiConfig, normalizeConfig } from "@/site/config";
 import { compileWikitext } from "../helpers/expand";
 import { deepInputCases, measureDeepInput } from "../performance/deep-inputs";
+import { syntaxNodes } from "../helpers/syntax";
 
 const parser = createWikiparser();
-
-function syntaxNodes(root: WikitextSyntaxNode) {
-  const nodes = [root];
-  for (const node of nodes) for (const child of node.children) nodes.push(child);
-  return nodes;
-}
 
 describe("compact syntax records", () => {
   it("omits debug coordinates on the direct path and keeps the same ranges and IDs", () => {

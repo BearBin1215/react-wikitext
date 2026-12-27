@@ -19,6 +19,8 @@
     "Poem": null
   },
   "checks": {
+    "expand-url-modes": ["expanded"],
+    "expand-title-parts": ["expanded"],
     "expand-links": ["expanded", "links"],
     "expand-hyphen-call": ["expanded"],
     "converter-unmatched-braces": ["expanded"],
@@ -34,6 +36,11 @@
     "file-missing": ["images"]
   },
   "cases": {
+    "expand-url-modes": "{{urlencode:a b/中+~}} · {{urlencode:a b/?+~|PATH}} · {{urlencode:a b/中+~|wiki}} · z{{urlencode:!$()*',/:;@~-_.&=?+%|WIKI}} · {{urlencode:a b|other}}",
+    "expand-title-parts": "{{#titleparts:foo/bar}} · {{#titleparts:帮助:foo_bar/q#u|1}} · {{#titleparts:foo&#47;a_b/c|-1|-2}} · {{#titleparts:f%20o/x|1}} · {{#titleparts:a/../b|1}} · {{#titleparts:foo/bar|3|6}}.",
+    "link-label-close": "[[A|[b]]] [[A|x]]] [[A|]]] [[A|[c]]]] [[A|<!-- [ -->b]]]",
+    "link-invalid-call": "[[A|{{x]]}}",
+    "quotes-comment-split": "'<!--x-->'one'' and ''two'<!--y-->'",
     "link-self": "[[Demo]]",
     "link-switch-notoc": "[[A__NOTOC__B]]\n== H ==\n== I ==\n== J ==\n== K ==",
     "link-switch-toc": "[[A__TOC__B]]\n== H%41 ==\n=== 子节 ===\n== H%41 ==",

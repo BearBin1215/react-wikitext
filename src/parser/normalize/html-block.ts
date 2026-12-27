@@ -1,7 +1,7 @@
 import type { WikitextNode } from "../../ast/model";
 import type { SyntaxRecord } from "../../syntax/model";
-import type { NormalizeBlockBuilder, NormalizeContext } from "./context";
-import { assertBlockDepth, nodeLocation } from "./context";
+import type { NormalizeBlockOptions, NormalizeContext } from "./context";
+import { nodeLocation } from "./context";
 import { RAW_TEXT_BLOCK_TAGS } from "../../core/html";
 import { classifyHtmlTag, htmlTagName, isSelfClosingHtml } from "./html";
 import { findHtmlBoundary } from "./html-pairing";
@@ -13,10 +13,22 @@ import { decodeRawText } from "./text";
 
 /** 这些容器允许在开闭标签行之间生成段落与缩进预格式化。 */
 const PARAGRAPH_CONTAINERS = new Set(["div", "center", "blockquote", "td", "th"]);
-const LIST_ITEMS = new Set(["li", "dt", "dd"]);
 const OPTIONAL_END_TAGS = new Set(["p", "li", "dt", "dd", "tr", "td", "th"]);
 
+/** 同组语法节点中的块容器共享行索引，子范围仅填充自己的 children。 */
+export interface BlockRange {
+  readonly start: number;
+  readonly end: number;
+  readonly limit: number;
+  readonly depth: number;
+  readonly options: NormalizeBlockOptions;
+  readonly children: WikitextNode[];
+  /** HTML 开标签的终点，用于处理容器末尾空白。 */
+  readonly contentStart?: number;
+}
+
 interface HtmlBlockResult {
+  readonly nextIndex: number;
   readonly node: WikitextNode;
   readonly endOffset: number;
   /** 是否找到显式或隐式闭合边界；自闭合与 void 标签视为已闭合。 */
@@ -26,10 +38,13 @@ interface HtmlBlockResult {
 function piecesWithin(
   nodes: readonly SyntaxRecord[],
   source: string,
+  first: number,
+  last: number,
   limit: number,
 ): InlinePiece[] {
   const pieces: InlinePiece[] = [];
-  for (const node of nodes) {
+  for (let index = first; index < last; index++) {
+    const node = nodes[index]!;
     if (node.type !== "text") {
       pieces.push(syntaxPiece(node));
       continue;
@@ -47,12 +62,16 @@ function piecesWithin(
   return pieces;
 }
 
-function terminalHtmlWhitespace(
+export function appendContainerWhitespace(
+  children: WikitextNode[],
   context: NormalizeContext,
   start: number,
   end: number,
   preserveSpaces: boolean,
-): WikitextNode[] {
+): void {
+  const last = children.at(-1);
+  // 多层未闭合容器可共用同一个终点，末尾空白只属于最内层。
+  if (last?.type === "htmlElement" && last.block && last.origin?.end === end) return;
   let newlineStart = -1;
   let spaces = "";
   for (let i = end - 1; i >= start; i--) {
@@ -62,8 +81,8 @@ function terminalHtmlWhitespace(
     if (preserveSpaces && newlineStart === -1) spaces = context.source.slice(i + 1, end);
     newlineStart = i;
   }
-  if (newlineStart === -1) return [];
-  return [
+  if (newlineStart === -1) return;
+  const whitespace: WikitextNode[] = [
     {
       type: "text",
       id: "",
@@ -83,49 +102,18 @@ function terminalHtmlWhitespace(
         ]
       : []),
   ];
-}
-
-function appendContainerWhitespace(
-  children: WikitextNode[],
-  whitespace: readonly WikitextNode[],
-): WikitextNode[] {
-  if (whitespace.length === 0) return children;
-  const last = children.at(-1);
-  if (last?.type !== "paragraph") return [...children, ...whitespace];
-
-  const tailOrigin = whitespace.at(-1)?.origin;
-  return [
-    ...children.slice(0, -1),
-    {
-      ...last,
-      children: [...last.children, ...whitespace],
-      ...(last.origin && tailOrigin?.sourceId === last.origin.sourceId
-        ? { origin: { ...last.origin, end: tailOrigin.end } }
-        : {}),
-    },
-  ];
-}
-
-/** 直接子项全是配对的块级标签时，没有需要按行分段的正文，只遍历本层开标签。 */
-function blockChildren(
-  context: NormalizeContext,
-  nodes: readonly SyntaxRecord[],
-  start: number,
-  end: number,
-): number[] | undefined {
-  if (start === end) return undefined;
-  const children: number[] = [];
-  for (let i = start; i < end;) {
-    const open = nodes[i]!;
-    const pair = context.htmlBoundaries.get(open);
-    if (!pair || pair.kind !== "explicit" || classifyHtmlTag(htmlTagName(open)) !== "block")
-      return undefined;
-    const close = i + pair.distance;
-    if (close >= end) return undefined;
-    children.push(i);
-    i = close + 1;
+  if (last?.type !== "paragraph") {
+    children.push(...whitespace);
+    return;
   }
-  return children;
+  const tailOrigin = whitespace.at(-1)?.origin;
+  children[children.length - 1] = {
+    ...last,
+    children: [...last.children, ...whitespace],
+    ...(last.origin && tailOrigin?.sourceId === last.origin.sourceId
+      ? { origin: { ...last.origin, end: tailOrigin.end } }
+      : {}),
+  };
 }
 
 /** 从 `index` 处的开标签开始配对并归一化；`limit` 限定当前容器或列表行的源码上界。 */
@@ -134,8 +122,8 @@ export function normalizeHtmlBlock(
   nodes: readonly SyntaxRecord[],
   index: number,
   depth: number,
-  buildBlocks: NormalizeBlockBuilder,
   limit: number,
+  pending?: BlockRange[],
   parentClosingBoundary?: number,
 ): HtmlBlockResult {
   const open = nodes[index]!;
@@ -167,6 +155,7 @@ export function normalizeHtmlBlock(
       : end > index + 1
         ? Math.min(nodes[end - 1]!.range[1], limit)
         : open.range[1]);
+  const nextIndex = close ? end + 1 : end;
   const contentLimit = close ? close.range[0] : endOffset;
 
   const closed = close !== undefined || implicitEnd !== undefined || selfClosing || kind === "void";
@@ -185,89 +174,64 @@ export function normalizeHtmlBlock(
         ...nodeLocation(context, { syntax: open }),
       },
       endOffset,
+      nextIndex,
       closed,
     };
   }
 
-  const blocks =
-    kind === "block" && tag !== "p" && !RAW_TEXT_BLOCK_TAGS.has(tag)
-      ? blockChildren(context, nodes, index + 1, end)
-      : undefined;
-  const inner = blocks ? [] : nodes.slice(index + 1, end);
-  const blockContent = !!blocks || needsBlockNormalization(inner);
+  const start = index + 1;
+  const blockContent = needsBlockNormalization(nodes, start, end);
   // 未闭合的 div 和 center 只有遇到块级内容或缩进预格式化行时才分段。
   const inlineContainer =
     allowsIndentPre(tag) &&
     !closed &&
     !blockContent &&
-    !hasPreformattedLine(context, inner, contentLimit);
-
-  // 调用方只会在 `isBlockHtmlStart` 成立后进入本函数，因此这里是块级、禁止或 void 标签。
+    !hasPreformattedLine(context, nodes.slice(start, end), contentLimit);
+  const paragraphs = PARAGRAPH_CONTAINERS.has(tag) && !inlineContainer;
   let children: WikitextNode[];
-  if (blocks) {
-    assertBlockDepth(context, depth + 1);
-    const build: NormalizeBlockBuilder =
-      tag === "blockquote"
-        ? (group, max, level, options) =>
-            buildBlocks(group, max, level, { disablePreformatted: true, ...options })
-        : buildBlocks;
-    children = [];
-    for (const child of blocks) {
-      children.push(normalizeHtmlBlock(context, nodes, child, depth + 1, build, contentLimit).node);
-    }
-  } else if (RAW_TEXT_BLOCK_TAGS.has(tag)) {
-    const start = open.range[1];
-    const raw = decodeRawText(source.slice(start, contentLimit));
+  if (RAW_TEXT_BLOCK_TAGS.has(tag)) {
+    const from = open.range[1];
+    const raw = decodeRawText(source.slice(from, contentLimit));
     children = [
       {
         type: "text",
         id: "",
         value: raw,
-        ...nodeLocation(context, { origin: { syntaxId: open.id, range: [start, contentLimit] } }),
+        ...nodeLocation(context, { origin: { syntaxId: open.id, range: [from, contentLimit] } }),
       },
     ];
-  } else if (tag === "p") {
-    // 段落的块级边界已在配对时结束；引用列表是否有输出由准备阶段决定。
+  } else if (kind === "block" && tag !== "p" && (paragraphs || blockContent)) {
+    const options: NormalizeBlockOptions = {
+      ...(tag === "blockquote" ? { disablePreformatted: true } : {}),
+      ...(!paragraphs ? { paragraphMode: "inline" } : {}),
+      blockGapParagraphs: tag === "blockquote",
+      htmlBoundary: { open: open.range[0], ...(closed ? { close: contentLimit } : {}) },
+    };
+    if (pending) {
+      children = [];
+      pending.push({
+        start,
+        end,
+        depth: depth + 1,
+        limit: contentLimit,
+        options,
+        children,
+        contentStart: open.range[1],
+      });
+    } else {
+      // 诗歌的行处理需要立即取得完整内容。其内部仍使用共用范围的块级构建器。
+      children = context.buildBlocks(nodes.slice(start, end), contentLimit, depth + 1, options);
+      appendContainerWhitespace(children, context, open.range[1], contentLimit, closed);
+    }
+  } else if (kind === "block") {
     children = normalizeInlinePieces(
       context,
-      trimInlinePieces(context, piecesWithin(inner, source, contentLimit)),
+      trimInlinePieces(context, piecesWithin(nodes, source, start, end, contentLimit)),
       { depth: depth + 1, limit: contentLimit },
     );
-  } else if (
-    (PARAGRAPH_CONTAINERS.has(tag) && !inlineContainer) ||
-    (LIST_ITEMS.has(tag) && blockContent)
-  ) {
-    // 标签所在行属于散落文字；blockquote 会为它们补段落，其他容器直接输出。
-    children = buildBlocks(inner, contentLimit, depth + 1, {
-      ...(tag === "blockquote" ? { disablePreformatted: true } : {}),
-      ...(LIST_ITEMS.has(tag) ? { paragraphMode: "listItem" } : {}),
-      blockGapParagraphs: tag === "blockquote",
-      ...(closed ? { htmlClosingBoundary: contentLimit } : {}),
-      htmlBoundary: {
-        open: open.range[0],
-        ...(closed ? { close: contentLimit } : {}),
-      },
-    });
-  } else if (kind === "block") {
-    // 列表等容器抑制普通分段；内部块级结构仍可能改变后续行的分段状态。
-    children = blockContent
-      ? buildBlocks(inner, contentLimit, depth + 1, {
-          blockGapParagraphs: false,
-          ...(closed ? { htmlClosingBoundary: contentLimit } : {}),
-        })
-      : normalizeInlinePieces(
-          context,
-          trimInlinePieces(context, piecesWithin(inner, source, contentLimit)),
-        );
+    appendContainerWhitespace(children, context, open.range[1], contentLimit, closed);
   } else {
     children = [];
-  }
-
-  if (kind === "block" && tag !== "pre") {
-    children = appendContainerWhitespace(
-      children,
-      terminalHtmlWhitespace(context, open.range[1], contentLimit, closed),
-    );
   }
 
   return {
@@ -284,6 +248,7 @@ export function normalizeHtmlBlock(
       }),
     },
     endOffset,
+    nextIndex,
     closed,
   };
 }

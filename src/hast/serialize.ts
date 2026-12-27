@@ -9,7 +9,6 @@ import { validateSemanticTree } from "../ast/validate";
 import { hastBudgetViolation } from "./budget";
 import { finalizeHast } from "./finalize";
 import { sanitizeHast } from "./sanitize";
-import { TOC_AUTO_MIN_HEADINGS } from "./toc";
 import { AST_SCHEMA_VERSION } from "../ast/model";
 import {
   RENDER_SCHEMA_VERSION,
@@ -216,10 +215,6 @@ export function restoreWikitextRenderSnapshot(value: unknown): WikitextRenderSna
     headingIdStrategy: meta.headingIdStrategy,
     authorizedImages: new Set(meta.authorizedImages),
     diagnostics,
-    // 快照里的目录已经生成；恢复时只重建派生结构，不重新插入目录。
-    toc: "none",
-    tocMinHeadings: TOC_AUTO_MIN_HEADINGS,
-    tocColumns: 1,
   });
   const finalizedViolation = hastBudgetViolation(finalized.hast);
   if (finalizedViolation) {

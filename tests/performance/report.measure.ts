@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { arch, cpus, platform, release, totalmem } from "node:os";
 import { resolve } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -19,8 +19,9 @@ import { WikitextView } from "react-wikitext/view";
 import { compileWikitext } from "../helpers/expand";
 import { buildFixture } from "../helpers/fixtures";
 import { MINIMUM_CONFIG, ZH_CONFIG } from "../helpers/configs";
-import { costSummary, measureCosts } from "./costs";
+import { costSummary, measureCosts, switchCostInputs } from "./costs";
 import { deepInputCases, measureDeepInput } from "./deep-inputs";
+import { graphCostSummary, measureGraphCosts, repeatedArgument } from "./graph-costs";
 
 const OUTPUT_DIR = resolve("test-results/bench");
 const REPORT_PATH = resolve(OUTPUT_DIR, "report.json");
@@ -137,7 +138,6 @@ interface FixtureReport {
 }
 
 async function main(): Promise<void> {
-  rmSync(OUTPUT_DIR, { recursive: true, force: true });
   mkdirSync(OUTPUT_DIR, { recursive: true });
 
   const articleSource = buildFixture(20_000);
@@ -408,6 +408,7 @@ async function main(): Promise<void> {
     }
   }
 
+  const graphCosts = await measureGraphCosts(parser);
   const costs = await measureCosts(parser, [
     ...deepInputCases,
     {
@@ -420,6 +421,12 @@ async function main(): Promise<void> {
     },
     nested,
     repeated,
+    ...switchCostInputs(80),
+    {
+      name: "expand-" + repeatedArgument.name,
+      source: repeatedArgument.text,
+      templates: { "Template:T": repeatedArgument.template },
+    },
     {
       name: "expand-dynamic",
       source: "{{A{{Suffix}}|{{B}}}}",
@@ -437,7 +444,7 @@ async function main(): Promise<void> {
 
   const processors = cpus();
   const report = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     generatedAt: new Date().toISOString(),
     package: { name: packageJson.name, version: packageJson.version },
     git: {
@@ -458,6 +465,7 @@ async function main(): Promise<void> {
     fixtures,
     deepInputs,
     costs,
+    graphCosts,
   };
 
   writeFileSync(REPORT_PATH, `${JSON.stringify(report, null, 2)}\n`);
@@ -512,7 +520,7 @@ async function main(): Promise<void> {
       `| ${row.name} | ${row.sourceChars} | ${row.semanticNodes} | ${row.semanticIdChars} | ${row.originSyntaxIdChars} | ${row.semanticTemplateNameChars} | ${row.displayNameChars} | ${row.parsedJsonBytes} |`,
     );
   }
-  lines.push(...costSummary(costs));
+  lines.push(...costSummary(costs), ...graphCostSummary(graphCosts));
   writeFileSync(SUMMARY_PATH, `${lines.join("\n")}\n`);
   console.log(`Benchmark report written to ${REPORT_PATH}`);
 }

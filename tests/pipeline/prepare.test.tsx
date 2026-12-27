@@ -18,6 +18,7 @@ import { WikitextError } from "@/core/errors";
 import { BANNED_HTML_TAGS, DROP_HTML_TAGS } from "@/core/html";
 import { WikitextView } from "react-wikitext/view";
 import { configWithHtmlTags } from "../helpers/configs";
+import { hastNodes } from "../helpers/hast";
 import { parse } from "../helpers/parse";
 
 function renderRestoreError(value: unknown): WikitextError {
@@ -96,21 +97,6 @@ function preparePluginImage(allowPluginImages: boolean) {
     rehypePlugins: [insertImage],
     policy: { allowPluginImages },
   });
-}
-
-function walkHast(node: Root | RootContent, visit: (node: RootContent) => void): void {
-  if (node.type === "root") {
-    for (const child of node.children) {
-      walkHast(child, visit);
-    }
-    return;
-  }
-  visit(node);
-  if (node.type === "element") {
-    for (const child of node.children) {
-      walkHast(child, visit);
-    }
-  }
 }
 
 describe("prepare pipeline", () => {
@@ -261,11 +247,9 @@ describe("prepare pipeline", () => {
     const prepared = prepareWikitext(parse("text"), {
       rehypePlugins: [
         () => (tree: Root) => {
-          walkHast(tree, (node) => {
-            if (node.type === "text") {
-              node.value = node.value.toUpperCase();
-            }
-          });
+          for (const node of hastNodes(tree)) {
+            if (node.type === "text") node.value = node.value.toUpperCase();
+          }
         },
       ],
     });

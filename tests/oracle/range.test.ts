@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { WikitextSyntaxNode } from "react-wikitext/parse";
+import { expectSyntaxRanges, syntaxNodes } from "../helpers/syntax";
 import { MINIMUM_CONFIG, ZH_CONFIG } from "../helpers/configs";
 import { compareRanges, flattenSyntax } from "../helpers/ranges";
 import { parse } from "../helpers/parse";
@@ -116,10 +116,6 @@ describe.each([
   });
 });
 
-function syntaxNodes(node: WikitextSyntaxNode): WikitextSyntaxNode[] {
-  return flattenSyntax(node).map((entry) => entry.node);
-}
-
 describe("source range regressions", () => {
   it.each([
     { source: "{{T|}}", type: "parameter", range: [4, 4] },
@@ -173,20 +169,9 @@ describe("source range regressions", () => {
     "[[File:X.png|1px|alt=Test|link=https://example.com/x]]",
   ])("keeps file parameter contents within the source: %s", (source) => {
     const root = parse(source, { config: MINIMUM_CONFIG }).syntax!;
-    const check = (node: WikitextSyntaxNode): void => {
-      expect(node.position.start.offset).toBe(node.range[0]);
-      expect(node.position.end.offset).toBe(node.range[1]);
-      for (const child of node.children) {
-        expect(child.range[0]).toBeGreaterThanOrEqual(node.range[0]);
-        expect(child.range[1]).toBeLessThanOrEqual(node.range[1]);
-        if (child.type === "text") {
-          expect(source.slice(...child.range)).toBe(child.props.data);
-        }
-        check(child);
-      }
-    };
-    check(root);
-    const link = syntaxNodes(root).find(
+    const nodes = syntaxNodes(root);
+    expectSyntaxRanges(source, nodes);
+    const link = nodes.find(
       (node) => node.type === "image-parameter" && node.children[0]?.props.data === "link=",
     )!;
     expect(link.children.map((node) => source.slice(...node.range)).join("")).toBe(

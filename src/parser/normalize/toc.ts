@@ -2,7 +2,7 @@ import type { SyntaxRecord } from "../../syntax/model";
 import type { NormalizeContext } from "./context";
 import { childOfType, textSlice } from "./fields";
 
-/** 只有普通链接、文件和分类的目标可以携带页面开关。纯文本目标无需再遍历。 */
+/** 提取可能携带页面开关的链接目标。纯文本目标无需再遍历。 */
 export function switchTarget(node: SyntaxRecord): SyntaxRecord | undefined {
   const external = node.type === "ext-link" || node.type === "free-ext-link";
   if (!external && node.type !== "link" && node.type !== "file" && node.type !== "category")

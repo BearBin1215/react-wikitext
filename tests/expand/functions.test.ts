@@ -14,6 +14,16 @@ describe("bounded parser function output", () => {
     expect(urlEncode("\udfff", 0)).toBeNull();
   });
 
+  it.each([
+    ["QUERY", "a+b%2F%2B%7E%21%27%F0%9F%90%BC"],
+    ["PATH", "a%20b%2F%2B~%21%27%F0%9F%90%BC"],
+    ["WIKI", "a_b/%2B~!%27%F0%9F%90%BC"],
+  ])("checks the exact encoded length for %s", (mode, expected) => {
+    const input = "a b/+~!'🐼";
+    expect(urlEncode(input, expected.length, mode)).toBe(expected);
+    expect(urlEncode(input, expected.length - 1, mode)).toBeUndefined();
+  });
+
   it("refuses amplified text before invoking the encoder", () => {
     const encode = vi.spyOn(globalThis, "encodeURIComponent");
     try {

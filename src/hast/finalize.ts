@@ -21,7 +21,7 @@ import {
   referenceSupId,
 } from "./references";
 import { buildToc } from "./toc";
-import type { WikitextTocMode } from "./types";
+import type { WikitextTocMode, WikitextTocSettings } from "./types";
 
 interface FinalizeOptions {
   readonly policy: WikitextResolvedPolicy;
@@ -29,12 +29,8 @@ interface FinalizeOptions {
   readonly headingIdStrategy: WikitextHeadingIdStrategy;
   readonly authorizedImages: ReadonlySet<string>;
   readonly diagnostics: WikitextDiagnostic[];
-  /** 目录模式；`auto` 按标题数阈值生成，`marker` 表示有显式占位。 */
-  readonly toc: WikitextTocMode;
-  /** 自动目录所需的最少标题数。 */
-  readonly tocMinHeadings: number;
-  /** 目录列数。 */
-  readonly tocColumns: 1 | 2 | 3;
+  /** 恢复快照时省略，仅重建已存储的目录。 */
+  readonly toc?: WikitextTocSettings & { readonly mode: WikitextTocMode };
 }
 
 export interface FinalizeResult {
@@ -617,14 +613,16 @@ function sectionToc(
     const columns = stored.columns;
     return buildToc(headings, options.labels, columns === 2 || columns === 3 ? columns : 1);
   }
+  const { toc } = options;
   if (
-    options.toc === "none" ||
-    (options.toc === "marker" && !marker) ||
-    (options.toc === "auto" && headings.length < options.tocMinHeadings)
+    !toc ||
+    toc.mode === "none" ||
+    (toc.mode === "marker" && !marker) ||
+    (toc.mode === "auto" && headings.length < toc.minHeadings)
   ) {
     return undefined;
   }
-  return buildToc(headings, options.labels, options.tocColumns);
+  return buildToc(headings, options.labels, toc.columns);
 }
 
 /** 包装正文标题并替换目录占位。自动目录放在包含首个标题的顶层块之前。 */

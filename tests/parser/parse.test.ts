@@ -7,7 +7,6 @@ import {
   parseWikitext,
   WikitextParseError,
   type WikitextParserAdapter,
-  type WikitextSyntaxNode,
   type WikitextSyntaxRoot,
 } from "react-wikitext/parse";
 import {
@@ -18,20 +17,7 @@ import {
   serializeWikitextSnapshot,
 } from "react-wikitext/ast";
 import { createPositionIndex } from "@/core/source/position";
-import { cloneConfig } from "../helpers/parse";
-
-function emptySyntax(source: string): WikitextSyntaxRoot {
-  const position = createPositionIndex(source).position([0, source.length]);
-  return {
-    id: "0",
-    type: "root",
-    range: [0, source.length],
-    position,
-    props: {},
-    attributes: [],
-    children: [],
-  };
-}
+import { emptySyntax, parseError, syntaxNodes, expectSyntaxRanges } from "../helpers/syntax";
 
 function syntaxWithChildren(source: string, count: number): WikitextSyntaxRoot {
   const root = emptySyntax(source);
@@ -50,19 +36,9 @@ function syntaxWithChildren(source: string, count: number): WikitextSyntaxRoot {
   };
 }
 
-function parseError(run: () => unknown): WikitextParseError {
-  try {
-    run();
-  } catch (error) {
-    expect(error).toBeInstanceOf(WikitextParseError);
-    return error as WikitextParseError;
-  }
-  throw new Error("Expected parsing to throw WikitextParseError.");
-}
-
 describe("parseWikitext", () => {
   it("normalizes CRLF and records metadata", () => {
-    const parser = createWikiparser({ config: cloneConfig() });
+    const parser = createWikiparser();
     const doc = parser.parse("a\r\nb", { pageName: "Page" });
     expect(doc.source).toBe("a\nb");
     expect(doc.meta).toMatchObject({
@@ -191,15 +167,7 @@ describe("parseWikitext", () => {
         retainSyntax: true,
       });
       expect(document.source).toHaveLength(72_000);
-      let syntaxCount = 0;
-      const countSyntax = (node: WikitextSyntaxNode): void => {
-        syntaxCount++;
-        for (const child of node.children) {
-          countSyntax(child);
-        }
-      };
-      countSyntax(document.syntax!);
-      expect(syntaxCount).toBeGreaterThan(50_000);
+      expect(syntaxNodes(document.syntax!).length).toBeGreaterThan(50_000);
       expect(flattenNodes(document.ast).length).toBeGreaterThan(30_000);
       expect(document.meta.parser).toBe("react-wikitext");
     },
@@ -245,7 +213,7 @@ describe("parseWikitext", () => {
     const source =
       ':<!--x-->: {| class="wikitable"\n| <!--inside--> [[Target|link]]\n|}\nAfter\n{| class="wikitable"\n| [[Next|next]]\n|}';
     const syntax = parseWikitext(source, { retainSyntax: true }).syntax!;
-    const nodes = flattenSyntax(syntax);
+    const nodes = syntaxNodes(syntax);
     const tables = nodes.filter((node) => node.type === "table");
 
     expect(tables.map((node) => source.slice(...node.range))).toEqual([
@@ -259,17 +227,14 @@ describe("parseWikitext", () => {
       nodes.filter((node) => node.type === "link").map((node) => source.slice(...node.range)),
     ).toEqual(["[[Target|link]]", "[[Next|next]]"]);
     expect(new Set(nodes.map((node) => node.id)).size).toBe(nodes.length);
-    for (const node of nodes) {
-      expect(node.position.start.offset).toBe(node.range[0]);
-      expect(node.position.end.offset).toBe(node.range[1]);
-    }
+    expectSyntaxRanges(source, nodes);
   });
 
   it("keeps an ideographic space before a table marker as literal text", () => {
     const source =
       '::　{| [[Target|link]]\n| a\n|}\nAfter\n{| class="wikitable"\n| [[Next|next]]\n|}';
     const syntax = parseWikitext(source, { retainSyntax: true }).syntax!;
-    const nodes = flattenSyntax(syntax);
+    const nodes = syntaxNodes(syntax);
     const marker = nodes.find((node) => node.type === "text" && node.props.data === "{| ")!;
     const link = nodes.find((node) => node.type === "link")!;
 
@@ -286,7 +251,7 @@ describe("parseWikitext", () => {
 
   it("restores a table when a comment precedes its indentation prefix", () => {
     const source = "<!--lead-->:<!--x-->: {|\n| [[Target|link]]\n|}";
-    const nodes = flattenSyntax(parseWikitext(source, { retainSyntax: true }).syntax!);
+    const nodes = syntaxNodes(parseWikitext(source, { retainSyntax: true }).syntax!);
     const table = nodes.find((node) => node.type === "table")!;
 
     expect(source.slice(...table.range)).toBe("{|\n| [[Target|link]]\n|}");
@@ -301,20 +266,12 @@ describe("parseWikitext", () => {
     "::　{| <!--inside--> [[A|a]]\n| B\n|}\n:<!--x-->: {|\n| C\n|}",
   ])("preserves source ranges across multiple table candidates: %s", (source) => {
     const syntax = parseWikitext(source, { retainSyntax: true }).syntax!;
-    const nodes = flattenSyntax(syntax);
+    const nodes = syntaxNodes(syntax);
 
     expect(nodes.some((node) => node.type === "table")).toBe(true);
     expect(nodes.filter((node) => node.type === "comment")).toHaveLength(2);
     expect(syntax.children.map((node) => source.slice(...node.range)).join("")).toBe(source);
-    for (const node of nodes) {
-      expect(node.position.start.offset).toBe(node.range[0]);
-      expect(node.position.end.offset).toBe(node.range[1]);
-      if (node.type === "text") expect(source.slice(...node.range)).toBe(node.props.data);
-      for (const child of node.children) {
-        expect(child.range[0]).toBeGreaterThanOrEqual(node.range[0]);
-        expect(child.range[1]).toBeLessThanOrEqual(node.range[1]);
-      }
-    }
+    expectSyntaxRanges(source, nodes);
   });
 
   it.each([
@@ -322,18 +279,13 @@ describe("parseWikitext", () => {
     ["DEL", 0x7f],
   ] as const)("preserves text after a %s in syntax and snapshots", (_name, code) => {
     const control = String.fromCharCode(code);
-    const newline = String.fromCharCode(10);
-    const sources = ["a" + control + "b", "a" + control + newline + "b", "a" + control + "[[X]]b"];
+    const sources = ["a" + control + "b", "a" + control + "\nb", "a" + control + "[[X]]b"];
 
     for (const source of sources) {
       const parsed = parseWikitext(source, { retainSyntax: true });
       const syntax = parsed.syntax!;
       expect(syntax.children.map((node) => source.slice(...node.range)).join("")).toBe(source);
-      expect(
-        flattenSyntax(syntax)
-          .filter((node) => node.type === "text")
-          .every((node) => source.slice(...node.range) === node.props.data),
-      ).toBe(true);
+      expectSyntaxRanges(source, syntaxNodes(syntax));
 
       const textNodes = flattenNodes(parsed.ast).filter((node) => node.type === "text");
       expect(textNodes.some((node) => node.value.includes(control))).toBe(true);
@@ -350,68 +302,29 @@ describe("parseWikitext", () => {
     }
   });
 
-  it("preserves NUL after the entire private-use area", () => {
-    const privateUse = Array.from({ length: 0x1900 }, (_, index) =>
-      String.fromCharCode(0xe000 + index),
-    ).join("");
-    const source = "a" + privateUse + String.fromCharCode(0) + "b";
-    const parsed = parseWikitext(source, { retainSyntax: true });
-
-    expect(
-      flattenSyntax(parsed.syntax!).some(
-        (node) => typeof node.props.data === "string" && node.props.data.endsWith("b"),
-      ),
-    ).toBe(true);
-    expect(
-      flattenNodes(parsed.ast).some((node) => node.type === "text" && node.value.endsWith("b")),
-    ).toBe(true);
-  });
-
-  it("preserves noncharacters next to controls", () => {
-    const occupied = [
-      ...Array.from({ length: 0x1900 }, (_, index) => 0xe000 + index),
-      ...Array.from({ length: 0x20 }, (_, index) => 0xfdd0 + index),
-      0xffff,
-    ]
-      .map((code) => String.fromCharCode(code))
-      .join("");
-    const source = occupied + String.fromCharCode(0) + "b";
-    const parsed = parseWikitext(source, { retainSyntax: true });
-    const textNodes = flattenNodes(parsed.ast).filter((node) => node.type === "text");
-
-    expect(textNodes.some((node) => node.value.includes(String.fromCharCode(0)))).toBe(true);
-    expect(textNodes.at(-1)?.value.endsWith("b")).toBe(true);
-  });
-
-  it("preserves NUL and DEL together", () => {
-    const nul = String.fromCharCode(0);
-    const del = String.fromCharCode(0x7f);
-    const source = "a" + nul + "b" + del + "c";
-    const parsed = parseWikitext(source, { retainSyntax: true });
-    const textNodes = flattenNodes(parsed.ast).filter((node) => node.type === "text");
-
-    expect(parsed.syntax!.children.map((node) => source.slice(...node.range)).join("")).toBe(
-      source,
-    );
-    expect(textNodes.map((node) => node.value).join("")).toBe(source);
-  });
-
-  it("requires no reserved code units for parsing control characters", () => {
-    const markers = [
-      ...Array.from({ length: 0x1900 }, (_, index) => 0xe000 + index),
-      ...Array.from({ length: 0x20 }, (_, index) => 0xfdd0 + index),
-      0xfffe,
-      0xffff,
-    ]
-      .map((code) => String.fromCharCode(code))
-      .join("");
-    const source = markers + String.fromCharCode(0, 127);
+  const privateUse = Array.from({ length: 0x1900 }, (_, index) =>
+    String.fromCharCode(0xe000 + index),
+  ).join("");
+  const noncharacters = Array.from({ length: 0x20 }, (_, index) =>
+    String.fromCharCode(0xfdd0 + index),
+  ).join("");
+  const nul = String.fromCharCode(0);
+  const del = String.fromCharCode(0x7f);
+  it.each([
+    ["NUL after private-use characters", "a" + privateUse + nul + "b"],
+    ["NUL next to noncharacters", privateUse + noncharacters + "\uffff" + nul + "b"],
+    ["NUL and DEL together", "a" + nul + "b" + del + "c"],
+    ["all reserved markers", privateUse + noncharacters + "\ufffe\uffff" + nul + del],
+  ])("preserves %s in text and snapshots", (_name, source) => {
     const doc = parseWikitext(source, { retainSyntax: true });
     expect(doc.syntax!.children[0]?.props.data).toBe(source);
+    expectSyntaxRanges(source, syntaxNodes(doc.syntax!));
+    expect(
+      flattenNodes(doc.ast)
+        .filter((node) => node.type === "text")
+        .map((node) => node.value)
+        .join(""),
+    ).toBe(source);
     expect(restoreWikitextSnapshot(serializeWikitextSnapshot(doc)).source).toBe(source);
   });
 });
-
-function flattenSyntax(node: WikitextSyntaxNode): WikitextSyntaxNode[] {
-  return [node, ...node.children.flatMap(flattenSyntax)];
-}

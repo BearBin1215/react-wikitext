@@ -1,16 +1,39 @@
 import { Buffer } from "node:buffer";
 import { Session } from "node:inspector/promises";
-import { GCProfiler, type GCProfilerResult } from "node:v8";
 import { vi } from "vitest";
 import * as output from "@/core/source/output";
-import type { WikitextSyntaxNode } from "react-wikitext/ast";
+import * as syntax from "@/expand/syntax";
+import type { SyntaxRecord } from "@/syntax/model";
 import type { WikitextParser } from "react-wikitext/parse";
 import { compileWikitext } from "../helpers/expand";
+import { measureHeap } from "./heap";
 
 interface CostInput {
   name: string;
   source: string;
   templates?: Record<string, string>;
+  expectedSource?: string;
+}
+
+/** 每个比较键单独等待模板，后续的独立函数只需探测一遍。 */
+export function switchCostInputs(length: number): CostInput[] {
+  const indices = Array.from({ length }, (_, index) => index);
+  const templates = Object.fromEntries(indices.map((i) => [`Template:K${i}`, "no"]));
+  const keys = indices.map((i) => `{{K${i}}}`).join("|");
+  const suffix = indices.map((i) => `{{uc:t${i}}}`).join("");
+  const selection = `{{#switch:yes|${keys}|x={{Unused}}|#default=ok}}`;
+  const source = selection + suffix;
+  const expectedSource = "ok" + indices.map((i) => `T${i}`).join("");
+  return [
+    { name: "expand-switch-page", source, templates, expectedSource },
+    {
+      name: "expand-switch-template",
+      source: "{{T|{{Unused}}}}",
+      templates: { ...templates, "Template:T": source },
+      expectedSource,
+    },
+    { name: "expand-switch-pair", source: selection.repeat(2), templates, expectedSource: "okok" },
+  ];
 }
 
 const modes = ["compile", "parse", "retainSyntax", "expand"] as const;
@@ -22,98 +45,74 @@ function run(parser: WikitextParser, { source, templates }: CostInput, mode: Mod
   return parser.parse(source, { retainSyntax: mode === "retainSyntax" });
 }
 
-/** 仅在独立的基准进程内执行。GC 前后和开始、结束时的堆大小提供观测下界。 */
-async function measureHeap(parser: WikitextParser, input: CostInput, mode: Mode) {
-  if (!globalThis.gc) throw new Error("Heap measurement requires --expose-gc");
-  const profiler = new GCProfiler();
-  globalThis.gc();
-  const start = process.memoryUsage().heapUsed;
-  let value: Awaited<ReturnType<typeof run>>;
-  let end: number;
-  let profile: GCProfilerResult;
-  profiler.start();
-  try {
-    value = await run(parser, input, mode);
-    end = process.memoryUsage().heapUsed;
-  } finally {
-    profile = profiler.stop();
-  }
-  // 保持结果可达。额外的强制回收只用于观察返回后仍存活的堆，不参与分配量估算。
-  globalThis.gc();
-  const afterGc = process.memoryUsage().heapUsed;
-  const { statistics } = profile;
-  let peak = Math.max(start, end);
-  let reclaimed = 0;
-  for (const { beforeGC, afterGC } of statistics) {
-    const before = beforeGC.heapStatistics.usedHeapSize;
-    const after = afterGC.heapStatistics.usedHeapSize;
-    peak = Math.max(peak, before, after);
-    reclaimed += Math.max(0, before - after);
-  }
+async function measureModeHeap(parser: WikitextParser, input: CostInput, mode: Mode) {
+  const { value, heap } = await measureHeap(() => run(parser, input, mode));
   // 序列化在 GC 采样结束后进行。编译只统计语法树，展开只统计最终解析快照。
   const jsonBytes = Buffer.byteLength(JSON.stringify("snapshot" in value ? value.snapshot : value));
-  return {
-    start,
-    end,
-    peak,
-    afterGc,
-    collections: statistics.length,
-    reclaimed,
-    allocatedEstimate: Math.max(0, end - start + reclaimed),
-    jsonBytes,
-  };
+  return { ...heap, jsonBytes };
 }
 
 function syntaxUsage() {
   return { programs: 0, nodes: 0, rangesRead: 0, positionsRead: 0 };
 }
 
-/** 只包装本次展开产生的程序。在编译完成后记录有多少节点实际被读取过区间和行列。 */
-function observePrograms(parser: WikitextParser) {
+/** 编译后记录节点实际读取的区间和行列。保留解析器的对象身份，避免退回适配器路径。 */
+function observePrograms() {
   const programs = {
     page: syntaxUsage(),
     template: syntaxUsage(),
     title: syntaxUsage(),
     final: syntaxUsage(),
   };
-  const observed: WikitextParser = {
-    ...parser,
-    compile(source, options) {
-      const program = parser.compile(source, options);
-      const id = options?.sourceId;
-      const usage =
-        id === undefined
-          ? programs.title
-          : id.startsWith("normalized:")
-            ? programs.page
-            : id.startsWith("effective:")
-              ? programs.template
-              : programs.final;
-      usage.programs++;
-      const pending: WikitextSyntaxNode[] = [program.syntax];
-      while (pending.length) {
-        const node = pending.pop()!;
-        pending.push(...node.children);
-        usage.nodes++;
-        for (const field of ["range", "position"] as const) {
-          const value = node[field];
-          let read = false;
-          Object.defineProperty(node, field, {
-            get() {
-              if (!read) {
-                read = true;
-                if (field === "range") usage.rangesRead++;
-                else usage.positionsRead++;
-              }
-              return value;
-            },
-          });
-        }
+  function observe(root: SyntaxRecord, usage: ReturnType<typeof syntaxUsage>) {
+    usage.programs++;
+    const pending = [root];
+    while (pending.length) {
+      const node = pending.pop()!;
+      pending.push(...node.children);
+      usage.nodes++;
+      for (const field of ["range", "position"] as const) {
+        if (!(field in node)) continue;
+        const value = Reflect.get(node, field);
+        let read = false;
+        Object.defineProperty(node, field, {
+          get() {
+            if (!read) {
+              read = true;
+              if (field === "range") usage.rangesRead++;
+              else usage.positionsRead++;
+            }
+            return value;
+          },
+        });
       }
-      return program;
+    }
+  }
+  const { compileCalls, compileSyntax } = syntax;
+  const calls = vi.spyOn(syntax, "compileCalls").mockImplementation((...args) => {
+    const program = compileCalls(...args);
+    const id = args[3].sourceId;
+    const usage =
+      id === undefined
+        ? programs.title
+        : id.startsWith("normalized:")
+          ? programs.page
+          : programs.template;
+    observe(program.syntax, usage);
+    return program;
+  });
+  const body = vi.spyOn(syntax, "compileSyntax").mockImplementation((...args) => {
+    const program = compileSyntax(...args);
+    observe(program.syntax, programs.final);
+    return program;
+  });
+  return {
+    programs,
+    restore() {
+      body.mockRestore();
+      calls.mockRestore();
     },
   };
-  return { observed, programs };
 }
 
 /** 按处理的条目计数，包含复用的对象。 */
@@ -128,14 +127,16 @@ function countEntries(calls: readonly [output.WikitextOutput, ...unknown[]][]) {
 }
 
 async function observeExpansion(parser: WikitextParser, input: CostInput) {
-  const { observed, programs } = observePrograms(parser);
+  const { programs, restore } = observePrograms();
   const append = vi.spyOn(output.OutputBuffer.prototype, "append");
   const tag = vi.spyOn(output, "tagInvocation");
   try {
     const result = await compileWikitext(input.source, {
-      parser: observed,
+      parser,
       templates: input.templates,
     });
+    if (input.expectedSource !== undefined && result.snapshot.source !== input.expectedSource)
+      throw new Error("Unexpected expanded text in " + input.name);
     const { invocations } = result.snapshot.graph;
     const appended = countEntries(append.mock.calls);
     const tagged = countEntries(tag.mock.calls);
@@ -152,6 +153,7 @@ async function observeExpansion(parser: WikitextParser, input: CostInput) {
       marksTagged: tagged.marks + tag.mock.calls.length,
     };
   } finally {
+    restore();
     tag.mockRestore();
     append.mockRestore();
   }
@@ -164,20 +166,24 @@ async function observeWork(session: Session, parser: WikitextParser, input: Cost
   const { result } = await session.post("Profiler.takePreciseCoverage");
   function count(path: string, name: string) {
     const script = result.find((entry) => entry.url.endsWith("/src/" + path + ".ts"));
-    return script?.functions.find((fn) => fn.functionName === name)?.ranges[0]?.count ?? 0;
+    const matches = script?.functions.filter((fn) => fn.functionName === name) ?? [];
+    if (matches.length > 1) throw new Error(`Ambiguous counter for ${path}.${name}`);
+    return matches[0]?.ranges[0]?.count ?? 0;
   }
   return {
     scans: count("parser/scanner/scan", "scanSyntax"),
     ranges: count("parser/scanner/scan", "scanRange"),
+    callScans: count("parser/scanner/scan", "scanCalls"),
+    callRanges: count("parser/scanner/scan", "scanCallRange"),
     markers: count("parser/scanner/scan", "marker"),
-    separators: count("parser/scanner/pairs", "nextSeparator"),
-    pairLookups: count("parser/scanner/pairs", "close"),
+    separators: count("parser/scanner/pairs", "findSeparator"),
+    pairLookups: count("parser/scanner/pairs", "originalClose"),
     positions: count("core/source/position", "position"),
     ...(expansion && {
       expansion: {
         ...expansion,
         rounds: count("expand/evaluate", "evaluate"),
-        evaluatedCalls: count("expand/evaluate", "evaluateCall"),
+        evaluatedCalls: count("expand/evaluate", "beginCall"),
         buffers: count("core/source/output", "OutputBuffer"),
       },
     }),
@@ -189,7 +195,7 @@ export async function measureCosts(parser: WikitextParser, inputs: CostInput[]) 
   const samples = [];
   for (const input of inputs) {
     for (const mode of modes) {
-      samples.push({ input, mode, heap: await measureHeap(parser, input, mode) });
+      samples.push({ input, mode, heap: await measureModeHeap(parser, input, mode) });
     }
   }
   const rows = [];
@@ -218,20 +224,22 @@ export function costSummary(rows: Awaited<ReturnType<typeof measureCosts>>) {
     "",
     "Post-GC change compares heap usage before the run and after a forced collection with the result still reachable. It includes runtime noise and can be negative. Forced collections are outside the measured run. JSON bytes cover only the syntax tree for compile and the parsed snapshot for the other modes.",
     "",
-    "The deep inputs exercise partial expansion with default limits and no template definitions. The article, chain, repeated calls and dynamic name use complete template tables.",
+    "The deep inputs exercise partial expansion with default limits and no template definitions. All other inputs should expand completely.",
     "",
-    "| Fixture | Mode | Scans | Ranges | Marker checks | Separator searches | Pair lookups | Position calls | GCs | Observed peak growth (B) | Estimated allocation (B) | Post-GC change (B) | JSON (B) |",
+    "| Fixture | Mode | Scans (body / calls) | Ranges (body / calls) | Marker checks | Separator searches | Pair lookups | Position calls | GCs | Observed peak growth (B) | Estimated allocation (B) | Post-GC change (B) | JSON (B) |",
     "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
   ];
   for (const row of rows) {
     const { heap } = row;
     lines.push(
-      `| ${row.name} | ${row.mode} | ${row.scans} | ${row.ranges} | ${row.markers} | ${row.separators} | ${row.pairLookups} | ${row.positions} | ${heap.collections} | ${heap.peak - heap.start} | ${heap.allocatedEstimate} | ${heap.afterGc - heap.start} | ${heap.jsonBytes} |`,
+      `| ${row.name} | ${row.mode} | ${row.scans} / ${row.callScans} | ${row.ranges} / ${row.callRanges} | ${row.markers} | ${row.separators} | ${row.pairLookups} | ${row.positions} | ${heap.collections} | ${heap.peak - heap.start} | ${heap.allocatedEstimate} | ${heap.afterGc - heap.start} | ${heap.jsonBytes} |`,
     );
   }
   lines.push(
     "",
     "## Expansion across all evaluation rounds",
+    "",
+    "Evaluated calls count beginCall entries, including lookahead. Final calls count committed invocation records. The switch fixtures fetch one template per key, followed by independent calls or a second switch with the same keys.",
     "",
     "Appends and tags count entries processed, including reused objects. Program usage counts distinct nodes whose ranges or positions were read after compilation. See report.json for a breakdown by page, template, dynamic title and final body.",
     "",

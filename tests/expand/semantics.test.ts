@@ -266,6 +266,21 @@ describe("pure parser functions", () => {
     expect((await expand("{{#urlencode:a b}}")).snapshot.source).toBe("a%20b");
   });
 
+  it.each([
+    ["{{urlencode:a b|}}", "a+b"],
+    ["{{urlencode:a b|{{lc:PATH}}}}", "a%20b"],
+    ["{{urlencode:a b|{{#if:x|wiki|{{Unused}}}}}}", "a_b"],
+    ["{{#urlencode:a b|QUERY}}", "a+b"],
+    ["{{#titleparts:#fragment|1}}", ""],
+    ["{{#titleparts:foo&#35;x/y}}", "Foo"],
+    ["{{#titleparts:foo/bar|0|-3}}", "Foo/bar"],
+    ["{{#titleparts:" + "a/".repeat(24) + "25/26|1|25}}", "25/26"],
+  ])("resolves %s using site function rules", async (source, output) => {
+    const result = await expand(source);
+    expect(result.stats.providerRequests).toBe(0);
+    expect(result.snapshot.source).toBe(output);
+  });
+
   it("supports #tag", async () => {
     expect((await expand("{{#tag:poem|x|class=y}}")).snapshot.source).toBe(
       '<poem class="y">x</poem>',

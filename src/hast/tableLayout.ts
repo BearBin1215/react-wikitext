@@ -1,4 +1,7 @@
 import type { Element, ElementContent } from "hast";
+import { element } from "./primitives";
+
+export const FILLER_CLASS = "wikitext-table__cell--filler";
 
 /** 超过该逻辑列数的表格不补空单元格，避免异常 colspan 放大 DOM。 */
 const MAX_FILLER_COLUMNS = 100;
@@ -10,18 +13,6 @@ interface ActiveSpan {
   /** 半开区间结束列。 */
   readonly end: number;
   readonly endRow: number;
-}
-
-interface CellLayout {
-  readonly colSpan: number;
-  readonly rowSpan: number;
-}
-
-type RowCells = readonly CellLayout[];
-
-interface RowLayout {
-  readonly cells: readonly CellLayout[];
-  fillers: number;
 }
 
 function numeric(value: unknown): number | undefined {
@@ -53,10 +44,11 @@ function isCell(node: ElementContent): node is Element {
   return node.type === "element" && (node.tagName === "td" || node.tagName === "th");
 }
 
-function computeLayout(rowGroups: readonly (readonly RowCells[])[]): RowLayout[] {
-  const covered: number[] = [];
-  const layouts: RowLayout[] = [];
+/** 每个行组单独计算跨行占位，所有行组共用列宽和补位预算。 */
+export function applyTableLayout(rowGroups: readonly (readonly Element[])[]): void {
+  const coverage: { row: Element; occupied: number }[] = [];
   let width = 0;
+  let totalOccupied = 0;
 
   for (const rows of rowGroups) {
     const rowCount = rows.length;
@@ -68,12 +60,17 @@ function computeLayout(rowGroups: readonly (readonly RowCells[])[]): RowLayout[]
       const added: ActiveSpan[] = [];
       let cursor = 0;
       let occupied = 0;
-      const cells: CellLayout[] = [];
-      for (const cell of rows[rowIndex]!) {
+      const row = rows[rowIndex]!;
+      for (const cell of row.children) {
+        if (!isCell(cell)) continue;
+        const { properties } = cell;
+        const columns = numeric(properties.colSpan);
+        const lines = numeric(properties.rowSpan);
         const slot = nextFree(cursor, live);
-        const colSpan = Math.min(spanValue(cell.colSpan), slot.available);
-        const rowSpan = Math.min(spanValue(cell.rowSpan), rowCount - rowIndex);
-        cells.push({ colSpan, rowSpan });
+        const colSpan = Math.min(spanValue(columns ?? 1), slot.available);
+        const rowSpan = Math.min(spanValue(lines ?? 1), rowCount - rowIndex);
+        if (columns !== undefined) properties.colSpan = colSpan;
+        if (lines !== undefined) properties.rowSpan = rowSpan;
         occupied += colSpan;
         if (rowSpan > 1) {
           added.push({
@@ -89,69 +86,19 @@ function computeLayout(rowGroups: readonly (readonly RowCells[])[]): RowLayout[]
         end = Math.max(end, span.end);
         occupied += span.end - span.start;
       }
-      covered.push(occupied);
+      coverage.push({ row, occupied });
+      totalOccupied += occupied;
       width = Math.max(width, end);
-      layouts.push({ cells, fillers: 0 });
       active = [...live, ...added];
     }
   }
 
-  if (width === 0 || width > MAX_FILLER_COLUMNS) {
-    return layouts;
-  }
-  const gaps = covered.map((count) => Math.max(0, width - count));
-  const total = gaps.reduce((sum, gap) => sum + gap, 0);
-  if (total > MAX_FILLER_CELLS) {
-    return layouts;
-  }
-  for (const [index, layout] of layouts.entries()) {
-    layout.fillers = gaps[index]!;
-  }
-  return layouts;
-}
-
-/**
- * 为表格行补全逻辑网格：按 rowspan/colspan 计算单元格占位，
- * 把跨行限制在当前行组内、把跨列限制在空闲区间内，并在行尾缺口补空单元格。
- * 所有行组共用表格列宽与补位预算。
- * @param rowGroups 按源码顺序排列的行组，每组包含直接的 `<tr>` 元素。
- * @param createFiller 创建空单元格元素。
- */
-export function applyTableLayout(
-  rowGroups: readonly (readonly Element[])[],
-  createFiller: () => Element,
-): void {
-  const rows = rowGroups.flat();
-  if (rows.length === 0) {
+  // 同一行的占位互不重叠，空位总数等于网格面积减去已有占位。
+  if (width > MAX_FILLER_COLUMNS || width * coverage.length - totalOccupied > MAX_FILLER_CELLS)
     return;
-  }
-  const groupCells = rowGroups.map((group) => group.map((row) => row.children.filter(isCell)));
-  const rowCells = groupCells.flat();
-  const layouts = computeLayout(
-    groupCells.map((group) =>
-      group.map((cells) =>
-        cells.map((cell) => ({
-          colSpan: numeric(cell.properties.colSpan) ?? 1,
-          rowSpan: numeric(cell.properties.rowSpan) ?? 1,
-        })),
-      ),
-    ),
-  );
-
-  layouts.forEach((layout, rowIndex) => {
-    const row = rows[rowIndex]!;
-    const cells = rowCells[rowIndex]!;
-    layout.cells.forEach((cellLayout, cellIndex) => {
-      const properties = cells[cellIndex]!.properties;
-      if (numeric(properties.colSpan) !== undefined) {
-        properties.colSpan = cellLayout.colSpan;
-      }
-      if (numeric(properties.rowSpan) !== undefined) {
-        properties.rowSpan = cellLayout.rowSpan;
-      }
-    });
-    for (let index = 0; index < layout.fillers; index++) {
-      row.children.push(createFiller());
+  for (const { row, occupied } of coverage) {
+    for (let column = occupied; column < width; column++) {
+      row.children.push(element("td", { className: [FILLER_CLASS] }, []));
     }
-  });
+  }
 }

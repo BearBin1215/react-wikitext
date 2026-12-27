@@ -14,8 +14,8 @@ import {
   type WikitextNode,
   type WikitextRoot,
 } from "react-wikitext/ast";
-import { PREPARE_MAX_DEPTH } from "@/core/limits";
-import { hastNodeCount, RENDER_HAST_BUDGET } from "@/hast/budget";
+import { PREPARE_MAX_DEPTH, RENDER_MAX_HAST_NODES } from "@/core/limits";
+import { findElements, hastNodes } from "../helpers/hast";
 import { parseWikitext } from "react-wikitext/parse";
 import { compileWikitext, parserThrowingOn } from "../helpers/expand";
 import { prepare } from "../helpers/parse";
@@ -37,33 +37,18 @@ function snapshot(source: string) {
 
 function modifyFirstFiller() {
   return (tree: Root) => {
-    const visit = (node: unknown): boolean => {
-      if (!node || typeof node !== "object") {
-        return false;
-      }
-      const element = node as {
-        tagName?: string;
-        properties?: { className?: unknown };
-        children?: unknown[];
-      };
-      const className = element.properties?.className;
-      if (
-        element.tagName === "td" &&
-        Array.isArray(className) &&
-        className.includes("wikitext-table__cell--filler")
-      ) {
-        element.children?.push({ type: "text", value: "kept by plugin" });
-        return true;
-      }
-      return (element.children ?? []).some((child) => visit(child));
-    };
-    visit(tree);
+    const filler = findElements(tree, "td").find(
+      ({ properties: { className } }) =>
+        Array.isArray(className) && className.includes("wikitext-table__cell--filler"),
+    );
+    if (!filler) throw new Error("Expected a filler cell");
+    filler.children.push({ type: "text", value: "kept by plugin" });
   };
 }
 
 function fillBeyondBudget() {
   return (tree: Root) => {
-    for (let index = 0; index <= RENDER_HAST_BUDGET.maxNodes; index++) {
+    for (let index = 0; index <= RENDER_MAX_HAST_NODES; index++) {
       tree.children.push({ type: "element", tagName: "span", properties: {}, children: [] });
     }
   };
@@ -179,8 +164,7 @@ describe("render snapshot roundtrip", () => {
 
     expect(restoreWikitextRenderSnapshot(serialized).hast).toEqual(prepared.hast);
 
-    const { maxNodes } = RENDER_HAST_BUDGET;
-    const remaining = maxNodes - hastNodeCount(serialized.hast, maxNodes);
+    const remaining = RENDER_MAX_HAST_NODES - hastNodes(serialized.hast).length;
     for (let index = 0; index < remaining; index++) {
       serialized.hast.children.push({ type: "text", value: "x" });
     }

@@ -9,8 +9,7 @@ import {
 
 type HtmlKind = "void" | "inline" | "block" | "banned" | "drop" | "unknown";
 
-export function classifyHtmlTag(tag: string): HtmlKind {
-  const name = tag.toLowerCase();
+export function classifyHtmlTag(name: string): HtmlKind {
   if (DROP_HTML_TAGS.has(name)) {
     return "drop";
   }
@@ -43,7 +42,6 @@ export function isSelfClosingHtml(node: SyntaxRecord): boolean {
 
 /**
  * 维护“被禁止标签”的嵌套栈：关闭标签时退回到同名标签之前，未闭合的开标签持续屏蔽内容。
- * inline 与 lists 共用同一套规则，避免两处各写一遍。
  */
 export function trackBannedTag(
   stack: string[],
@@ -73,7 +71,7 @@ export function isBlockHtmlStart(node: SyntaxRecord): boolean {
   return kind === "block" || kind === "banned" || (kind === "void" && tag === "hr");
 }
 
-/** 闭合标签是否按块级 HTML 处理；行级分段与未配对闭合标签共用这一判断。 */
+/** 闭合标签是否按块级 HTML 处理。 */
 export function isBlockHtmlClosing(node: SyntaxRecord): boolean {
   return (
     node.type === "html" && isClosingHtml(node) && classifyHtmlTag(htmlTagName(node)) === "block"

@@ -1,24 +1,16 @@
 import type { WikitextNode } from "../ast/model";
-import { displayLinkParts, titleLiteral } from "../site/title";
+import { titleLiteral } from "../core/title";
+import { displayLinkParts, titleFirstLetter } from "../site/title";
 import type { BuildContext } from "./primitives";
 import { sanitizeHref } from "./sanitize";
 import type { WikitextLinkRequest, WikitextResolvedLink } from "./types";
 
-/**
- * 把 wikitext 目标转成 MediaWiki 的标题显示文本：下划线与连续空白折叠为单个空格，
- * 去掉前导冒号与 bidi 覆盖字符，按站点配置处理首字母。命名空间别名的规范化依赖站点配置，这里不做。
- */
+/** 无站点标题数据时，按根节点的首字母规则处理字面目标。 */
 export function titleText(context: BuildContext, target: string | readonly string[]): string {
   const title =
     typeof target === "string" ? titleLiteral(target) : displayLinkParts(target, titleLiteral);
   const text = title.trim().replace(/^:/u, "").trim();
-  if (context.ast.capitalLinks === false) return text;
-  const first = text.codePointAt(0);
-  if (first === undefined) {
-    return "";
-  }
-  const head = String.fromCodePoint(first);
-  return head.toUpperCase() + text.slice(head.length);
+  return context.ast.capitalLinks === false ? text : titleFirstLetter(text);
 }
 
 /** 分类、文件与重定向没有独立链接节点，按请求构造对应的 resolver 上下文。 */
@@ -27,6 +19,7 @@ export function resolveAuxiliaryLink(
   node: WikitextNode,
   request: WikitextLinkRequest,
 ): WikitextResolvedLink | null | undefined {
+  const siteTitle = node.type === "file" || node.type === "redirect" ? node.siteTitle : undefined;
   return context.resolveLink?.(request, {
     document: context.document,
     ast: context.ast,
@@ -34,6 +27,9 @@ export function resolveAuxiliaryLink(
       type: "link",
       id: node.id,
       ...request,
+      ...(request.kind === "internal" && siteTitle && siteTitle.page === request.page
+        ? { siteTitle }
+        : {}),
       children: [],
       ...(node.origin ? { origin: node.origin } : {}),
     },

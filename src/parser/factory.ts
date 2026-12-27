@@ -47,6 +47,7 @@ function buildAst(
   sourceId: string,
   limits: ResolvedParseLimits,
   diagnostics: WikitextDiagnostic[],
+  normalizeTitle: SyntaxCompiler["normalizeTitle"],
   positions = createPositionIndex(source),
 ): WikitextRoot {
   try {
@@ -56,6 +57,7 @@ function buildAst(
       countReconstructedFormat: semanticNodeCounter(limits.maxSemanticNodes),
       diagnostics,
       sourceId,
+      normalizeTitle,
     });
     assignSemanticIds(ast, limits);
     enableQueryCache(ast);
@@ -115,6 +117,7 @@ export interface ScanInput extends WikitextParserContext {
 }
 
 interface SyntaxCompiler extends Pick<WikitextParserAdapter, "name" | "version" | "extensionTags"> {
+  normalizeTitle?(value: string): string | undefined;
   scanForBuild?(context: ScanInput): SyntaxRootRecord;
   scan(context: ScanInput, positions: PositionIndex): WikitextSyntaxRoot;
 }
@@ -205,7 +208,14 @@ export function createParser(
       validateSyntaxTree(program.syntax, program.source, limits);
     }
     const diagnostics = buildOptions.diagnostics ?? [];
-    return buildAst(program.syntax, program.source, program.sourceId, limits, diagnostics);
+    return buildAst(
+      program.syntax,
+      program.source,
+      program.sourceId,
+      limits,
+      diagnostics,
+      adapter.normalizeTitle,
+    );
   };
 
   return {
@@ -232,7 +242,15 @@ export function createParser(
         syntax ??
         compileNormalized(adapter.scanForBuild ?? adapter.scan, text, pageName, limits, positions);
       const diagnostics: WikitextDiagnostic[] = [];
-      const ast = buildAst(records, text, normalizedId, limits, diagnostics, positions);
+      const ast = buildAst(
+        records,
+        text,
+        normalizedId,
+        limits,
+        diagnostics,
+        adapter.normalizeTitle,
+        positions,
+      );
 
       return {
         kind: "parsed",

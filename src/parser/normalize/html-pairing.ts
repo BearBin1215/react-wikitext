@@ -1,7 +1,7 @@
 import type { SyntaxRecord } from "../../syntax/model";
 import { RAW_TEXT_BLOCK_TAGS } from "../../core/html";
 import { classifyHtmlTag, htmlTagName, isClosingHtml, isSelfClosingHtml } from "./html";
-import { needsBlockNormalization } from "./block-policy";
+import { isBlockLevelNode } from "./block-policy";
 
 interface HtmlBoundary {
   readonly index: number;
@@ -98,14 +98,14 @@ export function findHtmlBoundary(
   }
   const stack: OpenElement[] = [];
   const open = new Map<string, number>();
-  const push = (start: number, tag: string): void => {
+  const push = (start: number, tag: string, kind = classifyHtmlTag(tag)): void => {
     const previous = open.get(tag) ?? -1;
     open.set(tag, stack.length);
     stack.push({
       index: start,
       tag,
       previous,
-      opaque: classifyHtmlTag(tag) === "banned" || RAW_TEXT_BLOCK_TAGS.has(tag),
+      opaque: kind === "banned" || RAW_TEXT_BLOCK_TAGS.has(tag),
     });
   };
   const close = (match: number, end: number, kind: HtmlBoundary["kind"]): void => {
@@ -126,7 +126,6 @@ export function findHtmlBoundary(
     if (candidate.range[0] >= limit) break;
     if (candidate.type === "text") continue;
     const tag = htmlTagName(candidate);
-    const kind = classifyHtmlTag(tag);
     const current = stack[stack.length - 1]!;
     // 禁止标签与原文容器内不应用隐式闭合，防止内容提前逃出受控容器。
     if (current.opaque && (candidate.type !== "html" || tag !== current.tag)) continue;
@@ -137,10 +136,11 @@ export function findHtmlBoundary(
       continue;
     }
     // pre 等扩展与 wiki 块结构也会结束段落；引用列表留给准备阶段按实际内容分段。
+    const kind = candidate.type === "html" ? classifyHtmlTag(tag) : undefined;
     const closesParagraph =
       candidate.type === "html"
         ? kind === "block" || tag === "hr"
-        : tag !== "references" && needsBlockNormalization([candidate]);
+        : tag !== "references" && isBlockLevelNode(candidate);
     if (!current.opaque && closesParagraph) {
       const paragraph = paragraphEnd(open);
       if (paragraph >= 0) close(paragraph, cursor, "implicit");
@@ -154,7 +154,8 @@ export function findHtmlBoundary(
         if (match === 0) return { index: cursor, kind: "implicit" };
       }
     }
-    if (kind !== "void" && kind !== "drop" && !isSelfClosingHtml(candidate)) push(cursor, tag);
+    if (kind !== "void" && kind !== "drop" && !isSelfClosingHtml(candidate))
+      push(cursor, tag, kind);
   }
   close(0, cursor, "unclosed");
   return { index: cursor, kind: "unclosed" };

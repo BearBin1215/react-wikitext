@@ -1,6 +1,6 @@
 import ts from "typescript";
 
-export interface ModuleReference {
+interface ModuleReference {
   readonly specifier: string;
   readonly kind: "value" | "type";
 }

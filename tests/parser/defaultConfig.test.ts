@@ -1,49 +1,38 @@
 import { describe, expect, it } from "vitest";
 import { MEDIAWIKI_CONFIG, createMediaWikiConfig } from "react-wikitext/configs";
-import {
-  createWikiparser,
-  parseWikitext,
-  WikitextParseError,
-  type WikitextSyntaxNode,
-} from "react-wikitext/parse";
+import { createWikiparser, parseWikitext, WikitextParseError } from "react-wikitext/parse";
 import { MINIMUM_CONFIG } from "../helpers/configs";
-
-function flatten(root: WikitextSyntaxNode): WikitextSyntaxNode[] {
-  return [root, ...root.children.flatMap((child) => flatten(child))];
-}
-
-function typesOf(document: { syntax?: WikitextSyntaxNode }): string[] {
-  return document.syntax ? flatten(document.syntax).map((node) => node.type) : [];
-}
+import { syntaxNodes } from "../helpers/syntax";
 
 describe("default config", () => {
   it("enables ref, gallery, and file parsing by default", () => {
     const ref = parseWikitext('<ref name="r">note</ref>', { retainSyntax: true });
-    expect(typesOf(ref)).toContain("ext");
-    expect(flatten(ref.syntax!).find((node) => node.type === "ext")?.props.name).toBe("ref");
+    expect(syntaxNodes(ref.syntax!).find((node) => node.type === "ext")?.props.name).toBe("ref");
 
     const gallery = parseWikitext("<gallery>File:A.png|Caption\nFile:B.png</gallery>", {
       retainSyntax: true,
     });
-    expect(flatten(gallery.syntax!).some((node) => node.type === "gallery-image")).toBe(true);
+    expect(syntaxNodes(gallery.syntax!).some((node) => node.type === "gallery-image")).toBe(true);
 
     const file = parseWikitext("[[File:X.png|thumb|alt=Alt text|Caption]]", {
       retainSyntax: true,
     });
-    expect(flatten(file.syntax!).some((node) => node.type === "image-parameter")).toBe(true);
+    expect(syntaxNodes(file.syntax!).some((node) => node.type === "image-parameter")).toBe(true);
   });
 
   it("degrades ref and gallery with the minimum config", () => {
     const parser = createWikiparser({ config: MINIMUM_CONFIG });
     const ref = parser.parse('<ref name="r">note</ref>', { retainSyntax: true });
-    expect(typesOf(ref)).not.toContain("ext");
+    expect(syntaxNodes(ref.syntax!).some((node) => node.type === "ext")).toBe(false);
     const gallery = parser.parse("<gallery>File:A.png</gallery>", { retainSyntax: true });
-    expect(flatten(gallery.syntax!).some((node) => node.type === "gallery-image")).toBe(false);
+    expect(syntaxNodes(gallery.syntax!).some((node) => node.type === "gallery-image")).toBe(false);
   });
 
   it("parses double underscores after normalizing the config", () => {
     const document = parseWikitext("a\n__TOC__\n__NOTOC__\n", { retainSyntax: true });
-    expect(typesOf(document)).toContain("double-underscore");
+    expect(syntaxNodes(document.syntax!).some((node) => node.type === "double-underscore")).toBe(
+      true,
+    );
   });
 
   it("does not mutate the shared default config across parses", () => {

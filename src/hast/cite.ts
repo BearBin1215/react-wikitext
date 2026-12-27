@@ -3,7 +3,6 @@ import type { WikitextLabels } from "../snapshots/labels";
 import type { WikitextDiagnosticCode } from "../core/diagnostic";
 import type { WikitextExtension, WikitextReference } from "../ast/model";
 import {
-  classNames,
   element,
   mark,
   REFERENCE_STATE,
@@ -339,10 +338,10 @@ function renderSection(
     const section = element(
       "div",
       {
-        className: classNames(
-          REFERENCE_WRAP_CLASS,
-          ...(group.entries.length + group.orphans.length > 10 ? [REFERENCE_COLUMNS_CLASS] : []),
-        ),
+        className:
+          group.entries.length + group.orphans.length > 10
+            ? [REFERENCE_WRAP_CLASS, REFERENCE_COLUMNS_CLASS]
+            : [REFERENCE_WRAP_CLASS],
         role: "doc-endnotes",
       },
       [list],

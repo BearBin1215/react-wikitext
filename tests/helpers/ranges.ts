@@ -1,6 +1,6 @@
 import recordedRanges from "../fixtures/oracle/ranges.json";
 import { MINIMUM_CONFIG, ZH_CONFIG } from "./configs";
-import type { WikitextParsedSnapshot, WikitextSyntaxNode } from "react-wikitext/parse";
+import type { WikitextSyntaxNode } from "react-wikitext/parse";
 import type { ParserConfig } from "react-wikitext/configs";
 import { parse } from "./parse";
 
@@ -14,7 +14,8 @@ function oracleRanges(source: string, config?: ParserConfig) {
     return { path, node: { type, range: [Number(start), Number(end)] as [number, number] } };
   });
 }
-export interface RangeDifference {
+
+interface RangeDifference {
   path: string;
   type: string;
   actualPath: string;
@@ -36,14 +37,9 @@ export function flattenSyntax(
   return result;
 }
 
-function compareSyntaxRanges(
-  doc: WikitextParsedSnapshot,
-  config?: ParserConfig,
-): RangeDifference[] {
-  if (!doc.syntax) {
-    throw new Error("compareSyntaxRanges requires retainSyntax.");
-  }
-
+export function compareRanges(source: string, config: ParserConfig | undefined): RangeDifference[] {
+  const doc = parse(source, { config });
+  if (!doc.syntax) throw new Error("compareRanges requires retainSyntax.");
   const differences: RangeDifference[] = [];
   const oracleNodes = oracleRanges(doc.source, config);
   const actualNodes = flattenSyntax(doc.syntax);
@@ -51,47 +47,26 @@ function compareSyntaxRanges(
   for (let index = 0; index < Math.max(oracleNodes.length, actualNodes.length); index++) {
     const expected = oracleNodes[index];
     const actual = actualNodes[index];
-    if (!expected || !actual) {
+    const range = expected?.node.range;
+    const actualRange = actual?.node.range;
+    if (
+      !expected ||
+      !actual ||
+      expected.path !== actual.path ||
+      expected.node.type !== actual.node.type ||
+      range?.[0] !== actualRange?.[0] ||
+      range?.[1] !== actualRange?.[1]
+    ) {
       differences.push({
         path: expected?.path ?? actual?.path ?? String(index),
         type: expected?.node.type ?? "missing",
         actualPath: actual?.path ?? "missing",
         actualType: actual?.node.type ?? "missing",
-        expected: expected?.node.range ?? [-1, -1],
-        actual: actual?.node.range ? [actual.node.range[0], actual.node.range[1]] : [-1, -1],
-        zeroLength: false,
-      });
-      continue;
-    }
-    const expectedRange = expected.node.range;
-    const actualRange: [number, number] = [actual.node.range[0], actual.node.range[1]];
-    const expectedType = expected.node.type;
-    if (
-      expected.path !== actual.path ||
-      expectedType !== actual.node.type ||
-      expectedRange[0] !== actualRange[0] ||
-      expectedRange[1] !== actualRange[1]
-    ) {
-      differences.push({
-        path: expected.path,
-        type: expectedType,
-        actualPath: actual.path,
-        actualType: actual.node.type,
-        expected: expectedRange,
-        actual: actualRange,
-        zeroLength: expectedRange[0] === expectedRange[1],
+        expected: range ?? [-1, -1],
+        actual: actualRange ? [actualRange[0], actualRange[1]] : [-1, -1],
+        zeroLength: !!range && range[0] === range[1],
       });
     }
   }
   return differences;
-}
-
-export function compareRanges(
-  source: string,
-  config?: ParserConfig,
-  pageName = "Demo",
-): RangeDifference[] {
-  const normalized = source.replace(/\r\n?/gu, "\n");
-  const doc = parse(normalized, config ? { config, pageName } : { pageName });
-  return compareSyntaxRanges(doc, config);
 }

@@ -1,68 +1,28 @@
 import { RENDER_MAX_HAST_DEPTH, RENDER_MAX_HAST_NODES } from "../core/limits";
 
-/** 渲染快照的 HAST 预算；prepare 与 restore 共用同一组上限，避免合法产物无法恢复。 */
-interface HastBudget {
-  readonly maxNodes: number;
-  readonly maxDepth: number;
-}
+const nodeLimit = `Render HAST node count exceeds the limit of ${RENDER_MAX_HAST_NODES}.`;
+const depthLimit = `Render HAST depth exceeds the limit of ${RENDER_MAX_HAST_DEPTH}.`;
 
-export const RENDER_HAST_BUDGET: HastBudget = Object.freeze({
-  maxNodes: RENDER_MAX_HAST_NODES,
-  maxDepth: RENDER_MAX_HAST_DEPTH,
-});
-
-/**
- * 统计 HAST 节点数，达到 `stopAt` 后提前返回，用于判断是否触发降级。
- * 根节点按 1 个节点计。
- */
-export function hastNodeCount(root: unknown, stopAt: number): number {
+/** 根节点计入总数，深度从零开始。仅准备阶段可以在节点超限时移除补位格并复查。 */
+export function hastBudgetViolation(
+  root: unknown,
+  reduceNodes?: () => boolean,
+): string | undefined {
   let count = 0;
-  const visit = (node: unknown): void => {
-    if (count >= stopAt) {
-      return;
-    }
-    count++;
+  function visit(node: unknown, depth: number): string | undefined {
+    if (++count > RENDER_MAX_HAST_NODES) return nodeLimit;
+    if (depth > RENDER_MAX_HAST_DEPTH) return depthLimit;
     const children = (node as { children?: unknown } | null)?.children;
     if (Array.isArray(children)) {
       for (const child of children) {
-        if (count >= stopAt) {
-          return;
-        }
-        visit(child);
+        const violation = visit(child, depth + 1);
+        if (violation) return violation;
       }
     }
-  };
-  visit(root);
-  return count;
-}
-
-/**
- * 检查 HAST 是否超出预算。
- * @returns 违规说明；在预算内时返回 undefined。
- */
-export function hastBudgetViolation(root: unknown): string | undefined {
-  let count = 0;
-  let violation: string | undefined;
-  const visit = (node: unknown, depth: number): void => {
-    if (violation) {
-      return;
-    }
-    count++;
-    if (count > RENDER_HAST_BUDGET.maxNodes) {
-      violation = `Render HAST node count exceeds the limit of ${RENDER_HAST_BUDGET.maxNodes}.`;
-      return;
-    }
-    if (depth > RENDER_HAST_BUDGET.maxDepth) {
-      violation = `Render HAST depth exceeds the limit of ${RENDER_HAST_BUDGET.maxDepth}.`;
-      return;
-    }
-    const children = (node as { children?: unknown } | null)?.children;
-    if (Array.isArray(children)) {
-      for (const child of children) {
-        visit(child, depth + 1);
-      }
-    }
-  };
-  visit(root, 0);
-  return violation;
+    return undefined;
+  }
+  const violation = visit(root, 0);
+  if (count <= RENDER_MAX_HAST_NODES || !reduceNodes?.()) return violation;
+  count = 0;
+  return visit(root, 0);
 }

@@ -10,7 +10,6 @@ import { tocChildren } from "./toc";
 import { SYNTAX_ONLY_TYPES } from "./syntax-types";
 import { decodeText, splitTextLines } from "./text";
 
-/** Poem 扩展的缩进 span class，与 MediaWiki 一致。 */
 const INDENT_CLASS = "mw-poem-indented";
 
 /**
@@ -98,7 +97,7 @@ function insertPoemBreak(node: WikitextNode, line: PoemLine): WikitextNode | und
       } as WikitextNode;
     }
   }
-  if (!POEM_BREAK_CONTAINERS.has(node.type) || !hasLineBoundary(node, line.end)) {
+  if (!POEM_BREAK_CONTAINERS.has(node.type)) {
     return undefined;
   }
   const index = children.findIndex((child) => child.origin && child.origin.start > line.end);
@@ -114,40 +113,35 @@ function insertPoemBreak(node: WikitextNode, line: PoemLine): WikitextNode | und
   } as WikitextNode;
 }
 
-function addPoemBreaks(
-  source: string,
-  nodes: readonly WikitextNode[],
-  lines: readonly PoemLine[],
-): WikitextNode[] {
-  const result = [...nodes];
-  for (const line of lines) {
-    if (!line.br) continue;
-    let inserted = false;
-    for (const [index, node] of result.entries()) {
-      const split = splitPoemText(node, line, source);
-      if (split) {
-        result.splice(index, 1, ...split);
-        inserted = true;
-        break;
-      }
-    }
-    if (inserted) continue;
-    for (const [index, node] of result.entries()) {
-      if (!hasLineBoundary(node, line.end)) continue;
-      const updated = insertPoemBreak(node, line);
-      if (updated) {
-        result[index] = updated;
-        break;
-      }
+function addPoemBreak(source: string, nodes: WikitextNode[], line: PoemLine): void {
+  for (const [index, node] of nodes.entries()) {
+    const split = splitPoemText(node, line, source);
+    if (split) {
+      nodes.splice(index, 1, ...split);
+      return;
     }
   }
-  return result;
+  for (const [index, node] of nodes.entries()) {
+    if (!hasLineBoundary(node, line.end)) continue;
+    const updated = insertPoemBreak(node, line);
+    if (updated) {
+      nodes[index] = updated;
+      return;
+    }
+  }
 }
 
-function listMarkerOnLine(children: readonly SyntaxRecord[], line: PoemLine): number {
-  return children.findIndex(
-    (child) => child.type === "list" && child.range[0] >= line.start && child.range[0] < line.end,
-  );
+function listMarkerOnLine(
+  children: readonly SyntaxRecord[],
+  line: PoemLine,
+  start: number,
+): number {
+  for (let i = start; i < children.length; i++) {
+    const child = children[i]!;
+    if (child.range[0] >= line.end) break;
+    if (child.type === "list" && child.range[0] >= line.start) return i;
+  }
+  return -1;
 }
 
 function headingLine(
@@ -219,7 +213,7 @@ function poemLines(context: NormalizeContext, inner: SyntaxRecord, limit: number
 function indentedSpan(
   context: NormalizeContext,
   level: number,
-  children: readonly WikitextNode[],
+  children: WikitextNode[],
   line: PoemLine,
 ): WikitextNode {
   const attributes: WikitextAttribute[] = [
@@ -233,7 +227,7 @@ function indentedSpan(
     attributes,
     selfClosing: false,
     block: false,
-    children: [...children],
+    children,
     ...nodeLocation(context, { origin: { range: [line.start, line.end] } }),
   };
 }
@@ -258,6 +252,20 @@ export function poemChildren(
   let index = 0;
   let consumedUntil = inner.range[0];
 
+  const appendBlock = (
+    nodes: WikitextNode[],
+    firstLine: number,
+    start: number,
+    end: number,
+  ): void => {
+    for (let i = firstLine; i < lines.length; i++) {
+      const line = lines[i]!;
+      if (line.end > end) break;
+      if (line.br && line.start >= start) addPoemBreak(source, nodes, line);
+    }
+    for (const node of nodes) pieces.push({ kind: "node", node });
+  };
+
   for (const [lineIndex, line] of lines.entries()) {
     if (line.end <= consumedUntil) continue;
     while (index < children.length && children[index]!.range[1] <= line.start) index++;
@@ -267,13 +275,11 @@ export function poemChildren(
       const heading = headingLine(context, children, line, depth, limit);
       if (heading) {
         pieces.push({ kind: "node", node: heading });
-        while (index < children.length && children[index]!.range[1] <= line.end) index++;
-        consumedUntil = line.end;
-        continue;
+        break;
       }
     }
 
-    const markerIndex = listMarkerOnLine(children, line);
+    const markerIndex = listMarkerOnLine(children, line, index);
     const marker = markerIndex >= 0 ? children[markerIndex]! : undefined;
     const listPrefix = marker
       ? source
@@ -283,23 +289,22 @@ export function poemChildren(
       : "";
     if (marker && listPrefix === "" && !LINE_INDENT.test(source.slice(line.start, line.end))) {
       let lastLine = lineIndex;
-      while (lastLine + 1 < lines.length && listMarkerOnLine(children, lines[lastLine + 1]!) >= 0) {
+      let lastMarker = markerIndex;
+      while (lastLine + 1 < lines.length) {
+        const next = listMarkerOnLine(children, lines[lastLine + 1]!, lastMarker + 1);
+        if (next < 0) break;
         lastLine++;
+        lastMarker = next;
       }
       const finalLine = lines[lastLine]!;
       const blockLimit = finalLine.end + Number(finalLine.br);
-      let endIndex = markerIndex;
+      let endIndex = lastMarker + 1;
       while (endIndex < children.length && children[endIndex]!.range[0] < blockLimit) endIndex++;
       const block = context.buildBlocks(children.slice(index, endIndex), blockLimit, depth + 1, {
         lineStartOffset: line.start,
       });
-      pieces.push(
-        ...addPoemBreaks(source, block, lines.slice(lineIndex, lastLine + 1)).map((node) => ({
-          kind: "node" as const,
-          node,
-        })),
-      );
-      while (index < children.length && children[index]!.range[1] <= blockLimit) index++;
+      appendBlock(block, lineIndex, line.start, finalLine.end);
+      index = endIndex - 1;
       consumedUntil = blockLimit;
       continue;
     }
@@ -323,51 +328,22 @@ export function poemChildren(
       if (child.range[0] >= line.end) {
         break;
       }
-      if (child.type === "table") {
+      if (child.type === "table" || child.type === "heading" || isBlockHtmlStart(child)) {
         pieces.push(...linePieces);
         linePieces.length = 0;
-        const blockEnd = Math.min(child.range[1], limit);
-        const block = context.buildBlocks([child], blockEnd, depth + 1);
-        const coveredLines = lines.filter(
-          (item) => item.start >= child.range[0] && item.end <= blockEnd,
-        );
-        pieces.push(
-          ...addPoemBreaks(source, block, coveredLines).map((node) => ({
-            kind: "node" as const,
-            node,
-          })),
-        );
-        consumedUntil = Math.max(consumedUntil, blockEnd);
-        index++;
-        continue;
-      }
-      if (child.type === "heading") {
-        pieces.push(...linePieces);
-        linePieces.length = 0;
-        const block = context.buildBlocks([child], Math.min(child.range[1], limit), depth + 1);
-        pieces.push(...block.map((node) => ({ kind: "node" as const, node })));
-        consumedUntil = Math.max(consumedUntil, child.range[1]);
-        index++;
-        continue;
-      }
-      if (isBlockHtmlStart(child)) {
-        pieces.push(...linePieces);
-        linePieces.length = 0;
-        const block = normalizeHtmlBlock(
-          context,
-          children,
-          index,
-          depth,
-          context.buildBlocks,
-          limit,
-        );
-        const coveredLines = lines.filter(
-          (item) => item.start >= child.range[0] && item.end <= block.endOffset,
-        );
-        const normalized = addPoemBreaks(source, [block.node], coveredLines);
-        pieces.push(...normalized.map((node) => ({ kind: "node" as const, node })));
-        consumedUntil = Math.max(consumedUntil, block.endOffset);
-        while (index < children.length && children[index]!.range[0] < block.endOffset) index++;
+        if (child.type === "html") {
+          const block = normalizeHtmlBlock(context, children, index, depth, limit);
+          appendBlock([block.node], lineIndex, child.range[0], block.endOffset);
+          consumedUntil = Math.max(consumedUntil, block.endOffset);
+          while (index < children.length && children[index]!.range[0] < block.endOffset) index++;
+        } else {
+          const end = Math.min(child.range[1], limit);
+          const block = context.buildBlocks([child], end, depth + 1);
+          if (child.type === "table") appendBlock(block, lineIndex, child.range[0], end);
+          else for (const node of block) pieces.push({ kind: "node", node });
+          consumedUntil = Math.max(consumedUntil, end);
+          index++;
+        }
         continue;
       }
       if (child.type === "text") {

@@ -2,7 +2,7 @@ import type { ResolvedParseLimits } from "../core/limits";
 import type { WikitextParser } from "../parser/types";
 import type { WikitextLruCache } from "./cache";
 import { limitsKey } from "./options";
-import { compileSyntax, isFatalParserError } from "./syntax";
+import { compileCalls, isFatalParserError } from "./syntax";
 
 /** 用解析器规范化动态标题，缓存有效标题和无法解析的结果。 */
 export function createTitleResolver(
@@ -22,7 +22,7 @@ export function createTitleResolver(
     let title: string | null = null;
     const snippet = `{{${text}}}`;
     try {
-      const program = compileSyntax(
+      const program = compileCalls(
         parser,
         snippet,
         {
@@ -39,7 +39,7 @@ export function createTitleResolver(
         template?.type === "template" &&
         field?.type === "template-name" &&
         field.range[0] === 2 &&
-        field.range[1] === program.source.length - 2 &&
+        field.range[1] === snippet.length - 2 &&
         typeof template.props.name === "string" &&
         template.props.name
       ) {

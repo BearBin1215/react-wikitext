@@ -18,6 +18,7 @@ export {
   type WikitextLineBreak,
   type WikitextLink,
   type WikitextLinkKind,
+  type WikitextSiteTitle,
   type WikitextList,
   type WikitextListItem,
   type WikitextNode,

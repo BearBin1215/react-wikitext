@@ -5,15 +5,18 @@ import { RENDER_SCHEMA_VERSION, type WikitextRenderSnapshot } from "../snapshots
 import type { WikitextDiagnostic } from "../core/diagnostic";
 import type { WikitextParsedSnapshot } from "../snapshots/parsed";
 import { WikitextPrepareError } from "../core/errors";
-import { cloneSemanticTree } from "../ast/ids";
+import { cloneTreeData } from "../core/clone";
 import { isSnapshotMeta } from "../snapshots/validateMeta";
-import { RENDER_HAST_BUDGET, hastBudgetViolation, hastNodeCount } from "./budget";
+import { hastBudgetViolation } from "./budget";
 import { omitEmptyTableFillers } from "./fillerFallback";
 import { finalizeHast, type FinalizeResult } from "./finalize";
 import { sanitizeHast } from "./sanitize";
 import type { ResolvedPrepareSettings } from "./settings";
 import { toHast } from "./toHast";
 import type { WikitextToHastResult, WikitextTocMode } from "./types";
+
+const ALREADY_PREPARED =
+  "prepare requires a parse snapshot; this value is a render snapshot that has already been prepared.";
 
 function invalidDocument(message: string): never {
   throw new WikitextPrepareError("INVALID_DOCUMENT", message, { stage: "prepare" });
@@ -39,11 +42,9 @@ export function assertPreparableDocument(
   if (!document || typeof document !== "object") {
     invalidDocument("prepareWikitext requires a parsed snapshot.");
   }
-  const candidate = document as Partial<WikitextParsedSnapshot> & { kind?: unknown };
+  const candidate = document as Partial<WikitextParsedSnapshot> & { hast?: unknown };
   if (candidate.kind !== undefined && candidate.kind !== "parsed") {
-    invalidDocument(
-      "prepare requires a parse snapshot; this value is a render snapshot that has already been prepared.",
-    );
+    invalidDocument(ALREADY_PREPARED);
   }
   if (typeof candidate.source !== "string") {
     invalidDocument("Wikitext snapshot source is not a string.");
@@ -54,10 +55,8 @@ export function assertPreparableDocument(
   if (typeof candidate.activeSourceId !== "string") {
     invalidDocument("Wikitext snapshot is missing its active source identity.");
   }
-  if ((candidate as { hast?: unknown }).hast !== undefined) {
-    invalidDocument(
-      "prepare requires a parse snapshot; this value is a render snapshot that has already been prepared.",
-    );
+  if (candidate.hast !== undefined) {
+    invalidDocument(ALREADY_PREPARED);
   }
   const meta = candidate.meta as
     | { astSchemaVersion?: unknown; renderSchemaVersion?: unknown }
@@ -66,9 +65,7 @@ export function assertPreparableDocument(
     invalidDocument("Wikitext document meta is missing.");
   }
   if (meta.renderSchemaVersion !== undefined) {
-    invalidDocument(
-      "prepare requires a parse snapshot; this value is a render snapshot that has already been prepared.",
-    );
+    invalidDocument(ALREADY_PREPARED);
   }
   if (meta.astSchemaVersion !== AST_SCHEMA_VERSION) {
     invalidDocument(`Unsupported AST schema version: ${String(meta.astSchemaVersion)}.`);
@@ -88,7 +85,7 @@ export function assertPreparableDocument(
 /** 克隆语义工作树；`structuredClone` 失败时转换成本库错误。 */
 export function cloneWorkingAst(document: WikitextParsedSnapshot): WikitextRoot {
   try {
-    return cloneSemanticTree(document.ast);
+    return cloneTreeData(document.ast, [document.ast]);
   } catch (error) {
     throw new WikitextPrepareError(
       "PREPARE_FAILED",
@@ -138,16 +135,11 @@ export function finishPreparedHast(
     headingIdStrategy: settings.headingIdStrategy,
     authorizedImages,
     diagnostics,
-    toc,
-    tocMinHeadings: settings.toc.minHeadings,
-    tocColumns: settings.toc.columns,
+    toc: { mode: toc, minHeadings: settings.toc.minHeadings, columns: settings.toc.columns },
   });
-  if (
-    hastNodeCount(finalized.hast, RENDER_HAST_BUDGET.maxNodes + 1) > RENDER_HAST_BUDGET.maxNodes
-  ) {
-    omitEmptyTableFillers(finalized.hast, diagnostics);
-  }
-  const violation = hastBudgetViolation(finalized.hast);
+  const violation = hastBudgetViolation(finalized.hast, () =>
+    omitEmptyTableFillers(finalized.hast, diagnostics),
+  );
   if (violation) {
     throw new WikitextPrepareError("PREPARE_FAILED", violation, { stage: "finalize" });
   }

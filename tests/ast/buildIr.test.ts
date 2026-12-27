@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createWikiparser, parseWikitext, WikitextParseError } from "react-wikitext/parse";
 import { flattenNodes, toPlainText } from "react-wikitext/ast";
 import { parse } from "../helpers/parse";
-import { flattenSyntax } from "../helpers/ranges";
+import { syntaxNodes } from "../helpers/syntax";
 
 describe("semantic AST construction", () => {
   it("records typed semantic nodes and child order", () => {
@@ -36,7 +36,7 @@ describe("semantic AST construction", () => {
   it("assigns unique ids within each tree and links origins to syntax nodes", () => {
     const doc = parse("intro\n\n== H ==\n[[A|label]]");
     const semantic = flattenNodes(doc.ast);
-    const syntax = flattenSyntax(doc.syntax!).map(({ node }) => node);
+    const syntax = syntaxNodes(doc.syntax!);
     for (const nodes of [semantic, syntax]) {
       const ids = nodes.map((node) => node.id);
       expect(ids.every((id) => typeof id === "string" && id.length > 0)).toBe(true);

@@ -156,6 +156,27 @@ it("accepts the adapter's root capitalization rule without retaining syntax", ()
 });
 
 describe("custom adapter integration", () => {
+  it("uses explicit site facts and falls back to literal page names when absent", () => {
+    const adapter = createLimitedAdapter();
+    const parser = createWikitextParser({
+      ...adapter,
+      parse(source, context) {
+        const syntax = adapter.parse(source, context);
+        Object.assign(syntax.children[0]!.props, { siteTitle: true, name: "Help:Foo", self: true });
+        return syntax;
+      },
+    });
+    const parsed = parser.parse("[[帮助:foo]] [[帮助:foo]] [[Help:Foo]]", { pageName: "Help:Foo" });
+    const requests: string[] = [];
+    prepareWikitext(parsed, {
+      resolveLink({ target }) {
+        requests.push(target);
+        return null;
+      },
+    });
+    expect(requests).toEqual(["帮助:foo"]);
+  });
+
   it("runs parse → prepare → view through /ast", () => {
     const parser = createWikitextParser(createLimitedAdapter());
     const document = parser.parse(SOURCE, { pageName: "Adapter demo" });

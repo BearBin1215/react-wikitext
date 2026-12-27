@@ -16,6 +16,17 @@ function checkCounts(record, keys, label, minimum = 0) {
   }
 }
 
+function checkHeap(heap, label) {
+  checkCounts(heap, ["start", "end", "peak", "afterGc"], label, 1);
+  checkCounts(heap, ["collections", "reclaimed", "allocatedEstimate"], label);
+  const boundaryPeak = Math.max(heap.start, heap.end);
+  if (heap.peak < boundaryPeak) fail("invalid peak in " + label);
+  if (!heap.collections && (heap.peak !== boundaryPeak || heap.reclaimed))
+    fail("inconsistent heap readings without GC in " + label);
+  if (heap.allocatedEstimate !== Math.max(0, heap.end - heap.start + heap.reclaimed))
+    fail("inconsistent allocation estimate in " + label);
+}
+
 let report;
 try {
   report = JSON.parse(readFileSync(REPORT, "utf8"));
@@ -23,7 +34,7 @@ try {
   fail(`cannot read ${REPORT}: ${error instanceof Error ? error.message : String(error)}`);
 }
 
-if (report.schemaVersion !== 2) {
+if (report.schemaVersion !== 3) {
   fail(`unexpected schemaVersion ${report.schemaVersion}`);
 }
 for (const section of ["package", "git", "environment", "parser", "sampling", "fixtures"]) {
@@ -173,33 +184,66 @@ for (const [depth, innerChars] of [
   );
 }
 
+if (!Array.isArray(report.graphCosts)) fail("missing source graph observations");
+const graphRows = new Map(report.graphCosts.map((row) => [row.name, row]));
+if (graphRows.size !== report.graphCosts.length) fail("duplicate source graph observations");
+for (const [name, expected] of Object.entries({
+  "dense-deletions": { outputChars: 3600, deletions: 3600, matches: 1, exactMatches: 1 },
+  "repeated-argument": { outputChars: 768 * 32, deletions: 0, matches: 768, exactMatches: 768 },
+  "long-urlencode": { outputChars: 1800 * 21, deletions: 0, matches: 1, exactMatches: 0 },
+})) {
+  const row = graphRows.get(name);
+  checkCounts(row, ["inputChars", "templateChars", "segments"], name, 1);
+  if (row.programCacheHits !== 1 || row.providerRequests !== 0)
+    fail("missing compiler cache hit in " + name);
+  for (const [key, value] of Object.entries(expected)) {
+    if (row[key] !== value) fail("unexpected " + key + " in " + name);
+  }
+  for (const stage of ["compile", "cachedCompile", "firstQuery", "cachedQuery"]) {
+    checkHeap(row.heap?.[stage], name + "/" + stage);
+  }
+}
+
 if (!Array.isArray(report.costs)) fail("missing cost observations");
 const costRows = new Map(report.costs.map((row) => [row.name + "/" + row.mode, row]));
 if (costRows.size !== report.costs.length) fail("duplicate cost observations");
-for (const name of [
-  ...sizes.keys(),
-  "article-20k",
-  "expand-nested",
-  "expand-repeated",
-  "expand-dynamic",
-]) {
+// 分批获取不应重做已提交的前缀。每个 switch 的独立后缀至多额外探测一遍。
+const switchKeys = 80;
+const workLimits = {
+  "expand-nested": { batches: 12, finalCalls: 12, maxEvaluated: 12 },
+  // 100 组相同调用，每组共 10 条记录，每批允许额外探测一组。
+  "expand-repeated": { batches: 3, finalCalls: 1_000, maxEvaluated: 1_000 + 3 * 10 },
+  "expand-repeated-argument": { batches: 1, finalCalls: 769, maxEvaluated: 769 },
+  "expand-dynamic": { batches: 3, finalCalls: 5, maxEvaluated: 6 },
+  "expand-switch-page": {
+    batches: switchKeys,
+    finalCalls: 2 * switchKeys + 1,
+    maxEvaluated: 3 * switchKeys + 1,
+  },
+  "expand-switch-pair": {
+    batches: switchKeys,
+    finalCalls: 2 * switchKeys + 2,
+    maxEvaluated: 2 * switchKeys + 4,
+  },
+  "expand-switch-template": {
+    batches: switchKeys + 1,
+    finalCalls: 2 * switchKeys + 2,
+    maxEvaluated: 3 * switchKeys + 2,
+  },
+};
+for (const name of [...sizes.keys(), "article-20k", ...Object.keys(workLimits)]) {
   const deep = sizes.get(name);
   for (const mode of ["compile", "parse", "retainSyntax", "expand"]) {
     const label = name + "/" + mode;
     const row = costRows.get(label);
     checkCounts(row, ["scans", "ranges", "markers", "separators", "pairLookups"], label, 1);
-    checkCounts(row, ["positions"], label);
+    checkCounts(row, ["positions", "callScans", "callRanges"], label);
     const { heap, expansion } = row;
-    checkCounts(heap, ["start", "end", "peak", "afterGc", "jsonBytes"], label, 1);
-    checkCounts(heap, ["collections", "reclaimed", "allocatedEstimate"], label);
-    const boundaryPeak = Math.max(heap.start, heap.end);
-    if (heap.peak < boundaryPeak) fail("invalid peak in " + label);
-    if (!heap.collections && (heap.peak !== boundaryPeak || heap.reclaimed))
-      fail("inconsistent heap readings without GC in " + label);
-    if (heap.allocatedEstimate !== Math.max(0, heap.end - heap.start + heap.reclaimed))
-      fail("inconsistent allocation estimate in " + label);
+    checkHeap(heap, label);
+    checkCounts(heap, ["jsonBytes"], label, 1);
     if (mode !== "expand") {
-      if (expansion || row.scans !== 1) fail("unexpected extra work in " + label);
+      if (expansion || row.scans !== 1 || row.callScans || row.callRanges)
+        fail("unexpected extra work in " + label);
       const nodes = deep?.syntaxNodes ?? byName.get(name)?.nodeCounts.syntax;
       if (mode === "parse" ? row.positions !== 0 : nodes && row.positions !== nodes)
         fail("unexpected position count in " + label);
@@ -236,17 +280,19 @@ for (const name of [
       expansion.marksAppended < expansion.finalMarks
     )
       fail("incomplete work counts in " + label);
-    let scans = 0;
     for (const role of ["page", "template", "title", "final"]) {
       const usage = expansion.programs?.[role];
       checkCounts(usage, ["programs", "nodes", "rangesRead", "positionsRead"], label + "/" + role);
       if (usage.nodes < Math.max(usage.programs, usage.rangesRead, usage.positionsRead))
         fail("invalid program usage in " + label);
-      scans += usage.programs;
+      if (role !== "final" && usage.positionsRead)
+        fail("unexpected position reads during preprocessing in " + label);
     }
-    const { page, title, final } = expansion.programs;
+    const { page, template, title, final } = expansion.programs;
     if (
-      row.scans !== scans ||
+      row.callScans !== page.programs + template.programs + title.programs ||
+      row.callRanges < row.callScans ||
+      row.scans !== final.programs ||
       page.programs !== 1 ||
       final.programs !== 1 ||
       !page.rangesRead ||
@@ -254,11 +300,15 @@ for (const name of [
     )
       fail("incomplete program counts in " + label);
     if (name === "expand-dynamic" && !title.programs) fail("missing dynamic name compilation");
-    if (
-      name === "expand-nested" &&
-      (expansion.finalCalls !== 12 || expansion.batches !== 12 || expansion.evaluatedCalls <= 12)
-    )
-      fail("missing chain observations");
+    const limits = workLimits[name];
+    if (limits) {
+      if (expansion.batches !== limits.batches || expansion.finalCalls !== limits.finalCalls)
+        fail("unexpected batch or invocation count in " + label);
+      if (expansion.evaluatedCalls > limits.maxEvaluated)
+        fail(
+          `beginCall count in ${label} reached ${expansion.evaluatedCalls}, limit ${limits.maxEvaluated}`,
+        );
+    }
   }
 }
 

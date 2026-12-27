@@ -61,8 +61,6 @@ export type BuildContext = WikitextToHastContext & {
   readonly [TOC_STATE]: TocState;
   readonly authorizedImages: Set<string>;
   readonly diagnostics: WikitextDiagnostic[];
-  readonly convert: (node: WikitextNode) => ElementContent | ElementContent[] | null;
-  readonly convertChildren: (nodes: readonly WikitextNode[]) => ElementContent[];
 };
 
 /** 生成 HAST 节点的来源元数据。 */
@@ -71,8 +69,7 @@ export function mark(node: WikitextNode): { wikitext: WikitextHastMeta } {
     wikitext: {
       id: node.id,
       type: node.type,
-      ...(node.origin ? { origin: node.origin } : {}),
-      ...(node.origin ? {} : { generated: true }),
+      ...(node.origin ? { origin: node.origin } : { generated: true }),
     },
   };
 }
@@ -184,15 +181,7 @@ export function sourceProperties(
   });
 }
 
-/**
- * 无法转换的节点：按块级或行内输出源码卡片，并保留节点来源。
- * @param context 转换上下文。
- * @param node 原始语义节点。
- * @param parserType 节点类型，用于标签与 data 属性。
- * @param value 卡片中展示的源码。
- * @param block 是否按块级渲染。
- * @param reason 自定义降级原因；省略时使用通用文案。
- */
+/** 嵌套表格总是显示块级降级提示，其他未知节点按原文位置选择块级或行内展示。 */
 export function unknownElement(
   context: BuildContext,
   node: WikitextNode,
@@ -201,49 +190,30 @@ export function unknownElement(
   block: boolean,
   reason?: string,
 ): Element {
-  const label = reason
-    ? reason === "nestedTableUnsupported"
-      ? context.labels.nestedTableUnsupported
-      : reason
-    : `${context.labels.unknownNode}: ${parserType}`;
-  if (reason === "nestedTableUnsupported") {
-    return element(
-      "section",
-      { className: classNames("wikitext-table--degraded"), role: "note" },
-      [
-        element("span", { className: ["wikitext-unknown__label"] }, [textNode(label)]),
-        element("pre", { className: ["wikitext-unknown__source"] }, [textNode(value)]),
-      ],
-      node,
-    );
-  }
-  if (block) {
-    return element(
-      "section",
-      {
-        className: ["wikitext-unknown", "wikitext-unknown--block"],
+  const nestedTable = reason === "nestedTableUnsupported";
+  const label = nestedTable
+    ? context.labels.nestedTableUnsupported
+    : reason || `${context.labels.unknownNode}: ${parserType}`;
+  const inline = !block && !nestedTable;
+  const properties: Properties = nestedTable
+    ? { className: ["wikitext-table--degraded"], role: "note" }
+    : {
+        className: [
+          "wikitext-unknown",
+          inline ? "wikitext-unknown--inline" : "wikitext-unknown--block",
+        ],
         dataNodeType: parserType,
         dataNodeId: node.id,
-      },
-      [
-        element("span", { className: ["wikitext-unknown__label"] }, [textNode(label)]),
-        element("pre", { className: ["wikitext-unknown__source"] }, [textNode(value)]),
-      ],
-      node,
-    );
-  }
+        ...(inline ? { title: label } : {}),
+      };
+  const source = inline && value.length > 160 ? `${value.slice(0, 160)}…` : value;
   return element(
-    "span",
-    {
-      className: ["wikitext-unknown", "wikitext-unknown--inline"],
-      dataNodeType: parserType,
-      dataNodeId: node.id,
-      title: label,
-    },
+    inline ? "span" : "section",
+    properties,
     [
       element("span", { className: ["wikitext-unknown__label"] }, [textNode(label)]),
-      element("code", { className: ["wikitext-unknown__source"] }, [
-        textNode(value.length > 160 ? `${value.slice(0, 160)}…` : value),
+      element(inline ? "code" : "pre", { className: ["wikitext-unknown__source"] }, [
+        textNode(source),
       ]),
     ],
     node,

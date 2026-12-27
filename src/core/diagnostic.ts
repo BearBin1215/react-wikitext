@@ -3,10 +3,9 @@ import { isSpanShape } from "./source/span";
 import type { WikitextSourceGraph, WikitextSourceSpan } from "./source/types";
 
 /**
- * 处理阶段词表；诊断与错误共用同一套取值，运行时校验也读取这里。
  * `prepare` 表示失败发生在准备阶段的整体调度层，而不是某一个具体子阶段。
  */
-export const WIKITEXT_STAGES = [
+const WIKITEXT_STAGES = [
   "parse",
   "expand",
   "prepare",
@@ -20,8 +19,7 @@ export const WIKITEXT_STAGES = [
 /** 处理阶段名。 */
 export type WikitextStage = (typeof WIKITEXT_STAGES)[number];
 
-/** 诊断级别词表；序列化校验与类型共用。 */
-export const WIKITEXT_DIAGNOSTIC_SEVERITIES = ["error", "warning", "info"] as const;
+const WIKITEXT_DIAGNOSTIC_SEVERITIES = ["error", "warning", "info"] as const;
 
 /** 诊断级别。 */
 export type WikitextDiagnosticSeverity = (typeof WIKITEXT_DIAGNOSTIC_SEVERITIES)[number];

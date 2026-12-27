@@ -1,6 +1,7 @@
 import type { VFile } from "vfile";
 import { describe, expect, it } from "vitest";
-import type { Root, RootContent } from "hast";
+import type { Root } from "hast";
+import { findElements } from "../helpers/hast";
 import {
   findNodeById,
   flattenNodes,
@@ -42,25 +43,12 @@ function firstText(root: WikitextRoot): string | undefined {
 
 function collectHastNodeIds(root: Root): string[] {
   const ids: string[] = [];
-  const visit = (node: Root | RootContent): void => {
-    if (node.type === "root") {
-      for (const child of node.children) {
-        visit(child);
-      }
-      return;
-    }
-    if (node.type !== "element") {
-      return;
-    }
+  for (const node of findElements(root)) {
     const id = (node.data as { wikitext?: { id?: string } } | undefined)?.wikitext?.id;
     if (id !== undefined) {
       ids.push(id);
     }
-    for (const child of node.children) {
-      visit(child);
-    }
-  };
-  visit(root);
+  }
   return ids;
 }
 

@@ -2,14 +2,15 @@ import { extensionMode, protectsExpansion } from "../lexical/tags";
 import { isStringArray } from "../core/guards";
 import { WikitextExpandError } from "../core/errors";
 import type { ResolvedParseLimits } from "../core/limits";
-import type { WikitextSyntaxNode, WikitextSyntaxRoot } from "../syntax/model";
+import { getPreprocessor } from "../syntax/preprocess";
+import type { SyntaxRecord, SyntaxRootRecord } from "../syntax/model";
 import type {
   WikitextCompileOptions,
   WikitextParser,
   WikitextSyntaxProgram,
 } from "../parser/types";
 
-/** 页面、模板、动态名称与最终正文共用语法预算。语义节点上限只在 build 时使用。 */
+/** 最终正文和没有预处理器的适配器要求完整语法程序。 */
 export function compileSyntax(
   parser: WikitextParser,
   source: string,
@@ -29,6 +30,25 @@ export function compileSyntax(
     );
   }
   return program;
+}
+
+/** 保留自定义解析器的完整程序，最终正文解析失败时可以直接用于回退。 */
+export interface CallProgram {
+  readonly syntax: SyntaxRootRecord;
+  readonly full?: WikitextSyntaxProgram;
+}
+
+export function compileCalls(
+  parser: WikitextParser,
+  source: string,
+  limits: ResolvedParseLimits,
+  context: { pageName: string; sourceId?: string },
+): CallProgram {
+  const preprocessor = getPreprocessor(parser);
+  if (preprocessor?.compile === parser.compile)
+    return { syntax: preprocessor.scanCalls(source, context.pageName, limits) };
+  const full = compileSyntax(parser, source, limits, context);
+  return { syntax: full.syntax, full };
 }
 
 /** 编译器自身的失败不能按局部语法错误恢复。 */
@@ -77,14 +97,11 @@ export function expansionExtensions(parser: WikitextParser): ReadonlySet<string>
   return new Set(extensionTags.map((name) => name.toLowerCase()));
 }
 
-export function findChild(
-  node: WikitextSyntaxNode | WikitextSyntaxRoot,
-  type: string,
-): WikitextSyntaxNode | undefined {
+export function findChild(node: SyntaxRecord, type: string): SyntaxRecord | undefined {
   return node.children.find((child) => child.type === type);
 }
 
-function isCallNode(node: WikitextSyntaxNode): boolean {
+function isCallNode(node: SyntaxRecord): boolean {
   return node.type === "template" || node.type === "magic-word" || node.type === "arg";
 }
 
@@ -99,8 +116,8 @@ export function isRawExtension(extensions: ReadonlySet<string>, name: string): b
  */
 export function* evaluationNodes(
   extensions: ReadonlySet<string>,
-  node: WikitextSyntaxNode | WikitextSyntaxRoot,
-): IterableIterator<WikitextSyntaxNode> {
+  node: SyntaxRecord,
+): IterableIterator<SyntaxRecord> {
   const stack = [{ children: node.children, index: 0 }];
   while (stack.length) {
     const current = stack.at(-1)!;
@@ -120,9 +137,6 @@ export function* evaluationNodes(
   }
 }
 
-export function needsEvaluation(
-  extensions: ReadonlySet<string>,
-  node: WikitextSyntaxNode,
-): boolean {
+export function needsEvaluation(extensions: ReadonlySet<string>, node: SyntaxRecord): boolean {
   return node.children.length > 0 && !evaluationNodes(extensions, node).next().done;
 }

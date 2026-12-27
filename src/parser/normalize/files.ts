@@ -1,7 +1,11 @@
 import { FILE_KEY_VALUE_KEYS, isBlockFileOption, parseFileSize } from "../../ast/file-options";
-import type { WikitextFileCaptionKind, WikitextFileParameter } from "../../ast/model";
+import type {
+  WikitextFileCaptionKind,
+  WikitextFileParameter,
+  WikitextSiteTitle,
+} from "../../ast/model";
 import type { SyntaxRecord } from "../../syntax/model";
-import { fileLinkRequest } from "../../site/title";
+import { fileLinkRequest } from "../../core/title";
 import { nodeLocation, type NormalizeContext } from "./context";
 import { syntaxRaw, textSlice, titleName, unqualifiedName } from "./fields";
 import { decodeRawText } from "./text";
@@ -95,6 +99,7 @@ export function readFileData(
 ) {
   const parameters: WikitextFileParameter[] = [];
   const gallery = file.type === "gallery-image";
+  let siteTitle: WikitextSiteTitle | undefined;
   let captionKind: WikitextFileCaptionKind = "none";
   let captionNodes: readonly SyntaxRecord[] = [];
   for (const field of file.children) {
@@ -118,9 +123,12 @@ export function readFileData(
       );
       value = plainText(nodes);
     } else value = decodeRawText(raw).trim();
+    const link = name === "link" ? fileLinkRequest(value) : undefined;
+    const page = link?.kind === "internal" ? link.page : undefined;
+    const title = page && context.normalizeTitle?.(page);
     if (
       (name === "width" && !parseFileSize(value)) ||
-      (name === "link" && fileLinkRequest(value) === undefined)
+      (name === "link" && (link === undefined || (page && context.normalizeTitle && !title)))
     ) {
       if (!gallery && captionKind !== "explicit") {
         captionKind = "unnamed";
@@ -128,10 +136,12 @@ export function readFileData(
       }
       continue;
     }
+    if (name === "link") siteTitle = page && title ? { page, name: title } : undefined;
     parameters.push({ name, value, explicit, ...nodeLocation(context, { syntax: field }) });
   }
   return {
     name: unqualifiedName(file, titleName(context, file)),
+    siteTitle,
     parameters,
     captionKind,
     captionNodes,

@@ -36,21 +36,18 @@ import { isBlankAscii, trimEndAscii, trimStartAscii } from "../../core/whitespac
 import { switchTarget, tocChildren } from "./toc";
 import { poemChildren } from "./poem";
 import { decodeRawText, decodeText } from "./text";
-
-/** 从语法节点截取文本时需记录起点，以便裁剪后仍能定位源码。 */
-type SyntaxPiece =
-  | {
-      readonly kind: "syntax";
-      readonly syntax: SyntaxRecord;
-      readonly text: string;
-      readonly start: number;
-    }
-  | { readonly kind: "syntax"; readonly syntax: SyntaxRecord };
-
-export type InlinePiece =
-  | SyntaxPiece
-  | { readonly kind: "generated"; readonly text: string }
-  | { readonly kind: "node"; readonly node: WikitextNode };
+import {
+  inlineEvents,
+  type QuoteState,
+  type InlineEvent,
+  type ExternalLabel,
+  type InlinePiece,
+  type SyntaxPiece,
+  isTextSyntaxPiece,
+  syntaxPiece,
+  protectedPieces,
+} from "./quotes";
+export { type InlinePiece, isTextSyntaxPiece, syntaxPiece } from "./quotes";
 
 interface InlineOptions {
   /** 当前容器在块级树中的深度；容器内的块级回落从这里继续递增。 */
@@ -73,18 +70,6 @@ type InlineBuilder = (
 
 function pieceText(piece: InlinePiece): string | undefined {
   return "text" in piece ? piece.text : undefined;
-}
-
-export function isTextSyntaxPiece(
-  piece: InlinePiece,
-): piece is Extract<InlinePiece, { readonly kind: "syntax"; readonly text: string }> {
-  return piece.kind === "syntax" && "text" in piece;
-}
-
-export function syntaxPiece(syntax: SyntaxRecord): SyntaxPiece {
-  return syntax.type === "text"
-    ? { kind: "syntax", syntax, text: syntaxText(syntax), start: syntax.range[0] }
-    : { kind: "syntax", syntax };
 }
 
 /** 合并容器和同源子节点的区间。结果可跨越不可见内容，仅供整体定位。 */
@@ -146,7 +131,7 @@ function appendTextByLine(
   if (head) {
     appendNode(state, head);
   }
-  endQuoteLine(state);
+  setQuote(state, "");
   const tail = nodeAt(text.slice(newline), newline);
   if (tail) {
     appendNode(state, tail);
@@ -230,21 +215,12 @@ interface HtmlFrame extends ParagraphFormat {
 /** 引号状态机的元素帧：`emphasis` 对应 `''`，`strong` 对应 `'''`。 */
 interface QuoteFrame {
   readonly kind: "quote";
+  readonly optional?: boolean;
   readonly type: "emphasis" | "strong";
   readonly children: WikitextNode[];
 }
 
-/** 暂存五连引号之后的内容；闭合引号决定 `b`/`i` 的嵌套顺序。 */
-interface BothFrame {
-  readonly kind: "both";
-  readonly children: WikitextNode[];
-}
-
-type InlineFrame = HtmlFrame | QuoteFrame | BothFrame;
-type CloseableFrame = HtmlFrame | QuoteFrame;
-
-/** 与 MediaWiki `Parser::doQuotes` 的状态一致；`ib` 表示斜体在外。 */
-type QuoteState = "" | "i" | "b" | "ib" | "bi" | "both";
+type InlineFrame = HtmlFrame | QuoteFrame;
 
 interface InlineState {
   readonly context: NormalizeContext;
@@ -256,7 +232,7 @@ interface InlineState {
   readonly banned: string[];
   quote: QuoteState;
   readonly quoteLinesEnd: boolean;
-  readonly apostrophes: ReadonlySet<SyntaxRecord> | undefined;
+  readonly quoteLinesEndAfterBreak: boolean;
 }
 
 /**
@@ -264,14 +240,12 @@ interface InlineState {
  * 否则继续按行内规则处理。模板参数、ref 内容、文件说明共用这条路径。
  */
 function containerChildren(
-  context: NormalizeContext,
   state: InlineState,
   nodes: readonly SyntaxRecord[],
   blockOptions?: NormalizeBlockOptions,
 ): WikitextNode[] {
   if (needsBlockNormalization(nodes)) {
-    const limit = nodes.at(-1)?.range[1] ?? state.limit;
-    return context.buildBlocks(nodes, limit, state.depth + 1, blockOptions);
+    return state.context.buildBlocks(nodes, nodes.at(-1)!.range[1], state.depth + 1, blockOptions);
   }
   return state.inline(nodes);
 }
@@ -285,25 +259,6 @@ function appendNode(state: InlineState, node: WikitextNode): void {
   currentChildren(state).push(node);
 }
 
-/** 从帧栈推导引号状态；帧被隐式关闭后用它同步。 */
-function quoteStateOf(frames: readonly InlineFrame[]): QuoteState {
-  const types: QuoteFrame["type"][] = [];
-  for (const frame of frames) {
-    if (frame.kind === "quote") {
-      types.push(frame.type);
-    } else if (frame.kind === "both") {
-      return "both";
-    }
-  }
-  if (types.length === 2) {
-    return types[0] === "emphasis" ? "ib" : "bi";
-  }
-  if (types.length === 1) {
-    return types[0] === "emphasis" ? "i" : "b";
-  }
-  return "";
-}
-
 function quoteNode(type: QuoteFrame["type"], children: WikitextNode[]): WikitextNode {
   const origin = enclosingOrigin(children);
   return {
@@ -314,7 +269,7 @@ function quoteNode(type: QuoteFrame["type"], children: WikitextNode[]): Wikitext
   };
 }
 
-function frameNode(state: InlineState, frame: CloseableFrame, closingEnd?: number): WikitextNode {
+function frameNode(state: InlineState, frame: InlineFrame, closingEnd?: number): WikitextNode {
   if (frame.kind === "quote") {
     return quoteNode(frame.type, frame.children);
   }
@@ -336,298 +291,99 @@ function frameNode(state: InlineState, frame: CloseableFrame, closingEnd?: numbe
   };
 }
 
-/** 弹出栈顶帧并追加到父级；残留的 `both` 帧按行尾规则关闭。 */
-function closeTopFrame(state: InlineState, closingEnd?: number): void {
+function closeTopFrame(state: InlineState, closingEnd?: number, optional = false): void {
   const frame = state.frames.pop()!;
-  if (frame.kind === "both") {
-    if (frame.children.length > 0) {
-      appendNode(state, quoteNode("strong", [quoteNode("emphasis", frame.children)]));
-    }
-    state.quote = quoteStateOf(state.frames);
-    return;
-  }
-  // 段首直接遇到闭标签时，没有需要重建的内容。
-  if (frame.kind === "html" && !frame.syntax) {
+  if (frame.kind === "quote" ? frame.optional || optional : !frame.syntax) {
     if (frame.children.length === 0) return;
-    state.context.countReconstructedFormat();
+    if (frame.kind === "html") state.context.countReconstructedFormat();
   }
   appendNode(state, frameNode(state, frame, closingEnd));
-  if (frame.kind === "quote") {
-    state.quote = quoteStateOf(state.frames);
+}
+
+/** 关闭交错的显式标签或 wiki 格式。仅续开仍生效的格式，span 等普通元素留在前一段。 */
+function closeFormat(
+  state: InlineState,
+  kind: "html" | "quote",
+  name: string,
+  closingEnd?: number,
+  optional = false,
+) {
+  let index = state.frames.length - 1;
+  for (; index >= 0; index--) {
+    const frame = state.frames[index]!;
+    if (frame.kind === kind && (frame.kind === "quote" ? frame.type : frame.tag) === name) break;
   }
-}
-
-function openQuote(state: InlineState, type: QuoteFrame["type"]): void {
-  state.frames.push({ kind: "quote", type, children: [] });
-}
-
-/** 关闭指定类型的引号帧；其上的帧（HTML、内层引号）一并关闭。 */
-function closeQuote(state: InlineState, type: QuoteFrame["type"]): void {
-  while (state.frames.length > 0) {
-    const top = state.frames[state.frames.length - 1]!;
-    const target = top.kind === "quote" && top.type === type;
-    closeTopFrame(state);
-    if (target) {
-      return;
+  if (index < 0) return;
+  const above = state.frames.slice(index + 1);
+  while (state.frames.length - 1 > index) closeTopFrame(state);
+  closeTopFrame(state, closingEnd, optional);
+  for (const frame of above) {
+    if (frame.kind === "quote") {
+      state.frames.push({ kind: "quote", type: frame.type, children: [], optional: true });
+    } else if (FORMATTING_TAGS.has(frame.tag)) {
+      state.frames.push({
+        kind: "html",
+        tag: frame.tag,
+        attributes: frame.attributes,
+        children: [],
+      });
     }
   }
 }
 
-/** 取出 `both` 帧的内容；其上的帧先关闭，内容归入 `both` 帧。 */
-function takeBoth(state: InlineState): WikitextNode[] {
-  while (state.frames.length > 0) {
-    const top = state.frames[state.frames.length - 1]!;
-    if (top.kind === "both") {
-      state.frames.pop();
-      state.quote = quoteStateOf(state.frames);
-      return top.children;
-    }
-    closeTopFrame(state);
-  }
-  state.quote = "";
-  return [];
+function commonQuotes(left: QuoteState, right: QuoteState): QuoteState {
+  if (left === right) return left;
+  if (!left || left[0] !== right[0]) return "";
+  return left[0] === "i" ? "i" : "b";
 }
 
-/** MediaWiki `doQuotes` 的状态转移；`run` 为连续引号数（2/3/5）。 */
-function quoteRun(state: InlineState, run: 2 | 3 | 5): void {
-  switch (state.quote) {
-    case "":
-      if (run === 2) {
-        openQuote(state, "emphasis");
-        state.quote = "i";
-      } else if (run === 3) {
-        openQuote(state, "strong");
-        state.quote = "b";
-      } else {
-        state.frames.push({ kind: "both", children: [] });
-        state.quote = "both";
-      }
-      return;
-    case "i":
-      if (run === 2) {
-        closeQuote(state, "emphasis");
-        state.quote = "";
-      } else if (run === 3) {
-        openQuote(state, "strong");
-        state.quote = "ib";
-      } else {
-        closeQuote(state, "emphasis");
-        openQuote(state, "strong");
-        state.quote = "b";
-      }
-      return;
-    case "b":
-      if (run === 2) {
-        openQuote(state, "emphasis");
-        state.quote = "bi";
-      } else if (run === 3) {
-        closeQuote(state, "strong");
-        state.quote = "";
-      } else {
-        closeQuote(state, "strong");
-        openQuote(state, "emphasis");
-        state.quote = "i";
-      }
-      return;
-    case "ib":
-      if (run === 2) {
-        closeQuote(state, "strong");
-        closeQuote(state, "emphasis");
-        openQuote(state, "strong");
-        state.quote = "b";
-      } else if (run === 3) {
-        closeQuote(state, "strong");
-        state.quote = "i";
-      } else {
-        closeQuote(state, "strong");
-        closeQuote(state, "emphasis");
-        state.quote = "";
-      }
-      return;
-    case "bi":
-      if (run === 2) {
-        closeQuote(state, "emphasis");
-        state.quote = "b";
-      } else if (run === 3) {
-        closeQuote(state, "emphasis");
-        closeQuote(state, "strong");
-        openQuote(state, "emphasis");
-        state.quote = "i";
-      } else {
-        closeQuote(state, "emphasis");
-        closeQuote(state, "strong");
-        state.quote = "";
-      }
-      return;
-    case "both": {
-      const buffer = takeBoth(state);
-      if (run === 2) {
-        state.frames.push({
-          kind: "quote",
-          type: "strong",
-          children: [quoteNode("emphasis", buffer)],
-        });
-        state.quote = "b";
-      } else if (run === 3) {
-        state.frames.push({
-          kind: "quote",
-          type: "emphasis",
-          children: [quoteNode("strong", buffer)],
-        });
-        state.quote = "i";
-      } else {
-        appendNode(state, quoteNode("emphasis", [quoteNode("strong", buffer)]));
-        state.quote = "";
-      }
-      return;
-    }
+/** 切换到消歧后的嵌套顺序，保留公共外层。跨容器续开的格式只包裹实际内容。 */
+function setQuote(state: InlineState, next: QuoteState, optional = false): void {
+  if (state.quote === next) return;
+  const common = commonQuotes(state.quote, next).length;
+  for (let i = state.quote.length - 1; i >= common; i--) {
+    closeFormat(
+      state,
+      "quote",
+      state.quote[i] === "i" ? "emphasis" : "strong",
+      undefined,
+      optional,
+    );
   }
-}
-
-/** 行尾关闭全部引号状态；未闭合的五连引号输出 `<b><i>…</i></b>`。 */
-function endQuoteLine(state: InlineState): void {
-  switch (state.quote) {
-    case "":
-      return;
-    case "i":
-      closeQuote(state, "emphasis");
-      break;
-    case "b":
-      closeQuote(state, "strong");
-      break;
-    case "ib":
-      closeQuote(state, "strong");
-      closeQuote(state, "emphasis");
-      break;
-    case "bi":
-      closeQuote(state, "emphasis");
-      closeQuote(state, "strong");
-      break;
-    case "both": {
-      const buffer = takeBoth(state);
-      if (buffer.length > 0) {
-        appendNode(state, quoteNode("strong", [quoteNode("emphasis", buffer)]));
-      }
-      break;
-    }
+  for (let i = common; i < next.length; i++) {
+    state.frames.push({
+      kind: "quote",
+      type: next[i] === "i" ? "emphasis" : "strong",
+      children: [],
+      optional,
+    });
   }
-  state.quote = "";
+  state.quote = next;
 }
 
 /**
- * 粗体、斜体标记均为奇数时，MediaWiki 将一组三连引号解释为撇号和斜体标记。
- * 同一优先级只选最早的一组。五连引号参与两项计数，但不能拆为撇号。
+ * 外链始终只生成一个节点。若格式在标签中途结束，先在链接前闭合，再于标签内续开。
+ * 正好在末尾结束时，整条链接可留在原格式内。标签内新开的格式同样可延续到后文。
  */
-function findApostrophes(
-  context: NormalizeContext,
-  pieces: readonly InlinePiece[],
-  quoteLinesEnd: boolean,
-): ReadonlySet<SyntaxRecord> | undefined {
-  const hasMarkers = pieces.some(
-    (piece) =>
-      piece.kind === "syntax" &&
-      (piece.syntax.type === "quote" || piece.syntax.type === "converter"),
-  );
-  if (!hasMarkers) return undefined;
-  let result: Set<SyntaxRecord> | undefined;
-  let oddBold = false;
-  let oddItalic = false;
-  let candidate: SyntaxRecord | undefined;
-  let priority = 0;
-  let suffix = "";
-
-  function finishLine() {
-    if (oddBold && oddItalic && candidate) (result ??= new Set()).add(candidate);
-    oddBold = oddItalic = false;
-    candidate = undefined;
-    priority = 0;
-    suffix = "";
+function appendExternal(state: InlineState, event: ExternalLabel) {
+  const { events, syntax, label } = event;
+  const initial = state.quote;
+  let shared = initial;
+  for (let i = 0; shared && i < events.length; i++) {
+    const part = events[i]!;
+    if (part.kind !== "quote") continue;
+    if (i === events.length - 1 && shared.startsWith(part.state)) break;
+    shared = commonQuotes(shared, part.state);
   }
-
-  function visit(piece: InlinePiece) {
-    if ("text" in piece) {
-      const newline = quoteLinesEnd ? piece.text.lastIndexOf("\n") : -1;
-      if (newline >= 0) finishLine();
-      suffix = (suffix + piece.text.slice(Math.max(newline + 1, piece.text.length - 2))).slice(-2);
-      return;
-    }
-    if (piece.kind === "node") {
-      if (quoteLinesEnd && piece.node.type === "lineBreak") finishLine();
-      suffix = "";
-      return;
-    }
-    const { syntax } = piece;
-    if (syntax.type === "comment") return;
-    if (syntax.type === "converter") {
-      const children = protectedPieces(context, syntax);
-      if (children) {
-        for (const child of children) visit(child);
-        return;
-      }
-    }
-    if (syntax.type === "quote") {
-      const { bold, italic } = syntax.props;
-      if (italic === true) oddItalic = !oddItalic;
-      if (bold === true) oddBold = !oddBold;
-      if (bold === true && italic !== true) {
-        // 标题、列表和缩进预格式行在进入行内归一化前可能已裁掉前导空格。
-        if (suffix.length < 2 && context.source[syntax.range[0] - suffix.length - 1] === " ") {
-          suffix = " " + suffix;
-        }
-        // Parser::doQuotes 按字节检查前两位，只有空格后的单字节字符优先。
-        const single = suffix.at(-2) === " " && suffix.charCodeAt(1) < 128;
-        const rank = suffix.endsWith(" ") ? 1 : single ? 3 : 2;
-        if (rank > priority) {
-          candidate = syntax;
-          priority = rank;
-        }
-      }
-    }
-    suffix = "";
-  }
-
-  for (const piece of pieces) visit(piece);
-  finishLine();
-  return result;
-}
-
-function handleQuote(state: InlineState, syntax: SyntaxRecord): void {
-  if (state.apostrophes?.has(syntax)) {
-    appendSourceText(state, "'", syntax, syntax.range[0]);
-    quoteRun(state, 2);
-    return;
-  }
-  const bold = syntax.props.bold === true;
-  const italic = syntax.props.italic === true;
-  if (!bold && !italic) {
-    return;
-  }
-  quoteRun(state, bold && italic ? 5 : bold ? 3 : 2);
-}
-
-function closeHtmlFrame(state: InlineState, tag: string, closingEnd: number): void {
-  let index = -1;
-  for (let cursor = state.frames.length - 1; cursor >= 0; cursor--) {
-    const frame = state.frames[cursor]!;
-    if (frame.kind === "html" && frame.tag === tag) {
-      index = cursor;
-      break;
-    }
-  }
-  if (index < 0) {
-    return;
-  }
-  // MediaWiki 重建被交错闭合打断的格式标签，使后续正文继续保留格式。
-  const reopen = state.frames
-    .slice(index + 1)
-    .filter((frame): frame is HtmlFrame => frame.kind === "html" && FORMATTING_TAGS.has(frame.tag));
-  while (state.frames.length - 1 > index) {
-    closeTopFrame(state);
-  }
-  closeTopFrame(state, closingEnd);
-  for (const frame of reopen) {
-    state.frames.push({ kind: "html", tag: frame.tag, attributes: frame.attributes, children: [] });
-  }
+  setQuote(state, shared, true);
+  const inner: InlineState = { ...state, root: [], frames: [], banned: [] };
+  setQuote(inner, initial, true);
+  appendEvents(inner, events);
+  while (inner.frames.length) closeTopFrame(inner);
+  const children = linkLabel(state, label, inner.root);
+  appendNode(state, externalLinkNode(state.context, syntax, children));
+  setQuote(state, inner.quote, true);
+  appendSwitches(state, syntax);
 }
 
 function handleHtml(state: InlineState, syntax: SyntaxRecord): void {
@@ -635,40 +391,15 @@ function handleHtml(state: InlineState, syntax: SyntaxRecord): void {
   const kind = classifyHtmlTag(tag);
   const closing = isClosingHtml(syntax);
   const selfClosing = isSelfClosingHtml(syntax);
-  if (kind === "drop") {
-    return;
-  }
-  if (closing && kind === "block") {
-    return;
-  }
-  if (kind === "banned") {
-    if (closing) {
-      trackBannedTag(state.banned, tag, true, selfClosing);
-      return;
-    }
-    if (state.banned.length === 0) {
-      appendNode(state, {
-        type: "htmlElement",
-        id: "",
-        tag,
-        attributes: syntaxAttributes(syntax),
-        selfClosing: true,
-        block: false,
-        blocked: true,
-        children: [],
-        ...nodeLocation(state.context, { syntax }),
-      });
-    }
-    trackBannedTag(state.banned, tag, false, selfClosing);
-    return;
-  }
-  if (state.banned.length > 0) {
+  if (kind === "drop" || (closing && kind === "block")) return;
+  const blocked = kind === "banned";
+  if (state.banned.length || (blocked && closing)) {
     if (kind !== "unknown" && kind !== "block") {
       trackBannedTag(state.banned, tag, closing, selfClosing);
     }
     return;
   }
-  if (kind === "void" || selfClosing) {
+  if (blocked || kind === "void" || selfClosing) {
     appendNode(state, {
       type: "htmlElement",
       id: "",
@@ -676,14 +407,16 @@ function handleHtml(state: InlineState, syntax: SyntaxRecord): void {
       attributes: syntaxAttributes(syntax),
       selfClosing: true,
       block: false,
+      ...(blocked ? { blocked: true } : {}),
       children: [],
       ...nodeLocation(state.context, { syntax }),
     });
+    if (blocked) trackBannedTag(state.banned, tag, false, selfClosing);
     return;
   }
   if (kind === "inline") {
     if (closing) {
-      closeHtmlFrame(state, tag, syntax.range[1]);
+      closeFormat(state, "html", tag, syntax.range[1]);
       return;
     }
     state.frames.push({
@@ -707,33 +440,37 @@ export function hasVisibleContent(nodes: readonly WikitextNode[]): boolean {
   );
 }
 
-function linkLabel(state: InlineState, label: SyntaxRecord | undefined): WikitextNode[] {
+function linkLabel(
+  state: InlineState,
+  label: SyntaxRecord | undefined,
+  external?: WikitextNode[],
+): WikitextNode[] {
   if (!label) return [];
-  const children = state.inline(
-    label.children,
-    label.type === "link-text" ? { quoteLinesEnd: false } : undefined,
-  );
-  // MediaWiki 在链接解析后才移除防转换标记。用带来源的空文本区分显式空标签和缺省标签。
-  if (childOfType(label, "converter") && !hasVisibleContent(children)) {
+  const children = external ?? state.inline(label.children, { quoteLinesEnd: false });
+  // 防转换标记或跨外链的闭合格式可能不产生文字，显式空标签仍不占用自动序号。
+  if (
+    !hasVisibleContent(children) &&
+    (childOfType(label, "converter") || (external && childOfType(label, "quote")))
+  ) {
     children.unshift(makeText(state.context, "", label));
   }
   return children;
 }
 
-function linkNode(
-  context: NormalizeContext,
-  syntax: SyntaxRecord,
-  state: InlineState,
-): WikitextNode {
+function linkNode(state: InlineState, syntax: SyntaxRecord): WikitextNode {
+  const { context } = state;
   const targetNode = childOfType(syntax, "link-target");
   const textNode = childOfType(syntax, "link-text");
   const label = linkLabel(state, textNode);
   const { label: automatic, ...target } = readLinkTarget(
     context,
+    syntax,
     targetNode ?? syntax,
     label.some((node) => node.type !== "comment") ? undefined : textNode ? "empty" : "default",
   );
   if (automatic) label.unshift(makeText(context, automatic, targetNode ?? syntax));
+  const trail = childOfType(syntax, "link-trail");
+  if (trail) label.push(makeText(context, syntaxRaw(context, trail), trail));
   return {
     type: "link",
     id: "",
@@ -750,17 +487,16 @@ function linkNode(
 function externalLinkNode(
   context: NormalizeContext,
   syntax: SyntaxRecord,
-  state: InlineState,
+  children: WikitextNode[],
 ): WikitextNode {
   const urlNode = childOfType(syntax, "ext-link-url");
-  const textNode = childOfType(syntax, "ext-link-text");
   const target = syntaxTextDecoded(urlNode ?? syntax).trim();
   return {
     type: "link",
     id: "",
     kind: "external",
     target,
-    children: linkLabel(state, textNode),
+    children,
     ...nodeLocation(context, { syntax }),
   };
 }
@@ -777,11 +513,8 @@ function freeExternalLinkNode(context: NormalizeContext, syntax: SyntaxRecord): 
   };
 }
 
-function templateParameters(
-  context: NormalizeContext,
-  syntax: SyntaxRecord,
-  state: InlineState,
-): WikitextTemplateParameter[] {
+function templateParameters(state: InlineState, syntax: SyntaxRecord): WikitextTemplateParameter[] {
+  const { context } = state;
   const parameters: WikitextTemplateParameter[] = [];
   let anonymousIndex = 0;
   for (const child of syntax.children) {
@@ -804,65 +537,53 @@ function templateParameters(
             : "",
       anonymous,
       ...(anonymous ? { index: anonymousIndex } : {}),
-      children: value ? containerChildren(context, state, value.children) : [],
+      children: value ? containerChildren(state, value.children) : [],
       ...nodeLocation(context, { syntax: child }),
     });
   }
   return parameters;
 }
 
-function templateNode(
-  context: NormalizeContext,
-  syntax: SyntaxRecord,
-  state: InlineState,
-): WikitextNode {
+function templateNode(state: InlineState, syntax: SyntaxRecord): WikitextNode {
+  const { context } = state;
   const name = titleName(context, syntax);
   return {
     type: "template",
     id: "",
     name,
     displayName: unqualifiedName(syntax, name),
-    children: templateParameters(context, syntax, state),
+    children: templateParameters(state, syntax),
     ...nodeLocation(context, { syntax }),
   };
 }
 
-function parserFunctionNode(
-  context: NormalizeContext,
-  syntax: SyntaxRecord,
-  state: InlineState,
-): WikitextNode {
+function parserFunctionNode(state: InlineState, syntax: SyntaxRecord): WikitextNode {
+  const { context } = state;
   const name = typeof syntax.props.name === "string" ? syntax.props.name : "";
   return {
     type: "parserFunction",
     id: "",
     name,
-    children: templateParameters(context, syntax, state),
+    children: templateParameters(state, syntax),
     ...nodeLocation(context, { syntax }),
   };
 }
 
-function argumentNode(
-  context: NormalizeContext,
-  syntax: SyntaxRecord,
-  state: InlineState,
-): WikitextNode {
+function argumentNode(state: InlineState, syntax: SyntaxRecord): WikitextNode {
+  const { context } = state;
   const name = fieldName(syntaxRaw(context, childOfType(syntax, "arg-name")));
   const defaultValue = childOfType(syntax, "arg-default");
   return {
     type: "argument",
     id: "",
     name,
-    children: defaultValue ? containerChildren(context, state, defaultValue.children) : [],
+    children: defaultValue ? containerChildren(state, defaultValue.children) : [],
     ...nodeLocation(context, { syntax }),
   };
 }
 
-function fileNode(
-  context: NormalizeContext,
-  syntax: SyntaxRecord,
-  state: InlineState,
-): WikitextFile {
+function fileNode(state: InlineState, syntax: SyntaxRecord): WikitextFile {
+  const { context } = state;
   const data = readFileData(context, syntax, (nodes) =>
     state.inline(nodes).map(toPlainText).join("").trim(),
   );
@@ -870,19 +591,17 @@ function fileNode(
     type: "file",
     id: "",
     name: data.name,
+    ...(data.siteTitle ? { siteTitle: data.siteTitle } : {}),
     parameters: data.parameters,
     captionKind: data.captionKind,
     attributes: syntaxAttributes(syntax),
-    children: containerChildren(context, state, data.captionNodes),
+    children: containerChildren(state, data.captionNodes),
     ...nodeLocation(context, { syntax }),
   };
 }
 
-function referenceNode(
-  context: NormalizeContext,
-  syntax: SyntaxRecord,
-  state: InlineState,
-): WikitextReference {
+function referenceNode(state: InlineState, syntax: SyntaxRecord): WikitextReference {
+  const { context } = state;
   const attributes = syntaxAttributes(syntax);
   const name = attributes.find((attribute) => attribute.name === "name")?.value ?? undefined;
   const group = attributes.find((attribute) => attribute.name === "group")?.value ?? undefined;
@@ -899,8 +618,8 @@ function referenceNode(
     raw: decodeRawText(raw),
     children:
       inner && hasBody
-        ? containerChildren(context, state, tocChildren(context, inner), {
-            paragraphMode: "listItem",
+        ? containerChildren(state, tocChildren(context, inner), {
+            paragraphMode: "inline",
             blockGapParagraphs: false,
           })
         : [],
@@ -920,28 +639,24 @@ function preSource(context: NormalizeContext, inner: SyntaxRecord): string {
     .replace(/<nowiki>([\s\S]*?)<\/nowiki>/giu, "$1");
 }
 
-function extensionNode(
-  context: NormalizeContext,
-  syntax: SyntaxRecord,
-  state: InlineState,
-  name: string,
-): WikitextNode {
+function extensionNode(state: InlineState, syntax: SyntaxRecord, name: string): WikitextNode {
+  const { context } = state;
   const inner = childOfType(syntax, "ext-inner");
   const raw = name === "pre" && inner ? preSource(context, inner) : syntaxRaw(context, inner);
   const children: WikitextNode[] = [];
   if (name === "references" && inner) {
     for (const child of inner.children) {
       if (child.type === "ext" && child.props.name === "ref") {
-        children.push(referenceNode(context, child, state));
+        children.push(referenceNode(state, child));
       }
     }
   }
   if (name === "gallery" && inner) {
     for (const item of inner.children) {
-      if (item.type === "gallery-image") children.push(fileNode(context, item, state));
+      if (item.type === "gallery-image") children.push(fileNode(state, item));
       if (item.type === "gallery-link") {
         // 非文件页保留站内链接和图注。两者是兄弟节点，图注里的链接不会嵌进另一个锚点。
-        const link = linkNode(context, item, state);
+        const link = linkNode(state, item);
         const caption = galleryCaption(item);
         const line: WikitextNode[] = caption.length
           ? [link, { type: "text", id: "", value: " " }, ...state.inline(caption)]
@@ -983,45 +698,6 @@ function unknownNode(context: NormalizeContext, syntax: SyntaxRecord): WikitextN
   };
 }
 
-/** 无标志时只接受单段正文，R 标志则将整组规则视为原文。 */
-function protectedPieces(
-  context: NormalizeContext,
-  syntax: SyntaxRecord,
-): SyntaxPiece[] | undefined {
-  const [flags, ...rules] = syntax.children;
-  const firstRule = rules[0];
-  if (flags?.type !== "converter-flags" || firstRule?.type !== "converter-rule") return undefined;
-
-  if (flags.children.length === 0) {
-    const [body] = firstRule.children;
-    return rules.length === 1 &&
-      firstRule.children.length === 1 &&
-      body?.type === "converter-rule-to"
-      ? body.children.map(syntaxPiece)
-      : undefined;
-  }
-  if (syntaxRaw(context, flags).trim() !== "R") return undefined;
-
-  // 解析器将 =>、: 和 ; 留在字段之间，按源码区间补回分隔符。
-  const pieces: SyntaxPiece[] = [];
-  let cursor = firstRule.range[0];
-  for (const rule of rules) {
-    for (const field of rule.children) {
-      if (cursor < field.range[0]) {
-        pieces.push({
-          kind: "syntax",
-          syntax,
-          text: context.source.slice(cursor, field.range[0]),
-          start: cursor,
-        });
-      }
-      for (const child of field.children) pieces.push(syntaxPiece(child));
-      cursor = field.range[1];
-    }
-  }
-  return pieces;
-}
-
 function inlineConversion(state: InlineState, syntax: SyntaxRecord): WikitextNode | undefined {
   const { context } = state;
   switch (syntax.type) {
@@ -1030,25 +706,25 @@ function inlineConversion(state: InlineState, syntax: SyntaxRecord): WikitextNod
       // 页面视图隐藏 includeonly 整个 token；noinclude/onlyinclude 的标签不进入正文。
       return undefined;
     case "link":
-      return linkNode(context, syntax, state);
+      return linkNode(state, syntax);
     case "ext-link":
-      return externalLinkNode(context, syntax, state);
+      return externalLinkNode(context, syntax, []);
     case "free-ext-link":
       return freeExternalLinkNode(context, syntax);
     case "template":
-      return templateNode(context, syntax, state);
+      return templateNode(state, syntax);
     case "magic-word":
-      return parserFunctionNode(context, syntax, state);
+      return parserFunctionNode(state, syntax);
     case "arg":
-      return argumentNode(context, syntax, state);
+      return argumentNode(state, syntax);
     case "file":
-      return fileNode(context, syntax, state);
+      return fileNode(state, syntax);
     case "ext": {
-      const name = (typeof syntax.props.name === "string" ? syntax.props.name : "").toLowerCase();
+      const name = htmlTagName(syntax);
       if (name === "ref") {
-        return referenceNode(context, syntax, state);
+        return referenceNode(state, syntax);
       }
-      return extensionNode(context, syntax, state, name);
+      return extensionNode(state, syntax, name);
     }
     case "magic-link": {
       const value = syntaxTextDecoded(syntax);
@@ -1088,26 +764,51 @@ function appendSyntaxPiece(state: InlineState, piece: SyntaxPiece): void {
   const { syntax } = piece;
   if (state.banned.length > 0 && syntax.type !== "html") return;
   if (isTextSyntaxPiece(piece)) {
-    appendSourceText(state, piece.text, syntax, piece.start);
+    if (piece.text) appendSourceText(state, piece.text, syntax, piece.start);
     return;
   }
-  if (syntax.type === "quote") return handleQuote(state, syntax);
   if (syntax.type === "html") return handleHtml(state, syntax);
-  if (syntax.type === "converter") {
-    const children = protectedPieces(state.context, syntax);
-    if (children) {
-      // 复用外层行内状态，使引号和 HTML 格式可以跨越定界符。
-      for (const child of children) appendSyntaxPiece(state, child);
-      return;
-    }
-  }
   const node = inlineConversion(state, syntax);
   if (node) appendNode(state, node);
+  appendSwitches(state, syntax);
+}
+
+function appendSwitches(state: InlineState, syntax: SyntaxRecord) {
   // 目标中的开关不属于链接标签、文件说明或分类排序键，但仍参与全页目录决策。
   const target = switchTarget(syntax);
   if (!target) return;
   for (const part of target.children) {
     if (part.type === "double-underscore") appendSyntaxPiece(state, syntaxPiece(part));
+  }
+}
+
+function appendEvents(state: InlineState, events: readonly InlineEvent[]) {
+  const { quoteLinesEnd, quoteLinesEndAfterBreak } = state;
+  for (const piece of events) {
+    if (piece.kind === "quote" || piece.kind === "external") {
+      if (state.banned.length) continue;
+      if (piece.kind === "quote") setQuote(state, piece.state, piece.optional);
+      else appendExternal(state, piece);
+      continue;
+    }
+    if (piece.kind === "generated") {
+      // 生成文本没有可定位的源码区间。
+      appendGeneratedText(state, piece.text);
+      continue;
+    }
+    if (piece.kind === "node") {
+      const endsQuote = piece.node.type === "lineBreak" && quoteLinesEnd;
+      if (endsQuote && !quoteLinesEndAfterBreak) {
+        setQuote(state, "");
+      }
+      appendNode(state, piece.node);
+      // `<br>` 同样是换行，引号状态是否在此结束与文本换行遵循同一选项。
+      if (endsQuote && quoteLinesEndAfterBreak) {
+        setQuote(state, "");
+      }
+      continue;
+    }
+    appendSyntaxPiece(state, piece);
   }
 }
 
@@ -1135,35 +836,15 @@ export function normalizeInlinePieces(
     depth,
     limit,
     quoteLinesEnd,
-    apostrophes: findApostrophes(context, pieces, quoteLinesEnd),
+    quoteLinesEndAfterBreak,
     root: [],
     frames: options.formatting?.map((format) => ({ ...format, kind: "html", children: [] })) ?? [],
     banned: [],
     quote: "",
   };
 
-  for (const piece of pieces) {
-    if (piece.kind === "generated") {
-      // 生成文本没有可定位的源码区间。
-      appendGeneratedText(state, piece.text);
-      continue;
-    }
-    if (piece.kind === "node") {
-      const endsQuote = piece.node.type === "lineBreak" && quoteLinesEnd;
-      if (endsQuote && !quoteLinesEndAfterBreak) {
-        endQuoteLine(state);
-      }
-      appendNode(state, piece.node);
-      // `<br>` 同样是换行，引号状态是否在此结束与文本换行遵循同一选项。
-      if (endsQuote && quoteLinesEndAfterBreak) {
-        endQuoteLine(state);
-      }
-      continue;
-    }
-    appendSyntaxPiece(state, piece);
-  }
-
-  endQuoteLine(state);
+  appendEvents(state, inlineEvents(context, pieces, quoteLinesEnd));
+  setQuote(state, "");
   if (options.formatting) rememberParagraphFormats(options.formatting, state.frames);
   while (state.frames.length > 0) {
     closeTopFrame(state);

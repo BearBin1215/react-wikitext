@@ -14,8 +14,7 @@ describe.each([
   it("parses sample pages and matches oracle ranges", () => {
     expect(pages.length).toBeGreaterThan(0);
     for (const page of pages) {
-      const source = page.text.replace(/\r\n?/gu, "\n");
-      const differences = compareRanges(source, config);
+      const differences = compareRanges(page.text, config);
       const message = differences
         .slice(0, 5)
         .map(

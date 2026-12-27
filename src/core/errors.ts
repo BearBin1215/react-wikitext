@@ -1,16 +1,17 @@
 import type { WikitextStage } from "./diagnostic";
 import type { WikitextSourceSpan } from "./source/types";
 
-/** 库内错误码，按处理阶段分组。 */
-export type WikitextErrorCode =
+type ParseErrorCode =
   | "SOURCE_TOO_LONG"
   | "SOURCE_TOO_COMPLEX"
   | "INVALID_CONFIG"
   | "PARSE_FAILED"
-  | "PARSER_UNAVAILABLE"
-  | "INVALID_DOCUMENT"
-  | "PREPARE_FAILED"
-  | "ASYNC_PLUGIN_IN_SYNC_PATH"
+  | "PARSER_UNAVAILABLE";
+
+type PrepareErrorCode = "INVALID_DOCUMENT" | "PREPARE_FAILED" | "ASYNC_PLUGIN_IN_SYNC_PATH";
+
+/** 展开阶段的错误码。 */
+export type WikitextExpandErrorCode =
   | "INVALID_EXPAND_OPTIONS"
   | "INCOMPATIBLE_PARSER"
   | "TEMPLATE_NOT_FOUND"
@@ -24,29 +25,20 @@ export type WikitextErrorCode =
   | "FINAL_PARSE_FAILED"
   | "SOURCE_GRAPH_TOO_LARGE"
   | "INVALID_PROVIDER"
-  | "INVALID_PREVIEW_OPTIONS"
   | "ABORTED"
   | "DISPOSED";
 
-/** 展开阶段错误的失败类别。 */
-export type WikitextExpandErrorCode = Extract<
-  WikitextErrorCode,
-  | "INVALID_EXPAND_OPTIONS"
-  | "INCOMPATIBLE_PARSER"
-  | "TEMPLATE_NOT_FOUND"
-  | "TEMPLATE_RESOLVE_FAILED"
-  | "TEMPLATE_PARSE_FAILED"
-  | "TEMPLATE_LOOP"
-  | "UNSUPPORTED_CALL"
-  | "UNRESOLVED_DEPENDENCY"
-  | "EXPANSION_BUDGET_EXCEEDED"
-  | "EXPANSION_TOO_LARGE"
-  | "FINAL_PARSE_FAILED"
-  | "SOURCE_GRAPH_TOO_LARGE"
-  | "INVALID_PROVIDER"
-  | "ABORTED"
-  | "DISPOSED"
->;
+/** 所有处理阶段共用的错误码。 */
+export type WikitextErrorCode =
+  | ParseErrorCode
+  | PrepareErrorCode
+  | WikitextExpandErrorCode
+  | "INVALID_PREVIEW_OPTIONS";
+
+interface WikitextErrorOptions {
+  cause?: unknown;
+  location?: WikitextSourceSpan;
+}
 
 /** 所有库错误的基类。 */
 export class WikitextError extends Error {
@@ -60,11 +52,7 @@ export class WikitextError extends Error {
    * @param message 面向开发者的错误说明。
    * @param options 标准错误选项，可通过 `cause` 保留底层异常与失败位置。
    */
-  constructor(
-    code: WikitextErrorCode,
-    message: string,
-    options: { cause?: unknown; location?: WikitextSourceSpan } = {},
-  ) {
+  constructor(code: WikitextErrorCode, message: string, options: WikitextErrorOptions = {}) {
     super(message, options.cause === undefined ? undefined : { cause: options.cause });
     this.name = "WikitextError";
     this.code = code;
@@ -76,24 +64,8 @@ export class WikitextError extends Error {
 
 /** 解析阶段错误；构造器只接受解析相关的错误码。 */
 export class WikitextParseError extends WikitextError {
-  /**
-   * @param code 解析阶段的失败类别。
-   * @param message 面向开发者的错误说明。
-   * @param options 标准错误选项，可通过 `cause` 保留底层异常。
-   */
-  constructor(
-    code: Extract<
-      WikitextErrorCode,
-      | "SOURCE_TOO_LONG"
-      | "SOURCE_TOO_COMPLEX"
-      | "INVALID_CONFIG"
-      | "PARSE_FAILED"
-      | "PARSER_UNAVAILABLE"
-    >,
-    message: string,
-    options?: { cause?: unknown; location?: WikitextSourceSpan },
-  ) {
-    super(code, message, options ?? {});
+  constructor(code: ParseErrorCode, message: string, options?: WikitextErrorOptions) {
+    super(code, message, options);
     this.name = "WikitextParseError";
   }
 }
@@ -103,24 +75,12 @@ export class WikitextExpandError extends WikitextError {
   /** 失败涉及的模板标题；无法确定时省略。 */
   readonly templateTitle?: string;
 
-  /**
-   * @param code 展开阶段的失败类别。
-   * @param message 面向开发者的错误说明。
-   * @param options 失败涉及的模板、原始调用位置和底层异常。
-   */
   constructor(
     code: WikitextExpandErrorCode,
     message: string,
-    options: {
-      cause?: unknown;
-      templateTitle?: string;
-      location?: WikitextSourceSpan;
-    } = {},
+    options: WikitextErrorOptions & { templateTitle?: string } = {},
   ) {
-    super(code, message, {
-      ...(options.cause === undefined ? {} : { cause: options.cause }),
-      ...(options.location === undefined ? {} : { location: options.location }),
-    });
+    super(code, message, options);
     this.name = "WikitextExpandError";
     if (options.templateTitle !== undefined) {
       this.templateTitle = options.templateTitle;
@@ -133,23 +93,12 @@ export class WikitextPrepareError extends WikitextError {
   /** 失败所在的阶段；与诊断共用 {@link WikitextStage} 取值。 */
   readonly stage: WikitextStage;
 
-  /**
-   * @param code 准备阶段的失败类别。
-   * @param message 面向开发者的错误说明。
-   * @param options 失败阶段，以及可选的底层异常。
-   */
   constructor(
-    code: Extract<
-      WikitextErrorCode,
-      "PREPARE_FAILED" | "INVALID_DOCUMENT" | "ASYNC_PLUGIN_IN_SYNC_PATH"
-    >,
+    code: PrepareErrorCode,
     message: string,
-    options: { stage: WikitextStage; cause?: unknown; location?: WikitextSourceSpan },
+    options: WikitextErrorOptions & { stage: WikitextStage },
   ) {
-    super(code, message, {
-      ...(options.cause === undefined ? {} : { cause: options.cause }),
-      ...(options.location === undefined ? {} : { location: options.location }),
-    });
+    super(code, message, options);
     this.name = "WikitextPrepareError";
     this.stage = options.stage;
   }

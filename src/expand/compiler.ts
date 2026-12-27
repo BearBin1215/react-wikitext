@@ -11,12 +11,13 @@ import {
 } from "../snapshots/compilation";
 import {
   SYNTAX_SCHEMA_VERSION,
-  type WikitextSyntaxNode,
+  type SyntaxRecord,
+  type SyntaxRootRecord,
   type WikitextSyntaxRoot,
 } from "../syntax/model";
 import type { WikitextDiagnostic } from "../core/diagnostic";
 import type { WikitextParsedMeta, WikitextParsedSnapshot } from "../snapshots/parsed";
-import type { WikitextParser, WikitextSyntaxProgram } from "../parser/types";
+import type { WikitextParser } from "../parser/types";
 import {
   DEFAULT_MAX_INVOCATION_RECORDS,
   DEFAULT_MAX_SEGMENTS,
@@ -27,13 +28,20 @@ import {
   expandedSourceId,
   hashText,
 } from "../core/source/graph";
+import { getPreprocessor } from "../syntax/preprocess";
 import { outputText } from "../core/source/output";
 import type { WikitextSourceSegment, WikitextTextSource } from "../core/source/types";
 import { measureAsync, measureSync } from "../core/instrumentation";
 import { createTitleResolver } from "./title";
 import { assemble, recordInvocations } from "./assemble";
 import { integerOption, invalid, limitsKey, resolveBudgets } from "./options";
-import { compileSyntax, expansionExtensions, isFatalParserError } from "./syntax";
+import {
+  compileCalls,
+  type CallProgram,
+  compileSyntax,
+  expansionExtensions,
+  isFatalParserError,
+} from "./syntax";
 import { WikitextLruCache } from "./cache";
 import { Evaluator, type TemplateProgram } from "./evaluate";
 import { prepareTemplateSource } from "./include";
@@ -66,8 +74,6 @@ const DEFAULT_CACHE_BYTES = 16 * 1024 * 1024;
 const DEFAULT_CONCURRENCY = 4;
 const DEFAULT_BATCH_SIZE = 50;
 const TITLE_CACHE_ENTRIES = 512;
-/** 限制等待新依赖后的重新求值次数，防止需求持续增长。 */
-const MAX_ROUNDS = 256;
 /** LRU 使用固定结构权重估算字节数，不代表特定引擎的堆占用。 */
 const SEGMENT_BYTES = 128;
 const SYNTAX_NODE_BYTES = 256;
@@ -94,13 +100,13 @@ type TemplateProgramEntry = TemplateProgram & ProgramSources;
 
 interface PageProgramEntry extends ProgramSources {
   readonly sources: readonly [WikitextTextSource, WikitextTextSource];
-  readonly program: WikitextSyntaxProgram;
+  readonly program: CallProgram;
 }
 
 /** 仅在尝试入缓存时访问语法树，超过单条上限即可停止。相同的原文与归一化文本只计一次。 */
 function programBytes(
   { sources, segments }: ProgramSources,
-  root: WikitextSyntaxRoot,
+  root: SyntaxRootRecord,
   maxBytes: number,
 ): number {
   let size = 1_024 + segments.length * SEGMENT_BYTES;
@@ -110,7 +116,7 @@ function programBytes(
     if (text !== previous) size += text.length * 2;
     previous = text;
   }
-  const stack: Array<readonly WikitextSyntaxNode[]> = [[root]];
+  const stack: Array<readonly SyntaxRecord[]> = [[root]];
   while (stack.length && size <= maxBytes) {
     const nodes = stack.pop()!;
     size += nodes.length * SYNTAX_NODE_BYTES;
@@ -259,7 +265,7 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
     );
     const normalized = sources[1];
     const program = measureSync("page-syntax", profile, () =>
-      compileSyntax(parser, normalized.text, limits, { pageName, sourceId: normalized.id }),
+      compileCalls(parser, normalized.text, limits, { pageName, sourceId: normalized.id }),
     );
     const entry: PageProgramEntry = { program, sources, segments };
     pageCache.set(cacheKey, entry);
@@ -271,18 +277,10 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
     source: WikitextTemplateSource,
     snapshot: WikitextTemplateSnapshot,
     revision: string,
-    pageName: string,
     limits: ResolvedParseLimits,
     cache: WikitextLruCache<TemplateProgramEntry> | undefined,
   ): { entry: TemplateProgramEntry; cached: boolean } => {
-    const cacheKey = JSON.stringify([
-      parser.key,
-      limitsKey(limits),
-      snapshot.key,
-      revision,
-      title,
-      pageName,
-    ]);
+    const cacheKey = JSON.stringify([parser.key, limitsKey(limits), snapshot.key, revision, title]);
     const cached = cache?.get(cacheKey);
     if (cached) {
       return { entry: cached, cached: true };
@@ -294,7 +292,7 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
       maxSegments,
       extensions,
     );
-    const program = compileSyntax(parser, prepared.source.text, limits, {
+    const program = compileCalls(parser, prepared.source.text, limits, {
       pageName: title,
       sourceId: prepared.source.id,
     });
@@ -404,48 +402,48 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
     let batches = 0;
     let templateBytes = 0;
 
-    const buildEvaluator = (): Evaluator =>
-      new Evaluator({
-        extensions,
-        pageName,
-        program: (title) => programs.get(title),
-        failure: (title) => {
-          const failure = failures.get(title);
-          if (!failure) {
-            return undefined;
-          }
-          return {
-            code: failure.code,
-            message:
-              failure.code === "TEMPLATE_NOT_FOUND"
-                ? `Template "${title}" was not found.`
-                : failure.code === "TEMPLATE_RESOLVE_FAILED"
-                  ? `Template provider failed for "${title}".`
-                  : `Template "${title}" could not be compiled.`,
-            ...(failure.cause === undefined ? {} : { cause: failure.cause }),
-          };
-        },
-        normalizeTitle: (text, contextPageName) =>
-          cycle.resolveTitle(text, contextPageName, limits),
-        reportDiagnostic: pushDiagnostic,
-        maxDepth: budgets.maxDepth,
-        maxInvocations: budgets.maxInvocations,
-        maxInvocationRecords,
-        maxSegments,
-        maxLength: budgets.maxExpandedLength,
-        failureMode,
-      });
+    const evaluator = new Evaluator({
+      extensions,
+      pageName,
+      program: (title) => programs.get(title),
+      failure: (title) => {
+        const failure = failures.get(title);
+        if (!failure) {
+          return undefined;
+        }
+        return {
+          code: failure.code,
+          message:
+            failure.code === "TEMPLATE_NOT_FOUND"
+              ? `Template "${title}" was not found.`
+              : failure.code === "TEMPLATE_RESOLVE_FAILED"
+                ? `Template provider failed for "${title}".`
+                : `Template "${title}" could not be compiled.`,
+          ...(failure.cause === undefined ? {} : { cause: failure.cause }),
+        };
+      },
+      normalizeTitle: (text, contextPageName) => cycle.resolveTitle(text, contextPageName, limits),
+      siteTitle: getPreprocessor(parser)?.normalizeTitle,
+      scannedCalls: !page.program.full,
+      reportDiagnostic: pushDiagnostic,
+      maxDepth: budgets.maxDepth,
+      maxInvocations: budgets.maxInvocations,
+      maxInvocationRecords,
+      maxSegments,
+      maxLength: budgets.maxExpandedLength,
+      failureMode,
+    });
 
     const evaluate = () =>
       measureSync("evaluate", profile, () =>
-        buildEvaluator().evaluate(page.program.syntax, normalizedSource),
+        evaluator.evaluate(page.program.syntax, normalizedSource),
       );
     try {
       throwIfAborted(signal);
       let evaluation = evaluate();
-      for (let round = 0; round < MAX_ROUNDS; round++) {
+      // 每个标题均登记成程序或失败，后续不再请求。按不同标题总数限制获取，兼容逐键短路的 #switch。
+      while (evaluation.demands.size) {
         const { demands } = evaluation;
-        if (demands.size === 0) break;
         throwIfAborted(signal);
         if (dependencies.size + demands.size > budgets.maxTemplates) {
           throw new WikitextExpandError(
@@ -505,7 +503,6 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
                 result.source,
                 opened,
                 revision,
-                pageName,
                 limits,
                 cycle === generation ? programCache : undefined,
               ),
@@ -526,16 +523,7 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
           programs.set(title, entry);
           registerSources(entry);
         }
-        // 只保留最终一轮的诊断，使调用编号与实际装配的来源图一致。
-        diagnostics.length = 0;
         evaluation = evaluate();
-      }
-
-      if (evaluation.demands.size > 0) {
-        throw new WikitextExpandError(
-          "UNRESOLVED_DEPENDENCY",
-          "Template expansion did not converge; the dependency graph is too deep.",
-        );
       }
 
       if (evaluation.output.length > budgets.maxExpandedLength) {
@@ -635,14 +623,20 @@ export function createWikitextCompiler(options: WikitextCompilerOptions): Wikite
             },
           ],
         });
-        const fallbackDiagnostics: WikitextDiagnostic[] = [];
+        // 预处理仅保留调用范围。回退时按相同预算重新编译整页，丢弃失败尝试的构建诊断。
+        const original =
+          page.program.full ??
+          measureSync("page-syntax", profile, () =>
+            compileSyntax(parser, normalizedSource.text, limits, {
+              pageName,
+              sourceId: normalizedSource.id,
+            }),
+          );
+        parseDiagnostics.length = 0;
         finalAst = measureSync("build", profile, () =>
-          parser.build(page.program, { ...limits, diagnostics: fallbackDiagnostics }),
+          parser.build(original, { ...limits, diagnostics: parseDiagnostics }),
         );
-        for (const diagnostic of fallbackDiagnostics) {
-          pushDiagnostic(diagnostic);
-        }
-        finalSyntax = page.program.syntax;
+        finalSyntax = original.syntax;
         activeSource = normalizedSource;
       }
       for (const diagnostic of parseDiagnostics) {

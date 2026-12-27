@@ -8,7 +8,6 @@ import type {
 import { imageElement } from "./image";
 import { resolveInternalHref, resolvedHref, titleText } from "./links";
 import {
-  classNames,
   element,
   LINK_STATE,
   mark,
@@ -368,6 +367,7 @@ type InternalTarget = Extract<WikitextNode, { type: "link" | "redirect" }>;
 
 function internalLinkTitle(context: BuildContext, node: InternalTarget): string {
   if (node.page !== undefined) {
+    if (node.siteTitle?.page === node.page) return node.siteTitle.name;
     return titleText(
       context,
       dynamicLinkParts(context.document.source, node, "page") ?? decodeLinkTarget(node.page),
@@ -401,6 +401,8 @@ function linkFragment(context: BuildContext, node: InternalTarget): string {
 function isNamedSelfLink(context: BuildContext, node: WikitextLink, title: string): boolean {
   const pageName = context.document.meta.pageName;
   if (node.kind !== "internal" || pageName === undefined || node.page === undefined) return false;
+  if (node.siteTitle?.page === node.page && node.siteTitle.self !== undefined)
+    return node.siteTitle.self;
   return title !== "" && !/^special:/iu.test(title) && title === titleText(context, pageName);
 }
 
@@ -424,7 +426,7 @@ function linkElement(context: BuildContext, node: WikitextLink): Element {
   if (self || (localFragment && resolved === undefined)) {
     const properties: Properties =
       node.fragment === undefined
-        ? { className: classNames("mw-selflink", "selflink"), dataNodeId: node.id }
+        ? { className: ["mw-selflink", "selflink"], dataNodeId: node.id }
         : {
             className: ["mw-selflink-fragment"],
             href: fragmentHref(headingAnchors(linkFragment(context, node)).id),
@@ -456,11 +458,10 @@ function linkElement(context: BuildContext, node: WikitextLink): Element {
   if (href !== null) {
     const className =
       node.kind === "internal"
-        ? classNames(...(missing ? ["new"] : []))
-        : classNames(
-            "external",
-            autonumber ? "autonumber" : node.kind === "bareExternal" ? "free" : "text",
-          );
+        ? missing
+          ? ["new"]
+          : []
+        : ["external", autonumber ? "autonumber" : node.kind === "bareExternal" ? "free" : "text"];
     // rel 与默认 target 由 finalize 统一处理；这里只保留 resolver 明确要求的打开方式。
     const properties: Properties = {
       ...(className.length > 0 ? { className } : {}),
@@ -477,8 +478,10 @@ function linkElement(context: BuildContext, node: WikitextLink): Element {
     "span",
     {
       className: unsafeExternal
-        ? classNames("wikitext-link", "wikitext-link--blocked")
-        : classNames("wikitext-link", ...(missing ? ["new"] : [])),
+        ? ["wikitext-link", "wikitext-link--blocked"]
+        : missing
+          ? ["wikitext-link", "new"]
+          : ["wikitext-link"],
       title: unsafeExternal
         ? context.labels.blockedLink
         : node.kind === "internal"
@@ -531,11 +534,11 @@ function templateElement(
     : `${context.labels.parserFunctionNotEvaluated}: ${node.name}`;
   if (node.block) {
     const className = template
-      ? "wikitext-template wikitext-template--block"
-      : "wikitext-magic-word wikitext-magic-word--block";
+      ? ["wikitext-template", "wikitext-template--block"]
+      : ["wikitext-magic-word", "wikitext-magic-word--block"];
     return element(
       "details",
-      { className: classNames(className), dataNodeId: node.id },
+      { className, dataNodeId: node.id },
       [
         element("summary", { className: ["wikitext-template__summary"] }, [textNode(label)]),
         parameterList(context, node),
@@ -544,12 +547,12 @@ function templateElement(
     );
   }
   const className = template
-    ? "wikitext-template wikitext-template--inline"
-    : "wikitext-magic-word";
+    ? ["wikitext-template", "wikitext-template--inline"]
+    : ["wikitext-magic-word"];
   return element(
     "span",
     {
-      className: classNames(className),
+      className,
       dataNodeId: node.id,
       title: sourceOf(context, node),
     },
@@ -681,9 +684,7 @@ function htmlTableElement(
   const flushRows = (): void => {
     flushCells();
     if (rows.length === 0) return;
-    applyTableLayout([rows], () =>
-      element("td", { className: ["wikitext-table__cell--filler"] }, []),
-    );
+    applyTableLayout([rows]);
     normalizedChildren.push(element("tbody", {}, rows));
     rows = [];
   };
@@ -762,9 +763,7 @@ function tableElement(
       ),
     );
   }
-  applyTableLayout(rowGroups, () =>
-    element("td", { className: ["wikitext-table__cell--filler"] }, []),
-  );
+  applyTableLayout(rowGroups);
 
   return [...before, element("table", { ...properties, dataNodeId: node.id }, children, node)];
 }

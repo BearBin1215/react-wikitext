@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createMediaWikiConfig } from "react-wikitext/configs";
 import { flattenNodes } from "react-wikitext/ast";
-import { createWikiparser, type WikitextSyntaxNode } from "react-wikitext/parse";
+import { createWikiparser } from "react-wikitext/parse";
+import { expectSyntaxRanges, syntaxNodes } from "../helpers/syntax";
 
 const parser = createWikiparser();
 
@@ -101,10 +102,40 @@ describe("nested syntax boundaries", () => {
     ["[https://e {{bad]", "tail", "ext-link"],
     ["[[A|{{bad [https://e l]]", "tail ]]", "link"],
     ["[[A|{{bad [https://e l]]]", "tail", "link"],
+    ["[[A|{{x]]", "}}after]]", "link"],
+    ["[[A|{{#unknown:a|b]]", "|x}}", "link"],
+    ["[https://e {{x]", "}}", "ext-link"],
+    ["[[A|{{#if:x|y]]|{{Unused}}}}z]]", "tail", "link"],
   ])("recovers the correct closing bracket for %s", (link, tail, type) => {
     expect(parser.compile(link + tail).syntax.children).toMatchObject([
       { type, range: [0, link.length] },
       { type: "text", props: { data: tail } },
+    ]);
+  });
+
+  it("recovers a link inside a branch without changing the original argument boundaries", () => {
+    const branch = "[[A|{{bad]]|{{Unused}}}}]]";
+    const source = "{{#if:|" + branch + "|OK}}";
+    const call = parser.compile(source).syntax.children[0]!;
+    expect(call.children.map((field) => source.slice(...field.range))).toEqual([
+      "#if",
+      "",
+      branch,
+      "OK",
+    ]);
+    const body = call.children[2]!.children[1]!.children;
+    expect(body[0]?.type).toBe("link");
+    expect(source.slice(...body[0]!.range)).toBe("[[A|{{bad]]");
+  });
+
+  it("keeps a dynamic template title when the body recovers a converter inside it", () => {
+    const source = "{{A-{zh:{{bad}-}}}}";
+    const call = parser.compile(source).syntax.children[0]!;
+    expect(call).toMatchObject({ type: "template", props: { dynamic: true } });
+    expect(call.children[0]!.children.map((part) => part.type)).toEqual([
+      "text",
+      "converter",
+      "text",
     ]);
   });
 
@@ -279,16 +310,7 @@ describe("nested syntax boundaries", () => {
     "== X ==<!--trailing-->\n* '''bold''' ''italic'' <nowiki>[[X]]</nowiki>",
   ])("keeps siblings ordered and text anchored in the normalized input for %s", (input) => {
     const { source, syntax } = parser.compile(input);
-    function check(node: WikitextSyntaxNode) {
-      if (node.type === "text") expect(node.props.data).toBe(source.slice(...node.range));
-      let offset = node.range[0];
-      for (const child of node.children) {
-        expect(child.range[0]).toBeGreaterThanOrEqual(offset);
-        expect(child.range[1]).toBeLessThanOrEqual(node.range[1]);
-        offset = child.range[1];
-        check(child);
-      }
-    }
-    check(syntax);
+    expect(syntax.range).toEqual([0, source.length]);
+    expectSyntaxRanges(source, syntaxNodes(syntax));
   });
 });

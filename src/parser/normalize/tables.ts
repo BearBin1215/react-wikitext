@@ -50,39 +50,27 @@ function buildRow(
 }
 
 /** 注释与扩展标签内的 `{|`/`|}` 不是表格语法，统计前要跳过这些区间。 */
-function maskRanges(node: SyntaxRecord, ranges: Array<[number, number]>): void {
-  for (const child of node.children) {
-    if (child.type === "comment" || child.type === "ext") {
-      ranges.push([child.range[0], child.range[1]]);
-      continue;
-    }
-    maskRanges(child, ranges);
-  }
-}
-
-function countTableMarkers(context: NormalizeContext, node: SyntaxRecord): number {
-  const masked: Array<[number, number]> = [];
-  maskRanges(node, masked);
-  masked.sort((a, b) => a[0] - b[0]);
+function hasUnclosedNestedTable(context: NormalizeContext, node: SyntaxRecord): boolean {
   let opens = 0;
   let closes = 0;
   let cursor = node.range[0];
-  const count = (start: number, end: number): void => {
-    if (end <= start) {
-      return;
-    }
-    const text = context.source.slice(start, end);
-    opens += (text.match(/\{\|/gu) ?? []).length;
-    closes += (text.match(/\|\}/gu) ?? []).length;
+  const countUntil = (end: number): void => {
+    if (end <= cursor) return;
+    const text = context.source.slice(cursor, end);
+    opens += text.match(/\{\|/gu)?.length ?? 0;
+    closes += text.match(/\|\}/gu)?.length ?? 0;
   };
-  for (const [start, end] of masked) {
-    if (start > cursor) {
-      count(cursor, Math.min(start, node.range[1]));
+  const visit = (parent: SyntaxRecord): void => {
+    for (const child of parent.children) {
+      if (child.type === "comment" || child.type === "ext") {
+        countUntil(child.range[0]);
+        cursor = child.range[1];
+      } else if (child.children.length) visit(child);
     }
-    cursor = Math.max(cursor, end);
-  }
-  count(cursor, node.range[1]);
-  return opens > 1 && closes < opens ? opens - closes : 0;
+  };
+  visit(node);
+  countUntil(node.range[1]);
+  return opens > 1 && closes < opens;
 }
 
 export function normalizeTable(
@@ -91,7 +79,7 @@ export function normalizeTable(
   buildBlocks: NormalizeBlockBuilder,
   depth: number,
 ): WikitextNode {
-  if (countTableMarkers(context, node) > 0) {
+  if (hasUnclosedNestedTable(context, node)) {
     const { origin } = nodeLocation(context, { syntax: node });
     context.diagnostics.push({
       code: "NESTED_TABLE_UNSUPPORTED",

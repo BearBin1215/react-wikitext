@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createMediaWikiConfig } from "react-wikitext/configs";
 import { parseWikitext } from "react-wikitext/parse";
+import { pipeSeparators } from "@/parser/scanner/context";
 import { createPairs } from "@/parser/scanner/pairs";
 
 function syntax(source: string) {
@@ -18,7 +19,10 @@ describe("tag syntax", () => {
         expect(pairs.close(source.indexOf(marker))).toBeUndefined();
       }
       expect(pairs.close(0)).toBe(source.length);
-      expect(pairs.splitTemplate(2, source.length - 2, "|")).toEqual([3, source.lastIndexOf("|")]);
+      expect(pipeSeparators(pairs.templateContext, 2, source.length - 2)).toEqual([
+        3,
+        source.lastIndexOf("|"),
+      ]);
     },
   );
 

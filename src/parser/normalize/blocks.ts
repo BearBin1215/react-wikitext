@@ -24,11 +24,12 @@ import {
   classifyHtmlTag,
   htmlTagName,
   isBlockHtmlClosing,
+  isClosingHtml,
   isBlockHtmlStart,
 } from "./html";
-import { normalizeHtmlBlock } from "./html-block";
+import { normalizeHtmlBlock, appendContainerWhitespace, type BlockRange } from "./html-block";
 import { isPreformattedLine } from "./preformatted";
-import { effectiveLines, isReferencesExtension } from "./lines";
+import { effectiveLines, isReferencesExtension, type EffectiveLines } from "./lines";
 import { visibleSpans } from "./removed";
 import { SYNTAX_ONLY_TYPES } from "./syntax-types";
 import { childOfType } from "./fields";
@@ -69,14 +70,15 @@ function headingNode(context: NormalizeContext, node: SyntaxRecord): WikitextNod
 function redirectNode(context: NormalizeContext, node: SyntaxRecord): WikitextNode {
   const targetNode = childOfType(node, "redirect-target");
   const targetLink = childOfType(targetNode, "link-target");
-  const target = targetLink
-    ? readLinkTarget(context, targetLink)
-    : splitTarget(
-        linkLiteral(context.source.slice(node.range[0], node.range[1]))
-          .replace(/^#redirect\s*:?\s*/iu, "")
-          .replace(/^\[\[|\]\]$/gu, "")
-          .trim(),
-      );
+  const target =
+    targetNode && targetLink
+      ? readLinkTarget(context, targetNode, targetLink)
+      : splitTarget(
+          linkLiteral(context.source.slice(node.range[0], node.range[1]))
+            .replace(/^#redirect\s*:?\s*/iu, "")
+            .replace(/^\[\[|\]\]$/gu, "")
+            .trim(),
+        );
   return {
     type: "redirect",
     id: "",
@@ -88,6 +90,7 @@ function redirectNode(context: NormalizeContext, node: SyntaxRecord): WikitextNo
 interface SpecialResult {
   readonly nodes: readonly WikitextNode[];
   readonly consumedTo?: number;
+  readonly nextIndex?: number;
 }
 
 function standaloneNode(
@@ -123,6 +126,7 @@ function specialBlock(
   depth: number,
   limit: number,
   buildBlocks: NormalizeBlockBuilder,
+  containers: BlockRange[],
   htmlClosingBoundary?: number,
 ): SpecialResult | "skip" | undefined {
   switch (node.type) {
@@ -139,11 +143,11 @@ function specialBlock(
         nodes,
         index,
         depth,
-        buildBlocks,
         limit,
+        containers,
         htmlClosingBoundary,
       );
-      return { nodes: [result.node], consumedTo: result.endOffset };
+      return { nodes: [result.node], consumedTo: result.endOffset, nextIndex: result.nextIndex };
     }
     case "table":
       return {
@@ -288,7 +292,8 @@ function isBannedHtml(node: SyntaxRecord): boolean {
  */
 function breaksParagraphLine(context: NormalizeContext, node: SyntaxRecord): boolean {
   if (node.type === "html") {
-    return !isBannedHtml(node) && (isBlockHtmlClosing(node) || isBlockHtmlStart(node));
+    const tag = htmlTagName(node);
+    return classifyHtmlTag(tag) === "block" || (tag === "hr" && !isClosingHtml(node));
   }
   if (node.type === "ext") {
     return !isReferencesExtension(node) && BLOCK_EXT_TAGS.has(htmlTagName(node));
@@ -299,6 +304,14 @@ function breaksParagraphLine(context: NormalizeContext, node: SyntaxRecord): boo
   return false;
 }
 
+interface BlockScope {
+  readonly context: NormalizeContext;
+  readonly nodes: readonly SyntaxRecord[];
+  readonly lines: EffectiveLines;
+  readonly blockLines: ReadonlySet<number>;
+  readonly tocLines: ReadonlySet<number>;
+}
+
 export function normalizeBlocks(
   context: NormalizeContext,
   nodes: readonly SyntaxRecord[],
@@ -306,25 +319,47 @@ export function normalizeBlocks(
   depth = 0,
   options: NormalizeBlockOptions = {},
 ): WikitextNode[] {
+  const lines = effectiveLines(context, nodes, limit, options.lineStartOffset);
+  // 列表项可能在已配对的闭标签之前结束。按整组语法节点标记有效行，避免遗漏下一行的块级内容。
+  const blockLines = new Set<number>();
+  const tocLines = new Set<number>();
+  for (const node of nodes) {
+    if (context.explicitTocs.has(node)) tocLines.add(lines.startAt(node.range[0]));
+    else if (breaksParagraphLine(context, node)) blockLines.add(lines.startAt(node.range[0]));
+  }
+  const scope = { context, nodes, lines, blockLines, tocLines };
+  const children: WikitextNode[] = [];
+  // 暂停父容器的行状态，先构建子容器，保持诊断顺序且不占用 JS 调用栈。
+  const stack = [
+    buildRange(scope, { start: 0, end: nodes.length, limit, depth, options, children }),
+  ];
+  while (stack.length) {
+    const next = stack.at(-1)!.next();
+    if (next.done) stack.pop();
+    else stack.push(buildRange(scope, next.value));
+  }
+  return children;
+}
+
+function* buildRange(scope: BlockScope, container: BlockRange): Generator<BlockRange, void> {
+  const { context, nodes, lines, blockLines, tocLines } = scope;
+  const { start: firstIndex, end: endIndex, depth, limit, options, children: output } = container;
   assertBlockDepth(context, depth);
   const source = context.source;
   const documentRoot = depth === 0;
-  const lines = effectiveLines(context, nodes, limit, options.lineStartOffset);
-  const effectiveStart = (offset: number) => lines.at(offset).start;
-  const firstLine = nodes[0] ? effectiveStart(nodes[0].range[0]) : -1;
+  const effectiveStart = lines.startAt;
+  const firstLine = firstIndex < endIndex ? effectiveStart(nodes[firstIndex]!.range[0]) : -1;
+  const containers: BlockRange[] = [];
   const { paragraphMode } = options;
   const cellFirstLine = paragraphMode === "cell";
   const blockGapParagraphs = options.blockGapParagraphs !== false;
   let suppressParagraphs = paragraphMode !== undefined && !cellFirstLine;
-  const boundaryLines = new Set<number>();
-  if (options.htmlBoundary) {
-    boundaryLines.add(effectiveStart(options.htmlBoundary.open));
-    if (options.htmlBoundary.close !== undefined) {
-      boundaryLines.add(effectiveStart(options.htmlBoundary.close));
-    }
-  }
+  const boundary = options.htmlBoundary;
+  const open = boundary && effectiveStart(boundary.open);
+  const close = boundary?.close === undefined ? undefined : effectiveStart(boundary.close);
+  const isBoundary = (start: number) => start === open || start === close || tocLines.has(start);
+  const isBlockLine = (start: number) => isBoundary(start) || blockLines.has(start);
   let cellFirstLineOpen = cellFirstLine;
-  const output: WikitextNode[] = [];
   const formatting: ParagraphFormat[] = [];
   let buffer: InlinePiece[] = [];
   let pending: PendingParagraph = "none";
@@ -332,19 +367,6 @@ export function normalizeBlocks(
   let referenceGap: ReferenceSpacing | undefined;
   // 文档首行的注释不吞并换行；子容器的首行由开标签、表格分隔符或列表标记占据，第一个换行只结束该行。
   let line: LineState = lineState(!documentRoot, false);
-  // 散落文字可以延续到仍含块级结构的后续行；预先标记这些行，行尾据此判断是否延续。
-  const blockLines = new Set(boundaryLines);
-  for (const node of nodes) {
-    if (context.explicitTocs.has(node)) {
-      // 保留整行行内语法以支持跨标记的格式，同时断开前后有效行。
-      const tocLine = effectiveStart(node.range[0]);
-      boundaryLines.add(tocLine);
-      blockLines.add(tocLine);
-    } else if (breaksParagraphLine(context, node)) {
-      blockLines.add(effectiveStart(node.range[0]));
-    }
-  }
-  // 预格式化块的收集状态放在持有对象里：闭包改写字段不受局部窄化影响。
   const pre: { current: PreState | null } = { current: null };
 
   // 嵌套容器继承 `disablePreformatted`（`blockquote` 内的 `div` 同样禁用），
@@ -413,6 +435,13 @@ export function normalizeBlocks(
     }
   };
 
+  const flushPreviousLines = (start: number): void => {
+    const [head, tail] = splitBufferAt(buffer, start);
+    buffer = head;
+    flush();
+    buffer = tail;
+  };
+
   const openPre = (lineStart: number, lineEnd: number): PreState => {
     referenceGap = undefined;
     pending = "none";
@@ -430,8 +459,8 @@ export function normalizeBlocks(
     if (line.pre !== undefined) {
       return line.pre;
     }
-    const current = lines.at(offset);
-    if (boundaryLines.has(current.start) && !line.detached) {
+    const current = lines.at(offset, limit);
+    if (isBoundary(current.start) && !line.detached) {
       // 容器边界和首个显式目录所在行会结束此前各行的段落。
       flush();
       if (referenceGap) referenceGap.endsAtBlock = true;
@@ -440,7 +469,7 @@ export function normalizeBlocks(
       line.detached = true;
     }
     const suppressed =
-      blockLines.has(current.start) ||
+      isBlockLine(current.start) ||
       options.disablePreformatted === true ||
       suppressParagraphs ||
       (cellFirstLine && current.start === firstLine);
@@ -496,10 +525,6 @@ export function normalizeBlocks(
     flush({ bare: cellFirstLineOpen || (!forceParagraph && !blockGapParagraphs), dropEmptyInline });
   };
 
-  const pushLineBreak = (): void => {
-    buffer.push({ kind: "node", node: { type: "lineBreak", id: "" } });
-  };
-
   const blankLine = (): void => {
     if (suppressParagraphs) {
       return;
@@ -507,19 +532,11 @@ export function normalizeBlocks(
     if (referenceGap) {
       referenceGap.blankLinesAfter++;
     }
-    if (pending === "break") {
-      flush();
-      pushLineBreak();
-      paragraphOpen = true;
-      pending = "none";
-    } else if (pending === "open") {
-      pushLineBreak();
-      paragraphOpen = true;
-      pending = "none";
-    } else if (paragraphOpen) {
-      pending = "break";
+    if (pending === "none") {
+      pending = paragraphOpen ? "break" : "open";
     } else {
-      pending = "open";
+      contentLine();
+      buffer.push({ kind: "node", node: { type: "lineBreak", id: "" } });
     }
   };
 
@@ -530,10 +547,10 @@ export function normalizeBlocks(
     if (offset <= bareThrough) return true;
     let blanks = 0;
     while (offset < limit) {
-      const next = lines.at(offset);
+      const next = lines.at(offset, limit);
       if (!next.commentOnly) {
-        if (!BLANK_TEXT.test(next.text)) {
-          if (!blockLines.has(next.start)) return false;
+        if (!next.blank) {
+          if (!isBlockLine(next.start)) return false;
           bareThrough = next.start;
           return true;
         }
@@ -701,7 +718,8 @@ export function normalizeBlocks(
   };
 
   let consumedUntil = 0;
-  for (const [index, node] of nodes.entries()) {
+  for (let index = firstIndex; index < endIndex; index++) {
+    const node = nodes[index]!;
     if (node.range[0] >= limit) {
       break;
     }
@@ -733,7 +751,7 @@ export function normalizeBlocks(
       continue;
     }
 
-    const current = lines.at(node.range[0]);
+    const current = lines.at(node.range[0], limit);
     const startsList = node === current.listStart;
     // 同一段散落文字里的引用区留在行内，准备阶段仅在实际输出引用区时分开两侧文字。
     const references = !startsList && isReferencesExtension(node);
@@ -747,7 +765,16 @@ export function normalizeBlocks(
     }
     let special: SpecialResult | "skip" | undefined;
     if (startsList) {
-      const result = normalizeList(context, node, nodes, buildBlocks, lines, limit, depth);
+      const result = normalizeList(
+        context,
+        node,
+        nodes,
+        buildBlocks,
+        lines,
+        limit,
+        depth,
+        containers,
+      );
       special = { nodes: result.nodes, consumedTo: result.endOffset };
     } else if (references && current.lastReference !== undefined && current.lastReference > index) {
       // 同行引用区共用一个空行位置，只有整行都没有输出时才计数。
@@ -766,13 +793,21 @@ export function normalizeBlocks(
         depth,
         limit,
         buildBlocks,
-        options.htmlClosingBoundary,
+        containers,
+        boundary?.close,
       );
     }
     if (special === "skip") {
       continue;
     }
     if (special) {
+      for (const child of containers) {
+        yield options.disablePreformatted
+          ? { ...child, options: { ...child.options, disablePreformatted: true } }
+          : child;
+      }
+      containers.length = 0;
+      if (special.nextIndex !== undefined) index = special.nextIndex - 1;
       const spacing: ReferenceSpacing | undefined = references
         ? { paragraphOpen, pending, blankLinesAfter: 0 }
         : undefined;
@@ -789,10 +824,7 @@ export function normalizeBlocks(
       } else {
         // MediaWiki 按行应用段落规则：块级结构出现在一行中间时，段落从该行行首断开，
         // 标签前的本行文字按容器的散落文字规则输出。
-        const [head, tail] = splitBufferAt(buffer, current.start);
-        buffer = head;
-        flush();
-        buffer = tail;
+        flushPreviousLines(current.start);
         flushBeforeBlock(true);
       }
       // 独占一行的空引用列表等同于空行，不能提前结束两侧的格式。
@@ -836,10 +868,7 @@ export function normalizeBlocks(
     if (isBlockHtmlClosing(node)) {
       // 未配对的块级闭合标签同样从行首断开段落；标签前后的本行文字连续输出。
       if (!line.detached) {
-        const [head, tail] = splitBufferAt(buffer, current.start);
-        buffer = head;
-        flush();
-        buffer = tail;
+        flushPreviousLines(current.start);
       }
       line.detached = true;
     }
@@ -873,6 +902,16 @@ export function normalizeBlocks(
     // 首行没有以换行结束（例如单行单元格）：内容仍需直接输出。
     endCellFirstLine();
   }
+  // HTML 容器的尾随换行由下方单独补回，不能同时折叠成行内空格。
+  if (boundary && suppressParagraphs) buffer = trimInlinePieces(context, buffer, { start: false });
   flush({ bare: line.detached && !blockGapParagraphs });
-  return output;
+  if (container.contentStart !== undefined) {
+    appendContainerWhitespace(
+      output,
+      context,
+      container.contentStart,
+      limit,
+      boundary?.close !== undefined,
+    );
+  }
 }

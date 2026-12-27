@@ -16,11 +16,11 @@ import {
   finishPreparedHast,
   wrapPrepareError,
 } from "./stages";
-import type { ResolvedPrepareSettings } from "./settings";
 import { resolvePrepareSettings } from "./settings";
 import type { WikitextPrepareOptions } from "./types";
 import { collectDiagnostics } from "./vfile";
-import { validateWorkingAst } from "./workingAst";
+import { validateSemanticTree } from "../ast/validate";
+import { enableQueryCache } from "../ast/nodeIndex";
 
 /** 接受不同 realm 的普通对象和无原型对象，保留类实例的身份。 */
 function isOptionsRecord(value: unknown): value is Record<string, unknown> {
@@ -115,99 +115,53 @@ async function runPluginsAsync<T>(
   }
 }
 
-/** 装配最终快照；同步与异步路径共用。 */
-function assembleRenderDocument(
-  document: WikitextParsedSnapshot,
-  processed: WikitextRoot,
-  pluginTree: Root,
-  settings: ResolvedPrepareSettings,
-  converted: ReturnType<typeof convertWorkingAst>,
-  diagnostics: WikitextDiagnostic[],
-): WikitextRenderSnapshot {
-  const finalized = finishPreparedHast(
-    pluginTree,
-    settings,
-    converted.authorizedImages,
-    diagnostics,
-    converted.toc,
-  );
-  return createRenderDocument(
-    document,
-    processed,
-    finalized,
-    settings,
-    converted.authorizedImages,
-    diagnostics,
-  );
-}
-
-function prepareSync(
-  document: WikitextParsedSnapshot,
-  options: WikitextPrepareOptions,
-): WikitextRenderSnapshot {
+/** 两种执行方式共用工作树、诊断收集和最终整理，仅插件调度不同。 */
+function createPreparation(document: WikitextParsedSnapshot, options: WikitextPrepareOptions) {
+  assertPreparableDocument(document);
   const settings = resolvePrepareSettings(options);
   const profile = options.profile;
   const diagnostics: WikitextDiagnostic[] = [];
   const file = createWikitextFile(document);
-  try {
-    const cloned = measureSync("prepare-clone", profile, () => cloneWorkingAst(document));
-    const processed = measureSync("prepare-plugin", profile, () =>
-      runPluginsSync(cloned, file, options.wikitextPlugins, "wikitext"),
-    );
-    collectDiagnostics(file, "wikitext", document, diagnostics);
-    validateWorkingAst(processed, document.graph);
-    const converted = measureSync("prepare-convert", profile, () =>
-      convertWorkingAst(document, processed, settings, diagnostics),
-    );
-    const pluginTree = measureSync(
-      "prepare-rehype",
-      profile,
-      () => runPluginsSync(converted.hast, file, options.rehypePlugins, "rehype") as Root,
-    );
-    collectDiagnostics(file, "rehype", document, diagnostics);
-    const result = measureSync("prepare-assemble", profile, () =>
-      assembleRenderDocument(document, processed, pluginTree, settings, converted, diagnostics),
-    );
-    file.data.wikitextRenderDocument = result;
-    return result;
-  } catch (error) {
-    return wrapPrepareError("prepare", error);
-  }
-}
-
-async function prepareAsync(
-  document: WikitextParsedSnapshot,
-  options: WikitextPrepareOptions,
-): Promise<WikitextRenderSnapshot> {
-  const settings = resolvePrepareSettings(options);
-  const profile = options.profile;
-  const diagnostics: WikitextDiagnostic[] = [];
-  const file = createWikitextFile(document);
-  try {
-    const cloned = measureSync("prepare-clone", profile, () => cloneWorkingAst(document));
-    const processed = await measureAsync("prepare-plugin", profile, () =>
-      runPluginsAsync(cloned, file, options.wikitextPlugins, "wikitext"),
-    );
-    collectDiagnostics(file, "wikitext", document, diagnostics);
-    validateWorkingAst(processed, document.graph);
-    const converted = measureSync("prepare-convert", profile, () =>
-      convertWorkingAst(document, processed, settings, diagnostics),
-    );
-    const pluginTree = await measureAsync(
-      "prepare-rehype",
-      profile,
-      async () =>
-        (await runPluginsAsync(converted.hast, file, options.rehypePlugins, "rehype")) as Root,
-    );
-    collectDiagnostics(file, "rehype", document, diagnostics);
-    const result = measureSync("prepare-assemble", profile, () =>
-      assembleRenderDocument(document, processed, pluginTree, settings, converted, diagnostics),
-    );
-    file.data.wikitextRenderDocument = result;
-    return result;
-  } catch (error) {
-    return wrapPrepareError("prepare", error);
-  }
+  return {
+    file,
+    profile,
+    clone: () => measureSync("prepare-clone", profile, () => cloneWorkingAst(document)),
+    convert(processed: WikitextRoot) {
+      collectDiagnostics(file, "wikitext", document, diagnostics);
+      validateSemanticTree(processed, document.graph, "working");
+      enableQueryCache(processed);
+      return measureSync("prepare-convert", profile, () =>
+        convertWorkingAst(document, processed, settings, diagnostics),
+      );
+    },
+    finish(
+      processed: WikitextRoot,
+      converted: ReturnType<typeof convertWorkingAst>,
+      pluginTree: Root,
+    ) {
+      collectDiagnostics(file, "rehype", document, diagnostics);
+      const { authorizedImages, toc } = converted;
+      const result = measureSync("prepare-assemble", profile, () => {
+        const finalized = finishPreparedHast(
+          pluginTree,
+          settings,
+          authorizedImages,
+          diagnostics,
+          toc,
+        );
+        return createRenderDocument(
+          document,
+          processed,
+          finalized,
+          settings,
+          authorizedImages,
+          diagnostics,
+        );
+      });
+      file.data.wikitextRenderDocument = result;
+      return result;
+    },
+  };
 }
 
 /**
@@ -223,8 +177,20 @@ export function prepareWikitext(
   document: WikitextParsedSnapshot,
   options: WikitextPrepareOptions = {},
 ): WikitextRenderSnapshot {
-  assertPreparableDocument(document);
-  return prepareSync(document, options);
+  const { file, profile, clone, convert, finish } = createPreparation(document, options);
+  try {
+    const cloned = clone();
+    const processed = measureSync("prepare-plugin", profile, () =>
+      runPluginsSync(cloned, file, options.wikitextPlugins, "wikitext"),
+    );
+    const converted = convert(processed);
+    const pluginTree = measureSync("prepare-rehype", profile, () =>
+      runPluginsSync(converted.hast, file, options.rehypePlugins, "rehype"),
+    );
+    return finish(processed, converted, pluginTree);
+  } catch (error) {
+    return wrapPrepareError("prepare", error);
+  }
 }
 
 /**
@@ -237,6 +203,18 @@ export async function prepareWikitextAsync(
   document: WikitextParsedSnapshot,
   options: WikitextPrepareOptions = {},
 ): Promise<WikitextRenderSnapshot> {
-  assertPreparableDocument(document);
-  return prepareAsync(document, options);
+  const { file, profile, clone, convert, finish } = createPreparation(document, options);
+  try {
+    const cloned = clone();
+    const processed = await measureAsync("prepare-plugin", profile, () =>
+      runPluginsAsync(cloned, file, options.wikitextPlugins, "wikitext"),
+    );
+    const converted = convert(processed);
+    const pluginTree = await measureAsync("prepare-rehype", profile, () =>
+      runPluginsAsync(converted.hast, file, options.rehypePlugins, "rehype"),
+    );
+    return finish(processed, converted, pluginTree);
+  } catch (error) {
+    return wrapPrepareError("prepare", error);
+  }
 }

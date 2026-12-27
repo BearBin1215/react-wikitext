@@ -1,12 +1,11 @@
 import type { SyntaxRecord } from "../../syntax/model";
-import { isBlankAscii } from "../../core/whitespace";
 import type { NormalizeContext } from "./context";
 import { effectiveLines, type EffectiveLine } from "./lines";
 
 /** 已经进入 `<pre>` 时，空格行延续缩进，注释独占行不增加换行。 */
 export function isPreformattedLine(line: EffectiveLine, preOpen: boolean): boolean {
   if (line.commentOnly) return preOpen;
-  return line.text.startsWith(" ") && !line.table && (preOpen || !isBlankAscii(line.text));
+  return line.leadingSpace && !line.table && (preOpen || line.firstContent < line.end);
 }
 
 /** HTML 容器中允许使用缩进预格式化的标签。 */

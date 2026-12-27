@@ -1,15 +1,17 @@
 import { decodeHTMLStrict } from "entities";
 import type { WikitextRange } from "../../core/source/types";
-import { INVALID_TITLE_TEXT, RELATIVE_TITLE_SEGMENT, titleLiteral } from "../../site/title";
+import { INVALID_TITLE_TEXT, RELATIVE_TITLE_SEGMENT, titleLiteral } from "../../core/title";
+import { resolveTitle } from "../../site/title";
 import { decodeLinkTarget } from "../../core/url";
 import type { ScanContext } from "./context";
 import { readBehaviorSwitch } from "./inline";
 import { hasProtocol } from "./linkExternal";
 
 type LinkKind = "link" | "category" | "file" | "gallery-image" | "redirect-target" | "template";
+type TitleContext = Pick<ScanContext, "config" | "pageName" | "source" | "close" | "braces">;
 
 /** 只校验可见的静态标题。注释不占宽度，调用和转换规则内部的标记不属于外层标题。 */
-function titleParts(ctx: ScanContext, start: number, end: number, kind: LinkKind) {
+function titleParts(ctx: TitleContext, start: number, end: number, kind: LinkKind) {
   const { source } = ctx;
   const template = kind === "template";
   let value = "";
@@ -17,6 +19,13 @@ function titleParts(ctx: ScanContext, start: number, end: number, kind: LinkKind
   let fragment = false;
   let hasCall = false;
   let hasSwitch = false;
+  let composed = false;
+  // 连续源码和实体解码结果各做一次 NFC。去注释和百分号解码本身不跨边界合并字符。
+  function compose(text: string): string {
+    const result = text.normalize();
+    composed ||= result !== text;
+    return result;
+  }
   let tail: (string | WikitextRange)[] | undefined;
   let from = start;
   for (let i = start; i <= end; i++) {
@@ -27,7 +36,7 @@ function titleParts(ctx: ScanContext, start: number, end: number, kind: LinkKind
         const control = readBehaviorSwitch(ctx, i, end);
         if (control) {
           hasSwitch = true;
-          literal += source.slice(from, i);
+          literal += compose(source.slice(from, i));
           from = control.end;
           i = from - 1;
           continue;
@@ -37,7 +46,7 @@ function titleParts(ctx: ScanContext, start: number, end: number, kind: LinkKind
     }
     const close = i === end ? end : ctx.close(i);
     if (close === undefined || close > end) continue;
-    literal += source.slice(from, i);
+    literal += compose(source.slice(from, i));
     if (i < end && source.startsWith("<!--", i)) {
       from = close;
       i = close - 1;
@@ -51,12 +60,14 @@ function titleParts(ctx: ScanContext, start: number, end: number, kind: LinkKind
       const decoded = template ? literal : decodeLinkTarget(literal);
       // 协议判断在实体解码前。百分号转义拼出的协议会使内链失效，不能据此新建外链。
       if (kind === "link" && !tail && hasProtocol(ctx.config, decoded)) return undefined;
-      const plain = decodeHTMLStrict(decoded);
+      const entities = decodeHTMLStrict(decoded);
+      const plain = entities === decoded ? decoded : compose(entities);
       const hash = plain.indexOf("#");
       fragment = hash >= 0;
-      const page = titleLiteral(fragment ? plain.slice(0, hash) : plain);
+      const rawPage = fragment ? plain.slice(0, hash) : plain;
+      const page = titleLiteral(rawPage);
       if (!template && INVALID_TITLE_TEXT.test(page)) return undefined;
-      if (!tail) value = page;
+      if (!tail) value = template ? page : rawPage;
       else if (page) tail.push(page.replace(/\s+/gu, "_"));
     }
     literal = "";
@@ -78,12 +89,11 @@ function titleParts(ctx: ScanContext, start: number, end: number, kind: LinkKind
     return undefined;
   const last = tail?.at(-1);
   if (tail && typeof last === "string") tail[tail.length - 1] = last.replace(/_$/u, "");
-  return { value, fragment, tail, hasCall, hasSwitch };
+  return { value, fragment, tail, hasCall, hasSwitch, composed };
 }
 
 /** 转换规则两端的连字符属于路径段。分段校验时保留它们，避免把相邻的点当成独立路径段。 */
-function hasRelativeSegment(source: string, name: string, tail?: (string | WikitextRange)[]) {
-  if (!tail) return RELATIVE_TITLE_SEGMENT.test(name);
+function hasRelativeSegment(source: string, name: string, tail: (string | WikitextRange)[]) {
   let part = name;
   for (const item of tail) {
     if (typeof item === "string") {
@@ -101,45 +111,39 @@ function hasRelativeSegment(source: string, name: string, tail?: (string | Wikit
 }
 
 /** 标题名用于分类和文件识别，原始目标及片段仍由 link-target 保留。 */
-export function title(ctx: ScanContext, start: number, end: number, kind: LinkKind) {
-  const { nsid, namespaces } = ctx.config;
+export function title(ctx: TitleContext, start: number, end: number, kind: LinkKind) {
   const parts = titleParts(ctx, start, end, kind);
   if (!parts) return undefined;
   const { value, fragment } = parts;
-  // 字面量已合并普通空格。其余空白（如动态模板名中的换行）需在校验后处理。
-  const normalized = /[^\S ]/u.test(value) ? value.replace(/\s+/gu, " ") : value;
-  // 首个调用或转换规则前的空白属于标题内部，只能裁剪整个标题的两端。
-  const target = parts.tail ? normalized.trimStart() : normalized.trim();
-  const escaped = target.startsWith(":");
-  let name = escaped ? target.slice(1).trimStart() : target;
-  if (name.startsWith(":")) return undefined;
-  let namespace = escaped ? 0 : kind === "gallery-image" ? 6 : kind === "template" ? 10 : 0;
-  if (name.startsWith("/") && ctx.pageName && kind !== "gallery-image") {
-    name = ctx.pageName + name;
-    namespace = 0;
-  }
-  const colon = name.indexOf(":");
-  if (colon > 0) {
-    const prefix = name.slice(0, colon).trimEnd().toLowerCase();
-    const id = Object.hasOwn(nsid, prefix) ? nsid[prefix] : undefined;
-    if (id !== undefined) {
-      namespace = id;
-      name = name.slice(colon + 1).trimStart();
-      if (!name && !parts.tail) return undefined;
-    }
-  }
-  // 下划线、冒号或命名空间前缀可能遮住首尾的 . 和 .. 路径段。
-  if (!parts.hasCall && hasRelativeSegment(ctx.source, name, parts.tail)) return undefined;
+  // 动态模板名中的换行需在校验后处理。链接标签保留目标的原始空格和下划线。
+  const normalized = kind === "template" ? value.replace(/\s+/gu, " ") : value;
+  const target = resolveTitle(ctx.config, normalized, {
+    pageName: kind === "gallery-image" ? undefined : ctx.pageName,
+    namespace: kind === "gallery-image" ? 6 : kind === "template" ? 10 : 0,
+    dynamic: !!parts.tail,
+  });
+  if (!target) return undefined;
+  const { name, escaped, namespace, prefix, relative, siteTitle } = target;
+  if (
+    parts.tail &&
+    !parts.hasCall &&
+    hasRelativeSegment(ctx.source, prefix ? name.slice(prefix.length + 1) : name, parts.tail)
+  )
+    return undefined;
   if (kind === "gallery-image" && (!name || parts.tail || /[{}]/u.test(name))) return undefined;
   if (kind === "link" && !escaped) {
     if (namespace === 6) kind = "file";
     if (namespace === 14) kind = "category";
   }
-  const prefix = namespaces[namespace]?.replaceAll(" ", "_");
-  if (ctx.config.capitalLinks !== false)
-    name = name.replace(/^./u, (letter) => letter.toUpperCase());
-  if (prefix && (name || parts.tail)) name = prefix + ":" + name;
-  name = name.replaceAll(" ", "_");
   const fields = parts.tail ? { nameParts: [name, ...parts.tail] } : { name };
-  return { ...fields, kind, fragment, prefix, namespace, hasSwitch: parts.hasSwitch };
+  return {
+    ...fields,
+    kind,
+    fragment,
+    prefix,
+    namespace,
+    relative,
+    siteTitle: siteTitle || parts.composed,
+    hasSwitch: parts.hasSwitch,
+  };
 }

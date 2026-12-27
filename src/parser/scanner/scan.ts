@@ -1,4 +1,5 @@
 import { WikitextParseError } from "../../core/errors";
+import { protectsExpansion } from "../../lexical/tags";
 import type { SyntaxRecord, SyntaxRootRecord, WikitextSyntaxRoot } from "../../syntax/model";
 import type { WikitextPosition } from "../../core/source/types";
 import type { PositionIndex } from "../../core/source/position";
@@ -75,18 +76,19 @@ function scanDefinitions(
     if (source[i] === "{") token = scanTemplate(ctx, i, end);
     if (source[i] === "<") {
       const tag = ctx.tag(i);
-      if (source.startsWith("<!--", i) || (tag?.name === "ref" && tag.mode !== "html")) {
-        token = scanTag(ctx, i, end);
-      }
+      const ref = tag?.name === "ref" && tag.mode !== "html";
+      if (ctx.callsOnly) {
+        if (ref) scanCallRange(ctx, tag.after, tag.innerEnd, emit);
+      } else if (ref || source.startsWith("<!--", i)) token = scanTag(ctx, i, end);
     }
     if (token) {
-      if (pending < i) emit(hidden(source, pending, i));
+      if (!ctx.callsOnly && pending < i) emit(hidden(source, pending, i));
       emit(token);
       pending = close;
     }
     i = close;
   }
-  if (pending < end) emit(hidden(source, pending, end));
+  if (!ctx.callsOnly && pending < end) emit(hidden(source, pending, end));
 }
 
 /** 各容器在同一坐标系中限定自己的行首、行内语法和结束位置。 */
@@ -156,6 +158,40 @@ function scanRange(
   if (plain < end) emit(text(source, plain, end));
 }
 
+/** 调用之间的原文由求值器按区间复制。只需进入可展开的标签正文与普通 HTML 属性。 */
+function scanCallRange(ctx: ScanContext, start: number, end: number, emit: (token: Token) => void) {
+  const { source } = ctx;
+  for (let i = start; i < end;) {
+    if (source[i] === "{" && source[i + 1] === "{") {
+      const call = scanTemplate(ctx, i, end);
+      if (call) {
+        emit(call);
+        i = call.end;
+        continue;
+      }
+    } else if (source[i] === "<") {
+      const stop = ctx.close(i);
+      if (stop !== undefined && stop <= end) {
+        const tag = ctx.tag(i);
+        if (tag && protectsExpansion(tag.mode)) {
+          emit(node("ext", i, stop, [], { name: tag.name }));
+        } else if (tag?.mode === "references") {
+          scanDefinitions(ctx, tag.after, tag.innerEnd, emit);
+        } else if (tag?.mode === "html" && tag.name !== "meta" && tag.name !== "link") {
+          i = tag.attrsStart;
+          continue;
+        } else if (tag && tag.mode !== "include" && tag.after < tag.innerEnd) {
+          i = tag.after;
+          continue;
+        }
+        i = stop;
+        continue;
+      }
+    }
+    i++;
+  }
+}
+
 function tooComplex(kind: string, limit: number): never {
   throw new WikitextParseError(
     "SOURCE_TOO_COMPLEX",
@@ -163,13 +199,17 @@ function tooComplex(kind: string, limit: number): never {
   );
 }
 
-/** 只遍历当前标记已构造的固定字段。每个待扫描区间至少生成一个子项。 */
-function minimumNodes(token: Token): number {
+/** 只遍历当前标记已构造的固定字段。仅正文路径保证每个待扫描区间至少生成一个子项。 */
+function minimumNodes(token: Token, pendingCost: number): number {
   const fields = token.children;
-  if (!Array.isArray(fields)) return 2;
+  if (!Array.isArray(fields)) return 1 + pendingCost;
   let count = 1;
-  for (let i = 0; i < fields.length; i++) count += minimumNodes(fields[i]!);
+  for (let i = 0; i < fields.length; i++) count += minimumNodes(fields[i]!, pendingCost);
   return count;
+}
+
+export function scanCalls(config: ParserConfig, context: ScanInput): SyntaxRootRecord {
+  return scanRecords(config, context, true);
 }
 
 export function scanSyntax(
@@ -183,21 +223,37 @@ export function scanSyntax(
   context: ScanInput,
   positions?: PositionIndex,
 ): SyntaxRootRecord {
+  return scanRecords(config, context, false, positions);
+}
+
+function scanRecords(
+  config: ParserConfig,
+  context: ScanInput,
+  callsOnly: boolean,
+  positions?: PositionIndex,
+): SyntaxRootRecord {
   const { source, pageName, limits } = context;
   const { maxDepth, maxSyntaxNodes: maxNodes } = limits;
   const roots: SyntaxRecord[] = [];
-  const root = node("root", 0, source.length, content(0, source.length, "block"));
-  if (config.capitalLinks === false) root.props.capitalLinks = false;
+  const root = node(
+    "root",
+    0,
+    source.length,
+    callsOnly && !source ? [] : content(0, source.length, "block"),
+  );
+  if (!callsOnly && config.capitalLinks === false) root.props.capitalLinks = false;
   let nextId = 0;
   const stack = [{ token: root, depth: 0, output: roots }];
   // 标记一经接收即为其固定字段和待扫描区间预留预算，包括尚未压栈的同层标记。
-  let remaining = maxNodes - minimumNodes(root);
+  const pendingCost = callsOnly ? 0 : 1;
+  let remaining = maxNodes - minimumNodes(root, pendingCost);
   if (remaining < 0) tooComplex("node count", maxNodes);
   const ctx: ScanContext = {
     source,
     config,
     pageName,
-    ...createPairs({ source, config }),
+    callsOnly,
+    ...createPairs({ source, config, pageName, callsOnly }),
     requireNodes(minimum) {
       if (minimum > remaining) tooComplex("node count", maxNodes);
     },
@@ -223,14 +279,16 @@ export function scanSyntax(
     if (!Array.isArray(fields)) {
       const { start, end, mode } = fields;
       const tokens: Token[] = [];
-      // 以本区间实际接收的子项替换预留的一项。已构造的固定字段出入栈时不再扣减。
-      remaining++;
-      scanRange(ctx, start, end, mode, (child) => {
-        const count = minimumNodes(child);
+      // 以本区间实际接收的子项替换预留额度。已构造的固定字段出入栈时不再扣减。
+      remaining += pendingCost;
+      const emit = (child: Token) => {
+        const count = minimumNodes(child, pendingCost);
         ctx.requireNodes(count);
         remaining -= count;
         tokens.push(child);
-      });
+      };
+      if (callsOnly) scanCallRange(ctx, start, end, emit);
+      else scanRange(ctx, start, end, mode, emit);
       fields = tokens;
     }
     for (let i = fields.length - 1; i >= 0; i--) {

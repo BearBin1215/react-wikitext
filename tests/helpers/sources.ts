@@ -13,8 +13,3 @@ export function readSourceEntries(directory: string): Array<{ file: string; code
       : [];
   });
 }
-
-/** 递归读取目录下的 TS/TSX 源码，供静态边界检查使用。 */
-export function readSourceFiles(directory: string): string[] {
-  return readSourceEntries(directory).map((entry) => entry.code);
-}

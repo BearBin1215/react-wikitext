@@ -1,8 +1,9 @@
 import { decodeHTMLStrict } from "entities";
-import type { WikitextSyntaxNode } from "../syntax/model";
+import type { SyntaxRecord } from "../syntax/model";
 import { EMPTY_OUTPUT, type WikitextOutput } from "../core/source/output";
 import { trimAscii, trimEndAscii, trimStartAscii } from "../core/whitespace";
 import { stripComments } from "../lexical/comments";
+import type { Task } from "./task";
 import { findChild } from "./syntax";
 
 type Comparison = string | (string | symbol)[];
@@ -45,33 +46,34 @@ export function equalValues(left: Comparison, right: Comparison): boolean {
 }
 
 /** 匿名参数和具名参数的键依次参与匹配，只有选中的值才求值。 */
-export function switchBranch(
-  params: readonly WikitextSyntaxNode[],
-  readComparison: (param: WikitextSyntaxNode | undefined) => Comparison | undefined,
-  readValue: (param: WikitextSyntaxNode | undefined) => WikitextOutput,
+export function* switchBranch(
+  params: readonly SyntaxRecord[],
+  readComparison: (param: SyntaxRecord | undefined) => Task<Comparison | undefined>,
+  readValue: (param: SyntaxRecord | undefined) => Task<WikitextOutput>,
   dependency: () => WikitextOutput,
-): WikitextOutput {
+  pending: () => boolean,
+): Task<WikitextOutput> {
   if (params.length <= 1) {
     return EMPTY_OUTPUT;
   }
-  const value = readComparison(params[0]);
+  const value = yield* readComparison(params[0]);
   if (value === undefined) return dependency();
 
-  const readSwitchValue = (param: WikitextSyntaxNode): WikitextOutput =>
-    readValue(findChild(param, "parameter-value"));
+  const readSwitchValue = (param: SyntaxRecord) => readValue(findChild(param, "parameter-value"));
 
-  let defaultParam: WikitextSyntaxNode | undefined;
+  let defaultParam: SyntaxRecord | undefined;
   let group: "unmatched" | "default" | "matched" | "unresolved" = "unmatched";
   for (let index = 1; index < params.length; index++) {
     const param = params[index]!;
     if (param.props.anon === true) {
       if (index === params.length - 1) {
-        return readValue(param);
+        return yield* readValue(param);
       }
       // 已命中的匿名键直接贯穿到下一个值，同组后续键不参与判断。
       if (group === "matched") continue;
-      const text = readComparison(param);
+      const text = yield* readComparison(param);
       if (text === undefined) {
+        if (pending()) return dependency();
         group = "unresolved";
         continue;
       }
@@ -85,17 +87,17 @@ export function switchBranch(
       continue;
     }
     if (group === "matched") {
-      return readSwitchValue(param);
+      return yield* readSwitchValue(param);
     }
     if (group === "unresolved") {
       return dependency();
     }
-    const text = readComparison(findChild(param, "parameter-key"));
+    const text = yield* readComparison(findChild(param, "parameter-key"));
     if (text === undefined) {
       return dependency();
     }
     if (equalValues(text, value)) {
-      return readSwitchValue(param);
+      return yield* readSwitchValue(param);
     }
     if (group === "default" || (typeof text === "string" && text.toLowerCase() === "#default")) {
       defaultParam = param;
@@ -103,7 +105,7 @@ export function switchBranch(
     }
   }
   if (defaultParam) {
-    return readSwitchValue(defaultParam);
+    return yield* readSwitchValue(defaultParam);
   }
   return EMPTY_OUTPUT;
 }

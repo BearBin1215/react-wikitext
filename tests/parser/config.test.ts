@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { createMediaWikiConfig, MEDIAWIKI_CONFIG, type ParserConfig } from "react-wikitext/configs";
 import { MINIMUM_CONFIG } from "../helpers/configs";
 import { normalizeConfig } from "@/site/config";
-import { createWikiparser, WikitextParseError } from "react-wikitext/parse";
+import { createWikiparser } from "react-wikitext/parse";
+import { parseError } from "../helpers/syntax";
 
 describe("normalizeConfig", () => {
   it("defaults to the MediaWiki config", () => {
@@ -36,6 +37,9 @@ describe("normalizeConfig", () => {
   it("preserves optional site settings and snapshots their nested pairs", () => {
     const settings = {
       capitalLinks: false,
+      contentLanguage: "zh-Hans",
+      subpageNamespaces: [2, 3],
+      linkTrail: "s",
       articlePath: "/wiki/$1",
       server: "https://example.org",
       conversionTable: [["書", "书"]],
@@ -43,6 +47,7 @@ describe("normalizeConfig", () => {
     } satisfies Partial<ParserConfig>;
     const config = createMediaWikiConfig(settings);
     expect(config).toMatchObject(settings);
+    expect(config.subpageNamespaces).not.toBe(settings.subpageNamespaces);
     expect(config.conversionTable?.[0]).not.toBe(settings.conversionTable[0]);
     expect(config.redirects?.[0]).not.toBe(settings.redirects[0]);
   });
@@ -55,17 +60,23 @@ describe("normalizeConfig", () => {
   });
 
   it("rejects a non-object config", () => {
-    expect(() => normalizeConfig([] as never)).toThrowError(WikitextParseError);
+    expect(parseError(() => normalizeConfig([] as never)).code).toBe("INVALID_CONFIG");
   });
 
   const sparseList: string[] = [];
   sparseList.length = 1;
   it.each([
     ["html", { html: [[]] }],
+    ["html", { html: [[], null, []] }],
     ["parserFunction", { parserFunction: [] }],
+    ["parserFunction", { parserFunction: [null, {}, [], []] }],
+    ["parserFunction", { parserFunction: [{}, {}, null, []] }],
     ["parserFunction", { parserFunction: [{ uc: 1 }, {}, [], []] }],
     ["parserFunction", { parserFunction: [{}, { PAGENAME: false }, [], []] }],
     ["doubleUnderscore", { doubleUnderscore: [[]] }],
+    ["doubleUnderscore", { doubleUnderscore: [null, [], {}, {}] }],
+    ["doubleUnderscore", { doubleUnderscore: [[], [], null, {}] }],
+    ["doubleUnderscore", { doubleUnderscore: [["toc", 1], [], {}, {}] }],
     ["doubleUnderscore", { doubleUnderscore: [[], [], { toc: null }, {}] }],
     ["doubleUnderscore", { doubleUnderscore: [[], [], {}, { INDEX: 0 }] }],
     ["namespaces", { namespaces: [] }],
@@ -75,6 +86,7 @@ describe("normalizeConfig", () => {
     ["nsid", { nsid: { file: "6" } }],
     ["nsid", { nsid: { file: Number.NaN } }],
     ["ext", { ext: null }],
+    ["ext", { ext: [null] }],
     ["img", { img: [] }],
     ["img", { img: { thumb: false } }],
     ["img", { img: new Map() }],
@@ -87,6 +99,13 @@ describe("normalizeConfig", () => {
     ["excludes", { excludes: null }],
     ["excludes", { excludes: [false] }],
     ["capitalLinks", { capitalLinks: "false" }],
+    ["contentLanguage", { contentLanguage: "" }],
+    ["contentLanguage", { contentLanguage: "tr_TR" }],
+    ["subpageNamespaces", { subpageNamespaces: [1.5] }],
+    ["subpageNamespaces", { subpageNamespaces: sparseList }],
+    ["subpageNamespaces", { subpageNamespaces: 2 }],
+    ["linkTrail", { linkTrail: "[a-z]+" }],
+    ["linkTrail", { linkTrail: null }],
     ["articlePath", { articlePath: false }],
     ["server", { server: null }],
     ["conversionTable", { conversionTable: { a: "b" } }],
@@ -106,14 +125,15 @@ describe("normalizeConfig", () => {
     ],
   ])("rejects a malformed %s", (field, override) => {
     const config = { ...MINIMUM_CONFIG, ...override } as never;
-    expect(() => createWikiparser({ config })).toThrowError(
-      expect.objectContaining({ code: "INVALID_CONFIG", message: expect.stringContaining(field) }),
-    );
+    expect(parseError(() => createWikiparser({ config }))).toMatchObject({
+      code: "INVALID_CONFIG",
+      message: expect.stringContaining(field),
+    });
   });
 
   it("validates the merged configuration and keeps explicit empty tables", () => {
-    expect(() => createMediaWikiConfig({ img: { thumb: true } } as never)).toThrowError(
-      expect.objectContaining({ code: "INVALID_CONFIG" }),
+    expect(parseError(() => createMediaWikiConfig({ img: { thumb: true } } as never)).code).toBe(
+      "INVALID_CONFIG",
     );
     const empty = { ext: [], excludes: [], variants: [], conversionTable: [], redirects: [] };
     expect(createMediaWikiConfig(empty)).toMatchObject(empty);
