@@ -1,5 +1,5 @@
-import { WikitextExpandError } from "../ast/errors";
-import type { WikitextSourceSpan } from "../ast/sourceGraph/types";
+import { WikitextExpandError } from "../core/errors";
+import type { WikitextSourceSpan } from "../core/source/types";
 
 /** 宿主获取模板时提供的页面上下文。 */
 export interface WikitextProviderContext {

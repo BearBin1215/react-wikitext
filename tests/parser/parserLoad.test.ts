@@ -9,7 +9,7 @@ describe("parser isolation", () => {
     Object.defineProperty(globalThis, "Parser", { configurable: true, get: read });
     try {
       vi.resetModules();
-      const { createWikiparser } = await import("@/parse");
+      const { createWikiparser } = await import("react-wikitext/parse");
       expect(createWikiparser().parse("[[A]]").meta.parser).toBe("react-wikitext");
       expect(read).not.toHaveBeenCalled();
       expect(Object.getOwnPropertyDescriptor(globalThis, "Parser")?.get).toBe(read);

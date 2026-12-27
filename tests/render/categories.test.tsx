@@ -1,8 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
-import { restoreWikitextRenderSnapshot, serializeWikitextRenderSnapshot } from "@/hast";
-import { WikitextView } from "@/view";
+import {
+  restoreWikitextRenderSnapshot,
+  serializeWikitextRenderSnapshot,
+} from "react-wikitext/hast";
+import { WikitextView } from "react-wikitext/view";
 import { prepare, renderView } from "../helpers/parse";
 
 function categoryFooter(html: string): string {

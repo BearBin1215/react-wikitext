@@ -1,6 +1,6 @@
-import { cloneTreeData } from "./clone";
-import { WikitextParseError } from "./errors";
-import type { ResolvedParseLimits } from "./limits";
+import { cloneTreeData } from "../core/clone";
+import { WikitextParseError } from "../core/errors";
+import type { ResolvedParseLimits } from "../core/limits";
 import { isWikitextParentNode, type WikitextNode, type WikitextRoot } from "./model";
 
 interface MutableIdNode {

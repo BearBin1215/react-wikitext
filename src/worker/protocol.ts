@@ -1,7 +1,16 @@
-import type { WikitextSourceSpan } from "../ast/sourceGraph/types";
-import type { WikitextInput } from "../expand/types";
-import type { SerializedWikitextRenderSnapshot } from "../hast/serialize";
-import type { WikitextPreviewCompileOptions } from "../preview/types";
+import type { WikitextSourceSpan } from "../core/source/types";
+import type { WikitextCompileBudget, WikitextInput } from "../expand/types";
+import type { SerializedWikitextRenderSnapshot } from "../snapshots/render";
+
+/** 预览请求的有效编译选项；只描述可以跨线程传递的普通数据。 */
+export interface WikitextPreviewCompileOptions {
+  /** 页面上下文名；省略时使用输入键。 */
+  readonly pageName?: string;
+  /** 单次编译的展开预算。 */
+  readonly budget?: WikitextCompileBudget;
+  /** 是否要求执行端保留源码语法树。 */
+  readonly retainSyntax?: boolean;
+}
 
 /** worker 的错误负载；只包含可序列化字段。 */
 export interface WikitextWorkerErrorPayload {

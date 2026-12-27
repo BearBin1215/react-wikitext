@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { createMediaWikiConfig, MEDIAWIKI_CONFIG, type ParserConfig } from "@/configs";
+import { createMediaWikiConfig, MEDIAWIKI_CONFIG, type ParserConfig } from "react-wikitext/configs";
 import { MINIMUM_CONFIG } from "../helpers/configs";
-import { normalizeConfig } from "@/configs/config";
-import { createWikiparser, WikitextParseError } from "@/parse";
+import { normalizeConfig } from "@/site/config";
+import { createWikiparser, WikitextParseError } from "react-wikitext/parse";
 
 describe("normalizeConfig", () => {
   it("defaults to the MediaWiki config", () => {

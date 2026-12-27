@@ -8,9 +8,9 @@ import {
   type WikitextPrimitive,
   type WikitextSyntaxNode,
   type WikitextSyntaxRoot,
-} from "@/ast";
-import { prepareWikitext } from "@/hast";
-import { WikitextView } from "@/view";
+} from "react-wikitext/ast";
+import { prepareWikitext } from "react-wikitext/hast";
+import { WikitextView } from "react-wikitext/view";
 
 /**
  * 有限语法 adapter：只识别 `== 标题 ==`、`[[目标|标签]]` 与普通段落。

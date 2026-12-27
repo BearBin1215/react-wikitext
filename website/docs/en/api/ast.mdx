@@ -1,11 +1,11 @@
 ---
-title: AST /ast
+title: AST and queries /ast, /query
 description: Semantic node model, query helpers, source normalization, and parse snapshot serialization.
 ---
 
-# AST `/ast`
+# AST and queries `/ast`, `/query`
 
-`/ast` provides semantic node and source syntax tree types, snapshot queries, source mapping, and serialization helpers without loading the default parser or React. Use it to inspect node origins, locate source ranges, or work with results from a custom parser.
+`/ast` provides semantic node and syntax tree types, query helpers, parse snapshot serialization, and a custom parser factory. To inspect an existing snapshot, use the [standalone `/query` entry](#queries). Neither entry loads the default parser or React.
 
 ```ts
 import {
@@ -14,14 +14,6 @@ import {
   SOURCE_GRAPH_VERSION,
   SYNTAX_SCHEMA_VERSION,
   RENDER_SCHEMA_VERSION,
-  flattenNodes,
-  findNodeById,
-  findNodeAtOffset,
-  getSourceText,
-  toPlainText,
-  isNodeType,
-  getTemplateParameters,
-  getFileParameters,
   normalizeSource,
   serializeWikitextSnapshot,
   restoreWikitextSnapshot,
@@ -141,6 +133,19 @@ The optional `nameParts` field on `template-name` and `link-target` contains nor
 
 ## Queries
 
+`react-wikitext/query` exports node, source graph, and parameter queries and their option and result types without loading the parser factory or snapshot restoration code. `/ast` also exports these functions and types. Use `react-wikitext/ast` for node and snapshot types and for `WikitextNodeMap` module augmentation.
+
+```ts
+import { findNodeAtOffset, getSourceText, type SourceSnapshotLike } from "react-wikitext/query";
+
+function sourceAt(snapshot: SourceSnapshotLike, offset: number) {
+  const node = findNodeAtOffset(snapshot, offset);
+  return node ? getSourceText(snapshot, node) : "";
+}
+```
+
+Both parse and render snapshots satisfy `SourceSnapshotLike`.
+
 ```ts
 interface SourceSnapshotLike {
   readonly source: string;
@@ -167,7 +172,7 @@ interface SourceSnapshotLike {
 
 ### Source graph
 
-Import these helpers from `/ast`. `SOURCE_GRAPH_VERSION` identifies the graph schema.
+Import the mapping and lookup functions below from `/query` or `/ast`. The graph schema version `SOURCE_GRAPH_VERSION`, `validateSourceGraph`, and `hashText` are available only from `/ast`.
 
 | Function                                         | Behavior                                                                                         |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------ |

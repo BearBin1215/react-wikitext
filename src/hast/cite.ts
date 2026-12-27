@@ -1,6 +1,7 @@
 import type { Element, ElementContent } from "hast";
-import type { WikitextLabels } from "../ast/labels";
-import type { WikitextDiagnosticCode, WikitextExtension, WikitextReference } from "../ast/model";
+import type { WikitextLabels } from "../snapshots/labels";
+import type { WikitextDiagnosticCode } from "../core/diagnostic";
+import type { WikitextExtension, WikitextReference } from "../ast/model";
 import {
   classNames,
   element,

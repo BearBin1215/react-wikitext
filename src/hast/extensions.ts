@@ -1,6 +1,6 @@
 import type { Element, ElementContent, Text } from "hast";
 import type { WikitextExtension, WikitextOrigin } from "../ast/model";
-import { BLOCK_HTML_TAGS } from "../shared/html-tags";
+import { BLOCK_HTML_TAGS } from "../core/html";
 import { galleryMedia } from "./image";
 import {
   classNames,

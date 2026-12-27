@@ -1,5 +1,5 @@
 import type { Element, Root, RootContent } from "hast";
-import type { WikitextDiagnostic } from "../ast/model";
+import type { WikitextDiagnostic } from "../core/diagnostic";
 import type { WikitextHastData } from "./types";
 
 const FILLER_CLASS = "wikitext-table__cell--filler";

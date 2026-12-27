@@ -1,6 +1,6 @@
 import type { Element, ElementContent } from "hast";
-import type { WikitextLabels } from "../ast/labels";
-import type { WikitextHeadingInfo } from "../ast/model";
+import type { WikitextLabels } from "../snapshots/labels";
+import type { WikitextHeadingInfo } from "../snapshots/render";
 import { fragmentHref } from "./anchors";
 import { element, textNode } from "./primitives";
 

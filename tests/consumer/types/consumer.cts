@@ -3,6 +3,7 @@
  * 且 `/view`、`/configs` 等子路径在 CJS 下同样有类型。
  */
 import { createElement } from "react";
+import type { WikitextNodeBase } from "react-wikitext/ast";
 import { MEDIAWIKI_CONFIG, type ParserConfig } from "react-wikitext/configs";
 import {
   createTemplateTableProvider,
@@ -11,6 +12,7 @@ import {
 } from "react-wikitext/expand";
 import { prepareWikitext, type WikitextRenderSnapshot } from "react-wikitext/hast";
 import { createWikiparser, parseWikitext, type WikitextParsedSnapshot } from "react-wikitext/parse";
+import { flattenNodes, isNodeType } from "react-wikitext/query";
 import {
   AstTree,
   NodeInspector,
@@ -19,8 +21,20 @@ import {
 } from "react-wikitext/devtools";
 import { WikitextView, type WikitextViewProps } from "react-wikitext/view";
 
+declare module "react-wikitext/ast" {
+  interface WikitextNodeMap {
+    cjsCallout: WikitextNodeBase<"cjsCallout"> & { readonly title: string };
+  }
+}
+
 const config: ParserConfig = MEDIAWIKI_CONFIG;
 const document: WikitextParsedSnapshot = parseWikitext("== A ==", { pageName: "Page" });
+for (const node of flattenNodes(document.ast)) {
+  if (isNodeType(node, "cjsCallout")) {
+    const title: string = node.title;
+    void title;
+  }
+}
 const prepared: WikitextRenderSnapshot = prepareWikitext(document);
 const props: WikitextViewProps = { snapshot: prepared, idPrefix: "" };
 const astTreeProps: AstTreeProps = {

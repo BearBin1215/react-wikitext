@@ -6,11 +6,11 @@ import {
   getSpanText,
   mapSourceSpan,
   validateSourceGraph,
-} from "@/ast";
-import { createSourceGraphBuilder } from "@/ast/sourceGraph/graph";
+} from "react-wikitext/ast";
+import { createSourceGraphBuilder } from "@/core/source/graph";
 import { recordInvocations } from "@/expand/assemble";
 import type { InvocationDraft } from "@/expand/evaluate";
-import { parseWikitext } from "@/parse";
+import { parseWikitext } from "react-wikitext/parse";
 import { compileWikitext } from "../helpers/expand";
 
 const TEMPLATES = {

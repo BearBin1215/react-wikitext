@@ -2,9 +2,9 @@ import { Buffer } from "node:buffer";
 import { Session } from "node:inspector/promises";
 import { GCProfiler, type GCProfilerResult } from "node:v8";
 import { vi } from "vitest";
-import * as output from "@/ast/sourceGraph/output";
-import type { WikitextSyntaxNode } from "@/ast";
-import type { WikitextParser } from "@/parse";
+import * as output from "@/core/source/output";
+import type { WikitextSyntaxNode } from "react-wikitext/ast";
+import type { WikitextParser } from "react-wikitext/parse";
 import { compileWikitext } from "../helpers/expand";
 
 interface CostInput {
@@ -167,18 +167,18 @@ async function observeWork(session: Session, parser: WikitextParser, input: Cost
     return script?.functions.find((fn) => fn.functionName === name)?.ranges[0]?.count ?? 0;
   }
   return {
-    scans: count("parse/native/scan", "scanSyntax"),
-    ranges: count("parse/native/scan", "scanRange"),
-    markers: count("parse/native/scan", "marker"),
-    separators: count("parse/native/pairs", "nextSeparator"),
-    pairLookups: count("parse/native/pairs", "close"),
-    positions: count("ast/position", "position"),
+    scans: count("parser/scanner/scan", "scanSyntax"),
+    ranges: count("parser/scanner/scan", "scanRange"),
+    markers: count("parser/scanner/scan", "marker"),
+    separators: count("parser/scanner/pairs", "nextSeparator"),
+    pairLookups: count("parser/scanner/pairs", "close"),
+    positions: count("core/source/position", "position"),
     ...(expansion && {
       expansion: {
         ...expansion,
         rounds: count("expand/evaluate", "evaluate"),
         evaluatedCalls: count("expand/evaluate", "evaluateCall"),
-        buffers: count("ast/sourceGraph/output", "OutputBuffer"),
+        buffers: count("core/source/output", "OutputBuffer"),
       },
     }),
   };

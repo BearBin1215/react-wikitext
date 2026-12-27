@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { categoryRemovedRanges, visibleSpans } from "@/normalize/removed";
-import { createWikiparser } from "@/parse";
+import { categoryRemovedRanges, visibleSpans } from "@/parser/normalize/removed";
+import { createWikiparser } from "react-wikitext/parse";
 
 const parser = createWikiparser();
 

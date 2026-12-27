@@ -7,10 +7,14 @@ import {
   type WikitextParsedSnapshot,
   type WikitextNode,
   type WikitextRoot,
-} from "@/ast";
-import { prepareWikitext, prepareWikitextAsync, WikitextPrepareError } from "@/hast";
-import { createWikiparser } from "@/parse";
-import { createWikitextProcessor, getWikitextSnapshot, getWikitextRenderSnapshot } from "@/unified";
+} from "react-wikitext/ast";
+import { prepareWikitext, prepareWikitextAsync, WikitextPrepareError } from "react-wikitext/hast";
+import { createWikiparser } from "react-wikitext/parse";
+import {
+  createWikitextProcessor,
+  getWikitextSnapshot,
+  getWikitextRenderSnapshot,
+} from "react-wikitext/unified";
 
 const parser = createWikiparser();
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { createMediaWikiConfig } from "@/configs";
-import { flattenNodes } from "@/ast";
-import { createWikiparser, type WikitextSyntaxNode } from "@/parse";
+import { createMediaWikiConfig } from "react-wikitext/configs";
+import { flattenNodes } from "react-wikitext/ast";
+import { createWikiparser, type WikitextSyntaxNode } from "react-wikitext/parse";
 
 const parser = createWikiparser();
 

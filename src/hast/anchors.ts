@@ -1,4 +1,4 @@
-import { trimAscii } from "../shared/whitespace";
+import { trimAscii } from "../core/whitespace";
 
 /** MediaWiki 标题片段使用的空白；制表符留到各编码模式分别处理。 */
 const SECTION_SPACES = /[ \u00A0\u1680\u180E\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+/gu;

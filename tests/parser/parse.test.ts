@@ -9,15 +9,15 @@ import {
   type WikitextParserAdapter,
   type WikitextSyntaxNode,
   type WikitextSyntaxRoot,
-} from "@/parse";
+} from "react-wikitext/parse";
 import {
   AST_SCHEMA_VERSION,
   flattenNodes,
   getSourceText,
   restoreWikitextSnapshot,
   serializeWikitextSnapshot,
-} from "@/ast";
-import { createPositionIndex } from "@/ast/position";
+} from "react-wikitext/ast";
+import { createPositionIndex } from "@/core/source/position";
 import { cloneConfig } from "../helpers/parse";
 
 function emptySyntax(source: string): WikitextSyntaxRoot {

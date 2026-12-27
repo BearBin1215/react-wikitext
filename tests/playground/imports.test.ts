@@ -1,22 +1,10 @@
 import { dirname, resolve, sep } from "node:path";
 import { describe, expect, it } from "vitest";
+import { entries } from "../../build/entries";
 import { moduleReferences } from "../helpers/imports";
 import { readSourceEntries } from "../helpers/sources";
 
-const ALLOWED_SUBPATHS = new Set([
-  "ast",
-  "parse",
-  "expand",
-  "hast",
-  "unified",
-  "view",
-  "configs",
-  "devtools",
-  "styles.css",
-  "components.css",
-  "tokens.css",
-  "devtools.css",
-]);
+const PUBLIC_ENTRIES = new Set(entries.map(({ id }) => id));
 
 const LIBRARY_SOURCE = resolve("src");
 const PLAYGROUND_SOURCE = resolve("playground/src");
@@ -30,8 +18,7 @@ describe("playground imports", () => {
       for (const { specifier } of moduleReferences(file, code)) {
         expect(specifier.startsWith("@/"), `${file}: ${specifier}`).toBe(false);
         if (specifier.startsWith("react-wikitext/")) {
-          const subpath = specifier.slice("react-wikitext/".length);
-          expect(ALLOWED_SUBPATHS.has(subpath), `${file}: ${specifier}`).toBe(true);
+          expect(PUBLIC_ENTRIES.has(specifier), `${file}: ${specifier}`).toBe(true);
         }
         if (specifier.startsWith(".")) {
           // 相对路径可以绕过 specifier 检查，因此直接断言解析结果不在 src/ 下。

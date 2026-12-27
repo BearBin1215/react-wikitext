@@ -3,8 +3,8 @@ import {
   createWikitextCompiler,
   type WikitextTemplateRequest,
   type WikitextTemplateSnapshot,
-} from "@/expand";
-import { createWikiparser } from "@/parse";
+} from "react-wikitext/expand";
+import { createWikiparser } from "react-wikitext/parse";
 import { templateProvider } from "../helpers/expand";
 
 const parser = createWikiparser();

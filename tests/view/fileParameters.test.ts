@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { findNodeById, flattenNodes, getFileParameters, isNodeType, toPlainText } from "@/ast";
-import { createMediaWikiConfig } from "@/configs";
+import {
+  findNodeById,
+  flattenNodes,
+  getFileParameters,
+  isNodeType,
+  toPlainText,
+} from "react-wikitext/ast";
+import { createMediaWikiConfig } from "react-wikitext/configs";
 import { parse, renderViewWithConfig } from "../helpers/parse";
 
 function fileNode(source: string) {

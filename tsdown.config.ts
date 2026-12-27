@@ -2,13 +2,10 @@ import { readdir, rename, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { bundleAsync, Features } from "lightningcss";
 import { defineConfig } from "tsdown";
+import { entries } from "./build/entries.ts";
 
-const cssArtifacts = [
-  { from: "src/styles/tokens.css", to: "dist/tokens.css" },
-  { from: "src/styles/view.css", to: "dist/styles.css" },
-  { from: "src/styles/components.css", to: "dist/components.css" },
-  { from: "src/styles/devtools.css", to: "dist/devtools.css" },
-] as const;
+const cssArtifacts = entries.filter((entry) => entry.css);
+const scripts = entries.filter((entry) => !entry.css);
 
 let cssQueue = Promise.resolve();
 
@@ -17,14 +14,14 @@ function buildCss(): Promise<void> {
   const run = cssQueue
     .then(() =>
       Promise.all(
-        cssArtifacts.map(async ({ from, to }) => {
+        cssArtifacts.map(async ({ source, dist }) => {
           const bundled = await bundleAsync({
-            filename: from,
+            filename: source,
             include: Features.Nesting,
           });
-          const temporary = `${to}.tmp`;
+          const temporary = `${dist}.tmp`;
           await writeFile(temporary, bundled.code);
-          await rename(temporary, to);
+          await rename(temporary, dist);
         }),
       ),
     )
@@ -33,58 +30,11 @@ function buildCss(): Promise<void> {
   return run;
 }
 
-const subpaths = [
-  "index",
-  "ast",
-  "parse",
-  "expand",
-  "hast",
-  "unified",
-  "view",
-  "preview",
-  "worker",
-  "configs",
-  "devtools",
-] as const;
-
-function subpathExports() {
-  return Object.fromEntries(
-    subpaths.map((name) => {
-      const base = name === "index" ? "." : `./${name}`;
-      return [
-        base,
-        {
-          import: {
-            types: `./dist/${name}.d.ts`,
-            default: `./dist/${name}.js`,
-          },
-          require: {
-            types: `./dist/${name}.d.cts`,
-            default: `./dist/${name}.cjs`,
-          },
-        },
-      ];
-    }),
-  );
-}
-
 export default defineConfig({
   // style-to-js 只有 CJS main；browser 条件使 ESM/CJS 都能解析它。
   platform: "browser",
   target: "es2022",
-  entry: {
-    index: "src/index.ts",
-    ast: "src/ast/index.ts",
-    parse: "src/parse/index.ts",
-    expand: "src/expand/index.ts",
-    hast: "src/hast/index.ts",
-    unified: "src/unified/index.ts",
-    view: "src/view/index.ts",
-    preview: "src/preview/index.ts",
-    worker: "src/worker/index.ts",
-    configs: "src/configs/index.ts",
-    devtools: "src/devtools/index.ts",
-  },
+  entry: Object.fromEntries(scripts.map(({ name, source }) => [name, source])),
   format: ["esm", "cjs"],
   inputOptions: {
     // 覆盖 CJS 默认的 Node 条件，避免 vfile 向浏览器产物引入 node:* 模块。
@@ -101,12 +51,13 @@ export default defineConfig({
   sourcemap: true,
   exports: {
     customExports(pkg) {
-      Object.assign(pkg, subpathExports());
-      pkg["./styles.css"] = "./dist/styles.css";
-      pkg["./components.css"] = "./dist/components.css";
-      pkg["./tokens.css"] = "./dist/tokens.css";
-      pkg["./devtools.css"] = "./dist/devtools.css";
-      pkg["./package.json"] = "./package.json";
+      for (const { name, dist } of scripts) {
+        pkg[name === "index" ? "." : `./${name}`] = {
+          import: { types: `./dist/${name}.d.ts`, default: dist },
+          require: { types: `./dist/${name}.d.cts`, default: `./dist/${name}.cjs` },
+        };
+      }
+      for (const { name, dist } of cssArtifacts) pkg[`./${name}`] = dist;
       return pkg;
     },
   },

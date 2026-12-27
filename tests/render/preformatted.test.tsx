@@ -1,9 +1,9 @@
 import { render } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { flattenNodes, type WikitextNode } from "@/ast";
-import { prepareWikitext } from "@/hast";
-import { WikitextView } from "@/view";
+import { flattenNodes, type WikitextNode } from "react-wikitext/ast";
+import { prepareWikitext } from "react-wikitext/hast";
+import { WikitextView } from "react-wikitext/view";
 import { expectStableHydration } from "../helpers/hydration";
 import { MINIMUM_CONFIG } from "../helpers/configs";
 import { parse, prepare, renderedParagraphs, renderView } from "../helpers/parse";

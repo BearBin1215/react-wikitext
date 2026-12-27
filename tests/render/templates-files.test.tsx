@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import type { WikitextImageResolver } from "@/hast";
-import { WikitextView } from "@/view";
+import type { WikitextImageResolver } from "react-wikitext/hast";
+import { WikitextView } from "react-wikitext/view";
 import { ZH_CONFIG } from "../helpers/configs";
 import { prepare, renderView, renderViewWithConfig } from "../helpers/parse";
 

@@ -1,7 +1,7 @@
 import recordedRanges from "../fixtures/oracle/ranges.json";
 import { MINIMUM_CONFIG, ZH_CONFIG } from "./configs";
-import type { WikitextParsedSnapshot, WikitextSyntaxNode } from "@/parse";
-import type { ParserConfig } from "@/configs";
+import type { WikitextParsedSnapshot, WikitextSyntaxNode } from "react-wikitext/parse";
+import type { ParserConfig } from "react-wikitext/configs";
 import { parse } from "./parse";
 
 type RecordedRanges = Record<string, { default: string[]; minimum?: string[]; zhwiki?: string[] }>;

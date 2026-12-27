@@ -2,7 +2,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Element, Root, RootContent } from "hast";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { WikitextView } from "@/view";
+import { WikitextView } from "react-wikitext/view";
 import { prepare, renderView } from "../helpers/parse";
 import { readSourceFiles } from "../helpers/sources";
 

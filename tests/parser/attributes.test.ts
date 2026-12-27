@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { WikitextSyntaxNode } from "@/parse";
+import type { WikitextSyntaxNode } from "react-wikitext/parse";
 import { ZH_CONFIG } from "../helpers/configs";
 import { parse } from "../helpers/parse";
 

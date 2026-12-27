@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { hashText, restoreWikitextSnapshot, serializeWikitextSnapshot } from "@/ast";
+import { hashText, restoreWikitextSnapshot, serializeWikitextSnapshot } from "react-wikitext/ast";
 import {
   createTemplateTableProvider,
   createWikitextCompiler,
@@ -7,8 +7,8 @@ import {
   type WikitextTemplateRequest,
   type WikitextTemplateSnapshot,
   type WikitextTemplateSource,
-} from "@/expand";
-import { createWikiparser } from "@/parse";
+} from "react-wikitext/expand";
+import { createWikiparser } from "react-wikitext/parse";
 
 const parser = createWikiparser();
 

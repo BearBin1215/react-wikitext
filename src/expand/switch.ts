@@ -1,8 +1,8 @@
 import { decodeHTMLStrict } from "entities";
-import type { WikitextSyntaxNode } from "../ast/model";
-import { EMPTY_OUTPUT, type WikitextOutput } from "../ast/sourceGraph/output";
-import { trimAscii, trimEndAscii, trimStartAscii } from "../shared/whitespace";
-import { stripComments } from "../shared/comments";
+import type { WikitextSyntaxNode } from "../syntax/model";
+import { EMPTY_OUTPUT, type WikitextOutput } from "../core/source/output";
+import { trimAscii, trimEndAscii, trimStartAscii } from "../core/whitespace";
+import { stripComments } from "../lexical/comments";
 import { findChild } from "./syntax";
 
 type Comparison = string | (string | symbol)[];

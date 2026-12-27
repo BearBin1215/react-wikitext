@@ -5,7 +5,7 @@ import {
   restoreWikitextRenderSnapshot,
   serializeWikitextRenderSnapshot,
   type WikitextPrepareOptions,
-} from "@/hast";
+} from "react-wikitext/hast";
 import { parse } from "../helpers/parse";
 
 function withRehype(

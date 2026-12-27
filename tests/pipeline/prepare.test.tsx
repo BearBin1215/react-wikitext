@@ -4,7 +4,7 @@ import type { Element, Root, RootContent } from "hast";
 import type { Processor } from "unified";
 import type { VFile } from "vfile";
 import { isWikitextParentNode, type WikitextNode, type WikitextRoot } from "@/ast/model";
-import { findNodeById, flattenNodes, getSourceText } from "@/ast";
+import { findNodeById, flattenNodes, getSourceText } from "react-wikitext/query";
 import {
   DEFAULT_PREPARE_POLICY,
   WikitextPrepareError,
@@ -13,10 +13,10 @@ import {
   prepareWikitextAsync,
   restoreWikitextRenderSnapshot,
   serializeWikitextRenderSnapshot,
-} from "@/hast";
-import { WikitextError } from "@/ast/errors";
-import { BANNED_HTML_TAGS, DROP_HTML_TAGS } from "@/shared/html-tags";
-import { WikitextView } from "@/view";
+} from "react-wikitext/hast";
+import { WikitextError } from "@/core/errors";
+import { BANNED_HTML_TAGS, DROP_HTML_TAGS } from "@/core/html";
+import { WikitextView } from "react-wikitext/view";
 import { configWithHtmlTags } from "../helpers/configs";
 import { parse } from "../helpers/parse";
 

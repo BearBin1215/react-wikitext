@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { flattenNodes } from "@/ast";
+import { flattenNodes } from "react-wikitext/ast";
 import { MEDIAWIKI_COMPARE_OPTIONS, parse, renderView } from "../helpers/parse";
 
 describe("ambiguous runs of apostrophes", () => {

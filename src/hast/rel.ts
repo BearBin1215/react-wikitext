@@ -1,4 +1,4 @@
-import { isExternalHref } from "../shared/url";
+import { isExternalHref } from "../core/url";
 
 const SAFE_REL_TOKENS = new Set(["nofollow", "noopener", "noreferrer"]);
 

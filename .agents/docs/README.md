@@ -8,7 +8,7 @@
 
 | 维护任务 | 阅读入口 | 验证依据 |
 | --- | --- | --- |
-| 确定新功能所属阶段，调整入口依赖 | [架构与职责](./architecture.md) | [模块依赖检查](../../tests/parser/static.test.ts) |
+| 确定新功能所属阶段，调整入口依赖 | [架构与职责](./architecture.md) | [模块依赖检查](../../tests/api/boundaries.test.ts) |
 | 排查源码选区偏移、节点错配或缓存恢复失败 | [快照与源码定位](./snapshots.md) | [来源映射用例](../../tests/expand/sourceGraph.test.ts) |
 | 接入站点配置、调整语法识别或修正源码区间 | [解析器接入](./parser-integration.md) | [语法区间对照](../../tests/oracle/range.test.ts) |
 | 修改模板求值、来源版本、缓存或取消行为 | [模板展开](./expansion.md) | [编译器用例](../../tests/expand/compiler.test.ts) |

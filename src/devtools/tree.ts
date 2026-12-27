@@ -1,14 +1,9 @@
-import type {
-  WikitextNode,
-  WikitextParentNode,
-  WikitextRange,
-  WikitextRoot,
-  WikitextSnapshotBase,
-  WikitextSyntaxNode,
-  WikitextSyntaxRoot,
-} from "../ast/model";
+import type { WikitextNode, WikitextParentNode, WikitextRoot } from "../ast/model";
+import type { WikitextRange } from "../core/source/types";
+import type { WikitextSnapshotBase } from "../snapshots/parsed";
+import type { WikitextSyntaxNode, WikitextSyntaxRoot } from "../syntax/model";
 import { flattenNodes } from "../ast/nodeIndex";
-import { getSpanText } from "../ast/sourceGraph/query";
+import { getSpanText } from "../core/source/query";
 
 function isWikitextParentNode(node: WikitextNode): node is WikitextParentNode {
   return Array.isArray((node as { readonly children?: unknown }).children);

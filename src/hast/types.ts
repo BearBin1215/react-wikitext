@@ -1,20 +1,19 @@
 import type { ElementContent, Root } from "hast";
-import type { WikitextStageSink } from "../instrumentation";
-import type { WikitextLabels } from "../ast/labels";
+import type { WikitextStageSink } from "../core/instrumentation";
+import type { WikitextLabels } from "../snapshots/labels";
+import type { WikitextParsedSnapshot } from "../snapshots/parsed";
 import type {
-  WikitextParsedSnapshot,
   WikitextFile,
   WikitextFileParameter,
-  WikitextHeadingIdStrategy,
   WikitextLink,
   WikitextNode,
   WikitextNodeMap,
   WikitextNodeType,
   WikitextOrigin,
-  WikitextResolvedPolicy,
   WikitextRoot,
-  WikitextDiagnostic,
 } from "../ast/model";
+import type { WikitextHeadingIdStrategy, WikitextResolvedPolicy } from "../snapshots/render";
+import type { WikitextDiagnostic } from "../core/diagnostic";
 
 /** 写在 HAST 节点 `data` 上的 wiki 来源信息。 */
 export interface WikitextHastMeta {

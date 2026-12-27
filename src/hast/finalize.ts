@@ -1,17 +1,17 @@
 import type { Element, ElementContent, Root, RootContent } from "hast";
-import type { WikitextLabels } from "../ast/labels";
+import type { WikitextLabels } from "../snapshots/labels";
+import type { WikitextDiagnostic } from "../core/diagnostic";
 import type {
-  WikitextDiagnostic,
   WikitextHeadingIdStrategy,
   WikitextHeadingInfo,
   WikitextResolvedPolicy,
-} from "../ast/model";
-import { INLINE_HTML_TAGS } from "../shared/html-tags";
-import { hasHastClass } from "../shared/hast";
-import { isExternalHref, isRelativeHref } from "../shared/url";
+} from "../snapshots/render";
+import { INLINE_HTML_TAGS } from "../core/html";
+import { hasHastClass } from "../snapshots/hast";
+import { isExternalHref, isRelativeHref } from "../core/url";
 import { headingAnchors } from "./anchors";
 import { renderData } from "./metadata";
-import { isBlankAscii, trimAscii } from "../shared/whitespace";
+import { isBlankAscii, trimAscii } from "../core/whitespace";
 import { resolveSafeRel } from "./rel";
 import {
   REFERENCE_MW_BACKLINK_CLASS,

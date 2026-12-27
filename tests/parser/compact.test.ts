@@ -4,10 +4,10 @@ import {
   restoreWikitextSnapshot,
   serializeWikitextSnapshot,
   type WikitextSyntaxNode,
-} from "@/ast";
-import { createWikiparser } from "@/parse";
-import { scanSyntax } from "@/parse/native/scan";
-import { createMediaWikiConfig, normalizeConfig } from "@/configs/config";
+} from "react-wikitext/ast";
+import { createWikiparser } from "react-wikitext/parse";
+import { scanSyntax } from "@/parser/scanner/scan";
+import { createMediaWikiConfig, normalizeConfig } from "@/site/config";
 import { compileWikitext } from "../helpers/expand";
 import { deepInputCases, measureDeepInput } from "../performance/deep-inputs";
 

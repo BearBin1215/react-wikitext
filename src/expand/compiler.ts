@@ -1,22 +1,22 @@
-import { WikitextExpandError, type WikitextExpandErrorCode } from "../ast/errors";
-import { resolveParseLimits, type ResolvedParseLimits } from "../ast/limits";
+import { WikitextExpandError, type WikitextExpandErrorCode } from "../core/errors";
+import { resolveParseLimits, type ResolvedParseLimits } from "../core/limits";
 import { enableQueryCache } from "../ast/nodeIndex";
+import { AST_SCHEMA_VERSION, type WikitextRoot } from "../ast/model";
 import {
-  AST_SCHEMA_VERSION,
   COMPILATION_SCHEMA_VERSION,
-  SYNTAX_SCHEMA_VERSION,
   type WikitextCompilation,
   type WikitextCompilationDependency,
   type WikitextCompilationStats,
   type WikitextCompilationStatus,
-  type WikitextDiagnostic,
-  type WikitextParsedMeta,
-  type WikitextParsedSnapshot,
-  type WikitextRoot,
+} from "../snapshots/compilation";
+import {
+  SYNTAX_SCHEMA_VERSION,
   type WikitextSyntaxNode,
   type WikitextSyntaxRoot,
-} from "../ast/model";
-import type { WikitextParser, WikitextSyntaxProgram } from "../parse/types";
+} from "../syntax/model";
+import type { WikitextDiagnostic } from "../core/diagnostic";
+import type { WikitextParsedMeta, WikitextParsedSnapshot } from "../snapshots/parsed";
+import type { WikitextParser, WikitextSyntaxProgram } from "../parser/types";
 import {
   DEFAULT_MAX_INVOCATION_RECORDS,
   DEFAULT_MAX_SEGMENTS,
@@ -26,10 +26,10 @@ import {
   createSourceGraphBuilder,
   expandedSourceId,
   hashText,
-} from "../ast/sourceGraph/graph";
-import { outputText } from "../ast/sourceGraph/output";
-import type { WikitextSourceSegment, WikitextTextSource } from "../ast/sourceGraph/types";
-import { measureAsync, measureSync } from "../instrumentation";
+} from "../core/source/graph";
+import { outputText } from "../core/source/output";
+import type { WikitextSourceSegment, WikitextTextSource } from "../core/source/types";
+import { measureAsync, measureSync } from "../core/instrumentation";
 import { createTitleResolver } from "./title";
 import { assemble, recordInvocations } from "./assemble";
 import { integerOption, invalid, limitsKey, resolveBudgets } from "./options";

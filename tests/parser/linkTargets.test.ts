@@ -4,9 +4,9 @@ import {
   restoreWikitextSnapshot,
   serializeWikitextSnapshot,
   toPlainText,
-} from "@/ast";
-import { prepareWikitext, type WikitextLinkRequest } from "@/hast";
-import { createMediaWikiConfig } from "@/configs";
+} from "react-wikitext/ast";
+import { prepareWikitext, type WikitextLinkRequest } from "react-wikitext/hast";
+import { createMediaWikiConfig } from "react-wikitext/configs";
 import { compileWikitext } from "../helpers/expand";
 import {
   MEDIAWIKI_COMPARE_OPTIONS,

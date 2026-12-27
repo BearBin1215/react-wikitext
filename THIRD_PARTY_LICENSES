@@ -11,7 +11,7 @@ Copyright (C) 2022 Bhsd
 License: GPL-3.0-or-later
 Source: https://github.com/bhsd-harry/wikiparser-node
 Usage: MediaWiki configuration data. The library includes a snapshot of
-config/default.json in src/configs/mediawiki.json. The GPL-3.0 text in LICENSE
+config/default.json in src/site/mediawiki.json. The GPL-3.0 text in LICENSE
 covers this data as well.
 
 entities 8.x

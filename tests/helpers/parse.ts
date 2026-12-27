@@ -6,11 +6,11 @@ import {
   type WikitextParsedSnapshot,
   type WikitextParseOptions,
   type WikitextParser,
-} from "@/parse";
-import { MEDIAWIKI_CONFIG, type ParserConfig } from "@/configs";
-import { normalizeConfig } from "@/configs/config";
-import { prepareWikitext, type WikitextPrepareOptions } from "@/hast";
-import { WikitextView, type WikitextViewProps } from "@/view";
+} from "react-wikitext/parse";
+import { MEDIAWIKI_CONFIG, type ParserConfig } from "react-wikitext/configs";
+import { normalizeConfig } from "@/site/config";
+import { prepareWikitext, type WikitextPrepareOptions } from "react-wikitext/hast";
+import { WikitextView, type WikitextViewProps } from "react-wikitext/view";
 
 interface TestParseOptions extends WikitextParseOptions {
   readonly config?: ParserConfig;

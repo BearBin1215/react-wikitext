@@ -4,16 +4,18 @@
 
 ## 修改包入口
 
-[构建配置](../../tsdown.config.ts)定义入口、模块格式、外部依赖和 CSS 产物。[包清单](../../package.json)声明运行时依赖、兼容范围和发布文件。构建会回写 `exports` 和 `inlinedDependencies`，应修改生成依据并审阅构建结果，避免手工维护生成字段。内联依赖的精确版本可能随实际解析结果变化，发布前的构建会重新生成该清单。
+在 [`tsconfig.json`](../../tsconfig.json) 的 `compilerOptions.paths` 中按完整包名登记每个脚本和样式入口。每项只指向一个源文件，脚本入口集中在 [`src/entries/`](../../src/entries/)。[入口清单](../../build/entries.ts)从这些精确映射生成，供 tsdown、Vite、Vitest 和 Rspress 共用。`./package.json` 由构建工具自动导出。
+
+[构建配置](../../tsdown.config.ts)指定模块格式、客户端指令、外部依赖和 CSS 打包方式。[包清单](../../package.json)声明运行时依赖、兼容范围和发布文件。构建会回写 `exports` 和 `inlinedDependencies`，应修改生成依据并审阅构建结果，避免手工维护生成字段。内联依赖的精确版本可能随实际解析结果变化。
 
 | 改动 | 同步检查 |
 | --- | --- |
-| 新增或拆分子路径 | 源码导出、构建入口、`import` 与 `require` 对应的声明文件。检查是否需要客户端边界，确认没有引入不需要的 React 或默认解析器。 |
+| 新增或拆分子路径 | 核对源码导出、`import` 与 `require` 对应的声明文件。需要客户端边界的入口须显式加入 `banner` 规则。检查[入口隔离与体积](./verification.md#入口隔离与体积)。 |
 | 修改公开符号或类型 | 更新[运行时导出测试](../../tests/api/exports.test.ts)、[消费方类型用例](../../tests/consumer/types/)和双语 API 参考。测试覆盖主要运行时符号，类型兼容性还需分别验证两种模块解析配置。 |
 | 更换第三方工具 | React 保持外部依赖。默认解析器随库交付，按入口隔离。只提供 ESM 的运行时工具需要能在 CJS 产物中使用。两种格式均按浏览器条件解析，检查 [CJS 外部引用](../../tests/consumer/check-cjs-externals.mjs)，防止引入浏览器无法加载的 Node 内置模块。 |
 | 修改样式入口 | 检查 [CSS 源码归属](./rendering.md#样式归属)、发布映射和 CSS 副作用声明。Lightning CSS 打包依赖并展开原生嵌套，产物不应残留相对导入或嵌套语法。 |
 
-验收台、单元测试和文档示例可以通过别名加载源码。新增入口供这些环境使用时，分别核对 [Vite 配置](../../vite.config.ts)、[Vitest 配置](../../vitest.config.ts)和[文档站配置](../../website/rspress.config.ts)。发布判断还需依据真实构建产物，尤其是只加载视图的宿主与单独运行的 Worker。
+验收台默认加载源码，`pnpm play:dist` 改用构建产物。发布前通过[消费方测试](../../tests/consumer/)验证包名解析，尤其是只加载视图的宿主与单独运行的 Worker。
 
 ## 判断兼容性
 

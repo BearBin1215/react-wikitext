@@ -83,11 +83,11 @@ export function Article() {
 
 ## 入口
 
-| 子路径                | 用途                                                                                                                                                                |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `react-wikitext`      | 源码组件 `Wikitext` 与视图组件 `WikitextView`                                                                                                                       |
-| `react-wikitext/view` | 只渲染已准备好的快照（不加载解析器）                                                                                                                                |
-| 其余子路径            | `/parse`、`/ast`、`/hast`、`/expand`、`/preview`、`/worker`、`/unified`、`/configs`、`/devtools` 与样式文件，见[入口总览](https://react-wikitext.pages.dev/zh/api/) |
+| 子路径                | 用途                                                                                                                                                                          |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `react-wikitext`      | 源码组件 `Wikitext` 与视图组件 `WikitextView`                                                                                                                                 |
+| `react-wikitext/view` | 只渲染已准备好的快照（不加载解析器）                                                                                                                                          |
+| 其余子路径            | `/parse`、`/ast`、`/query`、`/hast`、`/expand`、`/preview`、`/worker`、`/unified`、`/configs`、`/devtools` 与样式文件，见[入口总览](https://react-wikitext.pages.dev/zh/api/) |
 
 根入口是主入口。服务端预准备、Worker 解析或只做渲染的宿主应当使用 `react-wikitext/view`，这个入口不会加载默认解析器。`/unified` 提供固定顺序的插件集成，不提供完整 unified `Processor` 生命周期。各子路径的公共类型与导出见文档[入口](https://react-wikitext.pages.dev/zh/api/)。
 

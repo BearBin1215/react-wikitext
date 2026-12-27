@@ -4,10 +4,10 @@ import {
   getSourceText,
   restoreWikitextSnapshot,
   serializeWikitextSnapshot,
-} from "@/ast";
-import { createMediaWikiConfig } from "@/configs";
-import { prepareWikitext } from "@/hast";
-import type { WikitextSyntaxNode } from "@/parse";
+} from "react-wikitext/ast";
+import { createMediaWikiConfig } from "react-wikitext/configs";
+import { prepareWikitext } from "react-wikitext/hast";
+import type { WikitextSyntaxNode } from "react-wikitext/parse";
 import { parse } from "../helpers/parse";
 import { MINIMUM_CONFIG, ZH_CONFIG } from "../helpers/configs";
 

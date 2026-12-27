@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import {
-  findNodeAtOffset,
-  type WikitextParsedSnapshot,
-  type WikitextNode,
-  type WikitextRange,
-} from "react-wikitext/ast";
+import type { WikitextParsedSnapshot, WikitextNode, WikitextRange } from "react-wikitext/ast";
+import { findNodeAtOffset } from "react-wikitext/query";
 import type { WikitextExpansionInfo } from "@pg/parse/protocol";
 import {
   findAstTreeNode,

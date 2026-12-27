@@ -153,10 +153,10 @@ interface WikitextCompilation {
 
 `snapshot.graph` records the original and LF-normalized input, template sources and effective bodies, expanded output, source segments, and invocations.
 
-Each entry in `snapshot.graph.invocations` includes the call’s `sourceId`, `start`, and `end`. If expansion stops before a dynamic target is known, `invocation.name` can be an empty string. `outputs` lists each occurrence in output order, including preserved calls and zero-width outputs. A call unused in the result has an empty list. Use `getSpanText(snapshot.graph, invocation)` from `/ast` to read the full call from those three fields.
+Each entry in `snapshot.graph.invocations` includes the call’s `sourceId`, `start`, and `end`. If expansion stops before a dynamic target is known, `invocation.name` can be an empty string. `outputs` lists each occurrence in output order, including preserved calls and zero-width outputs. A call unused in the result has an empty list. Use `getSpanText(snapshot.graph, invocation)` from `/query` to read the full call from those three fields.
 
 ```ts
-import { locateRenderedNode, findRenderedNodes, getSourcePosition } from "react-wikitext/ast";
+import { locateRenderedNode, findRenderedNodes, getSourcePosition } from "react-wikitext/query";
 
 const located = locateRenderedNode(snapshot, nodeId); // projects to the page input by default
 const nodes = findRenderedNodes(snapshot, {

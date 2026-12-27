@@ -1,8 +1,8 @@
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { flattenNodes, getSourceText } from "@/ast";
-import type { WikitextRenderSnapshot } from "@/hast";
-import { WikitextView } from "@/view";
+import { flattenNodes, getSourceText } from "react-wikitext/ast";
+import type { WikitextRenderSnapshot } from "react-wikitext/hast";
+import { WikitextView } from "react-wikitext/view";
 import { expectStableHydration } from "../helpers/hydration";
 import { parse, prepare } from "../helpers/parse";
 

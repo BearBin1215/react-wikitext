@@ -7,7 +7,7 @@ import {
   RENDER_SCHEMA_VERSION,
   SOURCE_GRAPH_VERSION,
   SYNTAX_SCHEMA_VERSION,
-} from "@/ast";
+} from "react-wikitext/ast";
 
 const read = (path: string): string => readFileSync(resolve(process.cwd(), path), "utf8");
 

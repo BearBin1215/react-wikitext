@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { flattenNodes, getTemplateParameters, isNodeType } from "@/ast";
+import { flattenNodes, getTemplateParameters, isNodeType } from "react-wikitext/ast";
 import { parse } from "../helpers/parse";
 
 describe("semantic helpers", () => {

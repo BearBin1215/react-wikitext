@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { compileWikitext, templateProvider } from "../helpers/expand";
-import { prepareWikitext } from "@/hast";
-import { flattenNodes, getSourceText, getSpanText, isNodeType, mapSourceSpan } from "@/ast";
+import { prepareWikitext } from "react-wikitext/hast";
+import {
+  flattenNodes,
+  getSourceText,
+  getSpanText,
+  isNodeType,
+  mapSourceSpan,
+} from "react-wikitext/query";
 
 describe("expanded pipeline", () => {
   it("uses expanded HTML boundary lines while preserving argument origins", async () => {

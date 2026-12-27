@@ -1,13 +1,13 @@
-import type { WikitextRange } from "../ast/model";
-import { assertSourceLength, normalizeSource } from "../ast/source";
+import type { WikitextRange } from "../core/source/types";
+import { assertSourceLength, normalizeSource } from "../core/source/normalize";
 import {
   copySourceSegment,
   effectiveSourceId,
   normalizationSegments,
   sourceGraphOverflow,
   templateSourceId,
-} from "../ast/sourceGraph/graph";
-import type { WikitextSourceSegment, WikitextTextSource } from "../ast/sourceGraph/types";
+} from "../core/source/graph";
+import type { WikitextSourceSegment, WikitextTextSource } from "../core/source/types";
 import { createTagScanner, protectsExpansion, type ScannedTag } from "../lexical/tags";
 
 interface IncludeTag {

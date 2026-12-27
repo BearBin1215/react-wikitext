@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ElementContent } from "hast";
-import { prepareWikitext, type WikitextPrepareOptions } from "@/hast";
-import { WikitextView } from "@/view";
+import { prepareWikitext, type WikitextPrepareOptions } from "react-wikitext/hast";
+import { WikitextView } from "react-wikitext/view";
 import { parse } from "../helpers/parse";
 
 const render = (source: string, options: WikitextPrepareOptions): string =>

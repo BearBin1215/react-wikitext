@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { createMediaWikiConfig, type ParserConfig } from "react-wikitext/configs";
 import { createWikitextWorkerExecutor } from "react-wikitext/preview";
+import * as query from "react-wikitext/query";
 import {
   attachWikitextWorker,
   type WikitextWorkerScopeLike,
@@ -66,7 +67,12 @@ const stage: WikitextStage = "prepare";
 interface ConsumerCallout extends WikitextNodeBase<"consumerCallout"> {
   readonly tone: "info" | "warn";
 }
-const consumerCallout: ConsumerCallout = {
+declare module "react-wikitext/ast" {
+  interface WikitextNodeMap {
+    consumerCallout: ConsumerCallout;
+  }
+}
+const consumerCallout: WikitextNode = {
   type: "consumerCallout",
   id: "callout",
   tone: "info",
@@ -75,6 +81,10 @@ const hastHandlers: WikitextHastHandlers = {
   template: (node) => {
     // 内建键按 WikitextNodeMap 推导节点类型。
     void node.displayName;
+    return undefined;
+  },
+  consumerCallout: (node) => {
+    void node.tone;
     return undefined;
   },
 };
@@ -298,6 +308,13 @@ void selection;
 void restoredId;
 void remapped;
 
+const source: query.SourceSnapshotLike = document;
+const offsetOptions: query.FindNodeAtOffsetOptions = { includeZeroLength: true };
+const selected = query.findNodeAtOffset(source, 0, offsetOptions);
+if (selected && query.isNodeType(selected, "consumerCallout")) {
+  const tone: ConsumerCallout["tone"] = selected.tone;
+  void tone;
+}
 const semanticNodes: readonly WikitextNode[] = flattenNodes(document.ast);
 const link = semanticNodes.find((node) => isNodeType(node, "link"));
 if (link) {
@@ -305,12 +322,12 @@ if (link) {
 }
 const template = semanticNodes.find((node) => isNodeType(node, "template"));
 if (template) {
-  const parameters = getTemplateParameters(template);
+  const parameters: readonly query.WikitextParameter[] = getTemplateParameters(template);
   void parameters[0]?.node.children;
 }
 const file = semanticNodes.find((node) => isNodeType(node, "file")) as WikitextFile | undefined;
 if (file) {
-  const fileInfo: WikitextFileInfo = getFileParameters(file);
+  const fileInfo: WikitextFileInfo = getFileParameters(file) satisfies query.WikitextFileInfo;
   void fileInfo;
 }
 if (semanticNodes[0]) {
@@ -329,6 +346,19 @@ const prepared = prepareWikitext(document, {
   policy: { allowRelativeImages: true, externalLinkTarget: "_self" },
   headingIdStrategy: "instance",
 });
+const mapOptions: query.WikitextMapOptions = { limit: 10 };
+const mapping: query.WikitextMappingResult = query.locateRenderedNode(
+  prepared,
+  prepared.ast.id,
+  mapOptions,
+);
+for (const { to } of mapping.matches) {
+  const locations: readonly query.WikitextNodeLocation[] = query.findRenderedNodes(
+    prepared,
+    to,
+  ).nodes;
+  void locations;
+}
 const pluginList: WikitextPluginList = [];
 void prepareWikitextAsync(document, { wikitextPlugins: pluginList });
 void prepared.headings;

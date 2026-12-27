@@ -1,9 +1,13 @@
 import { extensionMode, protectsExpansion } from "../lexical/tags";
-import { isStringArray } from "../shared/guards";
-import { WikitextExpandError } from "../ast/errors";
-import type { ResolvedParseLimits } from "../ast/limits";
-import type { WikitextSyntaxNode, WikitextSyntaxRoot } from "../ast/model";
-import type { WikitextCompileOptions, WikitextParser, WikitextSyntaxProgram } from "../parse/types";
+import { isStringArray } from "../core/guards";
+import { WikitextExpandError } from "../core/errors";
+import type { ResolvedParseLimits } from "../core/limits";
+import type { WikitextSyntaxNode, WikitextSyntaxRoot } from "../syntax/model";
+import type {
+  WikitextCompileOptions,
+  WikitextParser,
+  WikitextSyntaxProgram,
+} from "../parser/types";
 
 /** 页面、模板、动态名称与最终正文共用语法预算。语义节点上限只在 build 时使用。 */
 export function compileSyntax(

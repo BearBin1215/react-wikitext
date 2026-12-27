@@ -6,17 +6,17 @@ import {
   serializeWikitextRenderSnapshot,
   WikitextError,
   WikitextPrepareError,
-} from "@/hast";
+} from "react-wikitext/hast";
 import {
   findNodeById,
   flattenNodes,
   RENDER_SCHEMA_VERSION,
   type WikitextNode,
   type WikitextRoot,
-} from "@/ast";
-import { PREPARE_MAX_DEPTH } from "@/ast/limits";
+} from "react-wikitext/ast";
+import { PREPARE_MAX_DEPTH } from "@/core/limits";
 import { hastNodeCount, RENDER_HAST_BUDGET } from "@/hast/budget";
-import { parseWikitext } from "@/parse";
+import { parseWikitext } from "react-wikitext/parse";
 import { compileWikitext, parserThrowingOn } from "../helpers/expand";
 import { prepare } from "../helpers/parse";
 import { countFillers, sparseTableSource } from "../helpers/sparseTables";

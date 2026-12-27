@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { flattenNodes, type WikitextNode } from "@/ast";
-import { createWikiparser, parseWikitext } from "@/parse";
+import { flattenNodes, type WikitextNode } from "react-wikitext/ast";
+import { createWikiparser, parseWikitext } from "react-wikitext/parse";
 
 function structure(node: WikitextNode): unknown {
   if (node.type === "text") return node.value;

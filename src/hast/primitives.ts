@@ -1,13 +1,9 @@
 import type { Element, ElementContent, Properties, Text } from "hast";
-import type {
-  WikitextAttribute,
-  WikitextDiagnostic,
-  WikitextDiagnosticCode,
-  WikitextNode,
-  WikitextReference,
-} from "../ast/model";
+import type { WikitextAttribute } from "../core/html";
+import type { WikitextDiagnostic, WikitextDiagnosticCode } from "../core/diagnostic";
+import type { WikitextNode, WikitextReference } from "../ast/model";
 import type { TocState } from "./symbols";
-import { getSourceText } from "../ast/query";
+import { getSourceText } from "../query/nodes";
 import { sanitizedAttributesToProps } from "./sanitize";
 import type { WikitextHastData, WikitextHastMeta, WikitextToHastContext } from "./types";
 

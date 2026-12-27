@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sanitizeHref, sanitizeImageUrl, sanitizedAttributesToProps } from "@/hast";
+import { sanitizeHref, sanitizeImageUrl, sanitizedAttributesToProps } from "react-wikitext/hast";
 
 describe("sanitizeHref", () => {
   it("allows http, https and mailto", () => {

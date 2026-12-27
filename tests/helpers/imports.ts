@@ -5,34 +5,7 @@ export interface ModuleReference {
   readonly kind: "value" | "type";
 }
 
-function bindingKind(bindings: ts.NamedImportBindings | ts.NamedExportBindings): "value" | "type" {
-  if (ts.isNamespaceImport(bindings) || ts.isNamespaceExport(bindings)) {
-    return "value";
-  }
-  return bindings.elements.length > 0 && bindings.elements.every((element) => element.isTypeOnly)
-    ? "type"
-    : "value";
-}
-
-function importKind(node: ts.ImportDeclaration): "value" | "type" {
-  const clause = node.importClause;
-  if (!clause) {
-    return "value";
-  }
-  if (clause.isTypeOnly || clause.name) {
-    return clause.isTypeOnly ? "type" : "value";
-  }
-  return clause.namedBindings ? bindingKind(clause.namedBindings) : "value";
-}
-
-function exportKind(node: ts.ExportDeclaration): "value" | "type" {
-  if (node.isTypeOnly) {
-    return "type";
-  }
-  return node.exportClause ? bindingKind(node.exportClause) : "value";
-}
-
-/** 解析源码中的 import、re-export 与字面量动态 import，并区分类型与值引用。 */
+/** 区分静态导入、重导出及字面量 import()、require() 的类型与值引用。 */
 export function moduleReferences(fileName: string, code: string): ModuleReference[] {
   const sourceFile = ts.createSourceFile(
     fileName,
@@ -43,18 +16,19 @@ export function moduleReferences(fileName: string, code: string): ModuleReferenc
   );
   const references: ModuleReference[] = [];
   const add = (specifier: ts.Expression | undefined, kind: "value" | "type"): void => {
-    if (specifier && ts.isStringLiteral(specifier)) {
+    if (specifier && ts.isStringLiteralLike(specifier)) {
       references.push({ specifier: specifier.text, kind });
     }
   };
 
   const visit = (node: ts.Node): void => {
+    // verbatimModuleSyntax 会为仅在花括号内标注 type 的语句保留空导入或空重导出。
     if (ts.isImportDeclaration(node)) {
-      add(node.moduleSpecifier, importKind(node));
+      add(node.moduleSpecifier, node.importClause?.isTypeOnly ? "type" : "value");
       return;
     }
     if (ts.isExportDeclaration(node)) {
-      add(node.moduleSpecifier, exportKind(node));
+      add(node.moduleSpecifier, node.isTypeOnly ? "type" : "value");
       return;
     }
     if (ts.isImportTypeNode(node)) {
@@ -64,7 +38,15 @@ export function moduleReferences(fileName: string, code: string): ModuleReferenc
       }
       return;
     }
-    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+    if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+      add(node.moduleReference.expression, node.isTypeOnly ? "type" : "value");
+      return;
+    }
+    if (
+      ts.isCallExpression(node) &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(node.expression) && node.expression.text === "require"))
+    ) {
       add(node.arguments[0], "value");
       return;
     }

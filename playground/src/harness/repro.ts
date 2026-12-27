@@ -1,4 +1,5 @@
-import { flattenNodes, type WikitextParsedSnapshot, type WikitextNode } from "react-wikitext/ast";
+import type { WikitextParsedSnapshot, WikitextNode } from "react-wikitext/ast";
+import { flattenNodes } from "react-wikitext/query";
 import type { WikitextRenderSnapshot } from "react-wikitext/hast";
 import type { WikitextExpansionInfo } from "@pg/parse/protocol";
 import { DEFAULT_MAX_SOURCE_LENGTH } from "react-wikitext/parse";
@@ -119,7 +120,7 @@ export function buildReproTest(input: ReproInput): string {
   imports.push('import { createWikiparser } from "react-wikitext/parse";');
   if (!error) {
     imports.push('import { prepareWikitext } from "react-wikitext/hast";');
-    imports.push('import { flattenNodes } from "react-wikitext/ast";');
+    imports.push('import { flattenNodes } from "react-wikitext/query";');
   }
 
   const parseOptions = buildParseOptions({

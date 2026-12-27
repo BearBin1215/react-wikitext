@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { flattenNodes, getTemplateParameters, isNodeType } from "@/ast";
-import { WikitextFragment, WikitextView, useWikitextContext } from "@/view";
-import type { WikitextTemplateComponentProps } from "@/view";
+import { flattenNodes, getTemplateParameters, isNodeType } from "react-wikitext/ast";
+import { WikitextFragment, WikitextView, useWikitextContext } from "react-wikitext/view";
+import type { WikitextTemplateComponentProps } from "react-wikitext/view";
 import { parse, prepare } from "../helpers/parse";
 
 function TemplatePreview({ node }: WikitextTemplateComponentProps) {

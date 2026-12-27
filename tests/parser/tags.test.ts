@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { createMediaWikiConfig } from "@/configs";
-import { parseWikitext } from "@/parse";
-import { createPairs } from "@/parse/native/pairs";
+import { createMediaWikiConfig } from "react-wikitext/configs";
+import { parseWikitext } from "react-wikitext/parse";
+import { createPairs } from "@/parser/scanner/pairs";
 
 function syntax(source: string) {
   return parseWikitext(source, { retainSyntax: true }).syntax!.children;

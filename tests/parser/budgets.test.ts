@@ -6,17 +6,17 @@ import {
   WikitextParseError,
   type WikitextParserAdapter,
   type WikitextSyntaxRoot,
-} from "@/parse";
+} from "react-wikitext/parse";
 import { MINIMUM_CONFIG } from "../helpers/configs";
-import { normalizeConfig } from "@/configs/config";
-import { createPositionIndex } from "@/ast/position";
-import type { ParserConfig } from "@/configs";
-import { converter } from "@/parse/native/inline";
-import { scanLink } from "@/parse/native/links";
-import { createPairs } from "@/parse/native/pairs";
-import { scanSyntax } from "@/parse/native/scan";
-import { scanTable } from "@/parse/native/tables";
-import { scanTag } from "@/parse/native/tags";
+import { normalizeConfig } from "@/site/config";
+import { createPositionIndex } from "@/core/source/position";
+import type { ParserConfig } from "react-wikitext/configs";
+import { converter } from "@/parser/scanner/inline";
+import { scanLink } from "@/parser/scanner/links";
+import { createPairs } from "@/parser/scanner/pairs";
+import { scanSyntax } from "@/parser/scanner/scan";
+import { scanTable } from "@/parser/scanner/tables";
+import { scanTag } from "@/parser/scanner/tags";
 
 function emptyRoot(source: string): WikitextSyntaxRoot {
   return {

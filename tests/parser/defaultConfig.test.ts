@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { MEDIAWIKI_CONFIG, createMediaWikiConfig } from "@/configs";
+import { MEDIAWIKI_CONFIG, createMediaWikiConfig } from "react-wikitext/configs";
 import {
   createWikiparser,
   parseWikitext,
   WikitextParseError,
   type WikitextSyntaxNode,
-} from "@/parse";
+} from "react-wikitext/parse";
 import { MINIMUM_CONFIG } from "../helpers/configs";
 
 function flatten(root: WikitextSyntaxNode): WikitextSyntaxNode[] {

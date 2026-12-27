@@ -1,12 +1,16 @@
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { getSourceText, restoreWikitextSnapshot, serializeWikitextSnapshot } from "@/ast";
+import {
+  getSourceText,
+  restoreWikitextSnapshot,
+  serializeWikitextSnapshot,
+} from "react-wikitext/ast";
 import {
   prepareWikitext,
   restoreWikitextRenderSnapshot,
   serializeWikitextRenderSnapshot,
-} from "@/hast";
-import { WikitextView } from "@/view";
+} from "react-wikitext/hast";
+import { WikitextView } from "react-wikitext/view";
 import { parse, renderView } from "../helpers/parse";
 import { expectStableHydration } from "../helpers/hydration";
 import fixtures from "../fixtures/mediawiki/cases.json";

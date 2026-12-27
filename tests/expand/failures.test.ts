@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { flattenNodes, getSpanText } from "@/ast";
-import { WikitextExpandError, type WikitextTemplateRequest } from "@/expand";
-import { createWikiparser, type WikitextParser } from "@/parse";
+import { flattenNodes, getSpanText } from "react-wikitext/query";
+import { WikitextExpandError, type WikitextTemplateRequest } from "react-wikitext/expand";
+import { createWikiparser, type WikitextParser } from "react-wikitext/parse";
 import {
   compileWikitext,
   type TestCompileOptions,

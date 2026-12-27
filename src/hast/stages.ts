@@ -1,16 +1,12 @@
 import type { Root } from "hast";
 import { VFile } from "vfile";
-import {
-  AST_SCHEMA_VERSION,
-  RENDER_SCHEMA_VERSION,
-  type WikitextDiagnostic,
-  type WikitextParsedSnapshot,
-  type WikitextRenderSnapshot,
-  type WikitextRoot,
-} from "../ast/model";
-import { WikitextPrepareError } from "../ast/errors";
+import { AST_SCHEMA_VERSION, type WikitextRoot } from "../ast/model";
+import { RENDER_SCHEMA_VERSION, type WikitextRenderSnapshot } from "../snapshots/render";
+import type { WikitextDiagnostic } from "../core/diagnostic";
+import type { WikitextParsedSnapshot } from "../snapshots/parsed";
+import { WikitextPrepareError } from "../core/errors";
 import { cloneSemanticTree } from "../ast/ids";
-import { isSnapshotMeta } from "../ast/validateMeta";
+import { isSnapshotMeta } from "../snapshots/validateMeta";
 import { RENDER_HAST_BUDGET, hastBudgetViolation, hastNodeCount } from "./budget";
 import { omitEmptyTableFillers } from "./fillerFallback";
 import { finalizeHast, type FinalizeResult } from "./finalize";

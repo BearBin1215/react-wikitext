@@ -6,7 +6,7 @@
   { "type": "file", "name": "view", "label": "View components (/view)" },
   { "type": "section-header", "label": "Parsing and preparation" },
   { "type": "file", "name": "parse", "label": "Parsing /parse" },
-  { "type": "file", "name": "ast", "label": "AST and queries (/ast)" },
+  { "type": "file", "name": "ast", "label": "AST and queries (/ast, /query)" },
   { "type": "file", "name": "prepare", "label": "Preparation /hast" },
   { "type": "file", "name": "expand", "label": "Template expansion (/expand)" },
   { "type": "section-header", "label": "Integration and configuration" },

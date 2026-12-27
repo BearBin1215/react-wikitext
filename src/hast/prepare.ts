@@ -1,14 +1,12 @@
 import { unified, type PluggableList } from "unified";
 import type { VFile } from "vfile";
 import type { Root } from "hast";
-import type {
-  WikitextDiagnostic,
-  WikitextParsedSnapshot,
-  WikitextRenderSnapshot,
-  WikitextRoot,
-} from "../ast/model";
-import { measureAsync, measureSync } from "../instrumentation";
-import { isRecord } from "../shared/guards";
+import type { WikitextDiagnostic } from "../core/diagnostic";
+import type { WikitextParsedSnapshot } from "../snapshots/parsed";
+import type { WikitextRenderSnapshot } from "../snapshots/render";
+import type { WikitextRoot } from "../ast/model";
+import { measureAsync, measureSync } from "../core/instrumentation";
+import { isRecord } from "../core/guards";
 import {
   assertPreparableDocument,
   cloneWorkingAst,

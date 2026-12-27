@@ -1,4 +1,5 @@
-import { flattenNodes, type WikitextParsedSnapshot } from "react-wikitext/ast";
+import type { WikitextParsedSnapshot } from "react-wikitext/ast";
+import { flattenNodes } from "react-wikitext/query";
 import type { WikitextRenderSnapshot } from "react-wikitext/hast";
 import type { ParserConfigKey } from "@pg/parse/configs";
 import type { ParseStats } from "@pg/parse/protocol";

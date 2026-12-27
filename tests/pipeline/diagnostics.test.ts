@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { getSourcePosition } from "@/ast";
-import { prepareWikitext } from "@/hast";
+import { getSourcePosition } from "react-wikitext/query";
+import { prepareWikitext } from "react-wikitext/hast";
 import { configWithHtmlTags } from "../helpers/configs";
 import { parse } from "../helpers/parse";
 

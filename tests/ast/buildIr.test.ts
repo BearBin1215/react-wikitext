@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createWikiparser, parseWikitext, WikitextParseError } from "@/parse";
-import { flattenNodes, toPlainText } from "@/ast";
+import { createWikiparser, parseWikitext, WikitextParseError } from "react-wikitext/parse";
+import { flattenNodes, toPlainText } from "react-wikitext/ast";
 import { parse } from "../helpers/parse";
 import { flattenSyntax } from "../helpers/ranges";
 

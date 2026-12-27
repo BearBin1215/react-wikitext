@@ -1,14 +1,18 @@
 import type { Root } from "hast";
 import type { VFile } from "vfile";
 import { describe, expect, it } from "vitest";
-import type { WikitextNode, WikitextRoot } from "@/ast";
-import { prepareWikitext, prepareWikitextAsync, type WikitextPrepareOptions } from "@/hast";
-import { createWikiparser } from "@/parse";
+import type { WikitextNode, WikitextRoot } from "react-wikitext/ast";
+import {
+  prepareWikitext,
+  prepareWikitextAsync,
+  type WikitextPrepareOptions,
+} from "react-wikitext/hast";
+import { createWikiparser } from "react-wikitext/parse";
 import {
   createWikitextProcessor,
   getWikitextRenderSnapshot,
   type WikitextProcessorOptions,
-} from "@/unified";
+} from "react-wikitext/unified";
 import { countFillers, sparseTableSource } from "../helpers/sparseTables";
 
 const parser = createWikiparser();

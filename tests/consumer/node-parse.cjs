@@ -1,5 +1,5 @@
 const assert = require("node:assert/strict");
-const { flattenNodes } = require("react-wikitext/ast");
+const { flattenNodes } = require("react-wikitext/query");
 const { MEDIAWIKI_CONFIG } = require("react-wikitext/configs");
 const { createTemplateTableProvider, createWikitextCompiler } = require("react-wikitext/expand");
 const { createWikiparser, parseWikitext } = require("react-wikitext/parse");

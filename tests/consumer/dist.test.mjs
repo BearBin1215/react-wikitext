@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { includesParser } from "./parser-isolation.cjs";
@@ -13,6 +13,7 @@ import * as devtools from "react-wikitext/devtools";
 import * as expand from "react-wikitext/expand";
 import * as hast from "react-wikitext/hast";
 import * as parseApi from "react-wikitext/parse";
+import pkg from "react-wikitext/package.json" with { type: "json" };
 
 assert.equal(typeof WikitextView, "function");
 assert.equal(typeof rootModule.Wikitext, "function");
@@ -92,36 +93,31 @@ const unified = require("react-wikitext/unified");
 assert.equal(typeof unified.createWikitextProcessor, "function");
 assert.equal(unified.wikitextParse, undefined);
 
-const indexSource = readFileSync(new URL("../../dist/index.js", import.meta.url), "utf8");
-assert.equal(indexSource.startsWith('"use client";'), true, "root entry must be client-safe");
-const viewSource = readFileSync(new URL("../../dist/view.js", import.meta.url), "utf8");
-assert.equal(viewSource.startsWith('"use client";'), true, "/view entry must be client-safe");
-const astSource = readFileSync(new URL("../../dist/ast.js", import.meta.url), "utf8");
-assert.equal(astSource.startsWith('"use client";'), false, "/ast must stay server-safe");
-const devtoolsSource = readFileSync(new URL("../../dist/devtools.js", import.meta.url), "utf8");
-assert.equal(
-  devtoolsSource.startsWith('"use client";'),
-  true,
-  "/devtools entry must be client-safe",
-);
-for (const name of [
-  "parse",
-  "ast",
-  "hast",
-  "devtools",
-  "expand",
-  "unified",
-  "preview",
-  "view",
-  "worker",
-]) {
-  const entry = fileURLToPath(import.meta.resolve("react-wikitext/" + name));
+const manifest = import.meta.resolve("react-wikitext/package.json");
+const clientEntries = new Set([".", "./view", "./preview", "./worker", "./devtools"]);
+for (const [path, entry] of Object.entries(pkg.exports)) {
+  if (typeof entry === "string") continue;
+  const specifier = pkg.name + path.slice(1);
+  const esm = fileURLToPath(import.meta.resolve(specifier));
+  const cjs = require.resolve(specifier);
+  for (const [file, { types }] of [
+    [esm, entry.import],
+    [cjs, entry.require],
+  ]) {
+    assert(existsSync(new URL(types, manifest)), `Missing declaration ${types}`);
+    assert.equal(
+      readFileSync(file, "utf8").startsWith('"use client";'),
+      clientEntries.has(path),
+      file,
+    );
+  }
   assert.equal(
-    includesParser(traceEntry(entry).files),
-    name === "parse",
-    "Unexpected default parser dependency for /" + name,
+    includesParser(traceEntry(esm).files),
+    path === "." || path === "./parse",
+    "Unexpected default parser dependency for " + specifier,
   );
 }
+const indexSource = readFileSync(new URL(import.meta.resolve("react-wikitext")), "utf8");
 assert.equal(indexSource.includes('from "entities"'), false, "entities must be bundled");
 assert.match(indexSource, /from "react"/u, "root chunk should keep React external");
 

@@ -30,16 +30,13 @@ import { referenceElement, referenceList, remainingReferences } from "./cite";
 import { fragmentHref, headingAnchors } from "./anchors";
 import { isReferenceSection } from "./references";
 import { applyTableLayout } from "./tableLayout";
-import { displayLinkParts, dynamicLinkParts } from "../shared/title";
-import { decodeLinkTarget } from "../shared/url";
-import { isBlankAscii } from "../shared/whitespace";
-import { BLOCK_HTML_TAGS } from "../shared/html-tags";
-import {
-  referencePrefix,
-  referenceSpacing,
-  type ReferenceSpacing,
-} from "../shared/referenceSpacing";
-import { RENDER_MAX_HAST_NODES } from "../ast/limits";
+import { displayLinkParts } from "../site/title";
+import { dynamicLinkParts } from "../ast/links";
+import { decodeLinkTarget } from "../core/url";
+import { isBlankAscii } from "../core/whitespace";
+import { BLOCK_HTML_TAGS } from "../core/html";
+import { referencePrefix, referenceSpacing, type ReferenceSpacing } from "../ast/referenceSpacing";
+import { RENDER_MAX_HAST_NODES } from "../core/limits";
 import type {
   WikitextHastData,
   WikitextHastHandler,

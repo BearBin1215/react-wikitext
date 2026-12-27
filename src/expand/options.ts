@@ -1,5 +1,5 @@
-import { WikitextExpandError } from "../ast/errors";
-import type { ResolvedParseLimits } from "../ast/limits";
+import { WikitextExpandError } from "../core/errors";
+import type { ResolvedParseLimits } from "../core/limits";
 import type { WikitextCompileBudget } from "./types";
 
 const DEFAULT_MAX_DEPTH = 40;

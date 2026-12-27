@@ -1,6 +1,6 @@
-import type { WikitextOutput } from "../ast/sourceGraph/output";
-import { trimParameterName } from "../shared/template";
-import { stripComments } from "../shared/comments";
+import type { WikitextOutput } from "../core/source/output";
+import { trimParameterName } from "../lexical/template";
+import { stripComments } from "../lexical/comments";
 
 /** 保护片段按身份匹配。前缀树只为含这类片段的键分配，避免保留字符与作者源码冲突。 */
 class KeyPrefix {

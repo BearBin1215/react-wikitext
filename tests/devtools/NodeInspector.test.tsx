@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { flattenNodes, type WikitextNode, type WikitextSyntaxNode } from "@/ast";
-import { NodeInspector } from "@/devtools";
+import { flattenNodes, type WikitextNode, type WikitextSyntaxNode } from "react-wikitext/ast";
+import { NodeInspector } from "react-wikitext/devtools";
 import { parse, prepare } from "../helpers/parse";
 
 afterEach(cleanup);

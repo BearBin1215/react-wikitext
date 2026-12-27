@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { createWikiparser } from "@/parse";
-import { createTemplateTableProvider, createWikitextCompiler } from "@/expand";
-import type { WikitextCompileCallOptions } from "@/expand";
-import { attachWikitextWorker, createWikitextWorkerHandler } from "@/worker";
-import type { WikitextWorkerScopeLike } from "@/worker";
+import { createWikiparser } from "react-wikitext/parse";
+import { createTemplateTableProvider, createWikitextCompiler } from "react-wikitext/expand";
+import type { WikitextCompileCallOptions } from "react-wikitext/expand";
+import { attachWikitextWorker, createWikitextWorkerHandler } from "react-wikitext/worker";
+import type { WikitextWorkerScopeLike } from "react-wikitext/worker";
 
 const compiler = () =>
   createWikitextCompiler({

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeSource, WikitextParseError } from "@/ast";
+import { normalizeSource, WikitextParseError } from "react-wikitext/ast";
 
 describe("normalizeSource", () => {
   it("converts CRLF and CR to LF", () => {

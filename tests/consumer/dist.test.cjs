@@ -1,8 +1,9 @@
 const assert = require("node:assert/strict");
-const { readFileSync, existsSync, readdirSync } = require("node:fs");
+const { readFileSync, readdirSync } = require("node:fs");
 const { join } = require("node:path");
 const { bundle, Features } = require("lightningcss");
 
+const packageJson = require("react-wikitext/package.json");
 const parseApi = require("react-wikitext/parse");
 assert.equal(typeof parseApi.parseWikitext, "function");
 assert.equal(parseApi.normalizeConfig, undefined);
@@ -28,7 +29,10 @@ const document = parseApi.parseWikitext("text {{Tpl}}");
 assert.equal(document.ast.type, "root");
 
 const ast = require("react-wikitext/ast");
-const nodes = ast.flattenNodes(document.ast);
+const query = require("react-wikitext/query");
+const nodes = query.flattenNodes(document.ast);
+assert.equal(nodes, ast.flattenNodes(document.ast));
+assert.equal(query.getSourceText(document, nodes[0]), document.source);
 assert.equal(
   nodes.some((node) => node.type === "template"),
   true,
@@ -76,31 +80,6 @@ assert.equal(configs.normalizeConfig, undefined);
 assert.equal(configs.MEDIAWIKI_CONFIG_SOURCE, undefined);
 
 const dist = join(__dirname, "../../dist");
-for (const file of [
-  "index.js",
-  "index.cjs",
-  "ast.js",
-  "parse.js",
-  "expand.js",
-  "expand.cjs",
-  "hast.js",
-  "unified.js",
-  "view.js",
-  "preview.js",
-  "preview.cjs",
-  "worker.js",
-  "worker.cjs",
-  "configs.js",
-  "devtools.js",
-  "devtools.cjs",
-  "styles.css",
-  "components.css",
-  "tokens.css",
-  "devtools.css",
-]) {
-  assert.equal(existsSync(join(dist, file)), true, `${file} should exist in dist`);
-}
-
 const cssSources = {
   "styles.css": "src/styles/view.css",
   "components.css": "src/styles/components.css",
@@ -128,7 +107,6 @@ for (const file of cssFiles) {
   assert.match(css, /--wikitext-text:/u, `${file} should include tokens`);
 }
 
-const packageJson = JSON.parse(readFileSync(join(__dirname, "../../package.json"), "utf8"));
 assert.equal(packageJson.peerDependencies.react, ">=18.2 <20");
 assert.equal(packageJson.peerDependencies["react-dom"], ">=18.2 <20");
 assert.equal(packageJson.exports["./styles.css"], "./dist/styles.css");

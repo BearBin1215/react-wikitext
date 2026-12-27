@@ -1,4 +1,5 @@
-import type { WikitextParsedSnapshot, WikitextRenderSnapshot } from "../ast/model";
+import type { WikitextParsedSnapshot } from "../snapshots/parsed";
+import type { WikitextRenderSnapshot } from "../snapshots/render";
 
 declare module "vfile" {
   interface DataMap {

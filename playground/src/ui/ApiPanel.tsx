@@ -1,14 +1,13 @@
 import { useMemo } from "react";
+import type { WikitextParsedSnapshot, WikitextNode } from "react-wikitext/ast";
 import {
   findNodeById,
   getFileParameters,
   getSourceText,
   getTemplateParameters,
   toPlainText,
-  type WikitextParsedSnapshot,
-  type WikitextNode,
   type WikitextParameter,
-} from "react-wikitext/ast";
+} from "react-wikitext/query";
 import {
   sanitizeHref,
   sanitizedAttributesToProps,

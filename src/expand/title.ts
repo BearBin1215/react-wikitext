@@ -1,5 +1,5 @@
-import type { ResolvedParseLimits } from "../ast/limits";
-import type { WikitextParser } from "../parse/types";
+import type { ResolvedParseLimits } from "../core/limits";
+import type { WikitextParser } from "../parser/types";
 import type { WikitextLruCache } from "./cache";
 import { limitsKey } from "./options";
 import { compileSyntax, isFatalParserError } from "./syntax";

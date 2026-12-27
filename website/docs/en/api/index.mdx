@@ -9,17 +9,18 @@ This page maps public subpaths to common tasks and their loading boundaries. Use
 
 ## Choose an entry by task
 
-| Task                                                            | Recommended entry                               | Notes                                                                                                                                   |
-| --------------------------------------------------------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Render source directly on the client                            | `react-wikitext`                                | `Wikitext` parses, prepares, and renders the source.                                                                                    |
-| Display an existing render snapshot                             | `react-wikitext/view`                           | Does not load a parser; use for server-prepared snapshots, cached results, or lightweight client rendering.                             |
-| Parse source or customize parser configuration                  | `react-wikitext/parse`                          | Provides the default parser and `parseWikitext`.                                                                                        |
-| Inspect the AST or source locations                             | `react-wikitext/ast`                            | Provides node types, queries, source mapping, and serialization helpers; its custom parser factory does not include the default parser. |
-| Prepare a parse snapshot for safe rendering                     | `react-wikitext/hast`                           | Runs semantic plugins, HAST plugins, and final sanitization.                                                                            |
-| Expand templates when needed                                    | `react-wikitext/expand`                         | Uses template source supplied by the host; does not fetch over the network or execute Lua.                                              |
-| Use unified-style plugin stages                                 | `react-wikitext/unified`                        | Fixed-order adapter; it does not implement the full unified Processor lifecycle.                                                        |
-| Configure parser rules, links, and media URLs                   | `react-wikitext/configs`, `react-wikitext/hast` | Site configuration is for parsing; link and image resolvers belong to preparation.                                                      |
-| Run work in a Worker, schedule editor previews, or inspect ASTs | `/worker`, `/preview`, `/devtools`              | Optional tools; none is required for basic rendering.                                                                                   |
+| Task                                                            | Recommended entry                               | Notes                                                                                                                                 |
+| --------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Render source directly on the client                            | `react-wikitext`                                | `Wikitext` parses, prepares, and renders the source.                                                                                  |
+| Display an existing render snapshot                             | `react-wikitext/view`                           | Does not load a parser; use for server-prepared snapshots, cached results, or lightweight client rendering.                           |
+| Parse source or customize parser configuration                  | `react-wikitext/parse`                          | Provides the default parser and `parseWikitext`.                                                                                      |
+| Inspect nodes, parameters, or source locations                  | `react-wikitext/query`                          | Read nodes and template or file parameters from a snapshot, or map ranges across text sources.                                        |
+| Use AST types, serialize snapshots, or supply a custom parser   | `react-wikitext/ast`                            | Provides AST model types, parse snapshot serialization and restoration, a custom parser factory, and all query helpers from `/query`. |
+| Prepare a parse snapshot for safe rendering                     | `react-wikitext/hast`                           | Runs semantic plugins, HAST plugins, and final sanitization.                                                                          |
+| Expand templates when needed                                    | `react-wikitext/expand`                         | Uses template source supplied by the host; does not fetch over the network or execute Lua.                                            |
+| Use unified-style plugin stages                                 | `react-wikitext/unified`                        | Fixed-order adapter; it does not implement the full unified Processor lifecycle.                                                      |
+| Configure parser rules, links, and media URLs                   | `react-wikitext/configs`, `react-wikitext/hast` | Site configuration is for parsing; link and image resolvers belong to preparation.                                                    |
+| Run work in a Worker, schedule editor previews, or inspect ASTs | `/worker`, `/preview`, `/devtools`              | Optional tools; none is required for basic rendering.                                                                                 |
 
 ## Public subpaths
 
@@ -29,6 +30,7 @@ This page maps public subpaths to common tasks and their loading boundaries. Use
 | [`react-wikitext/view`](./view.mdx)         | `WikitextView`, `WikitextFragment`, context hooks, and component types                                        | No                            | Yes         |
 | [`react-wikitext/parse`](./parse.mdx)       | `createWikiparser`, `parseWikitext`, parser types, and parse errors                                           | Yes                           | No          |
 | [`react-wikitext/ast`](./ast.mdx)           | AST model, queries, source graph, pure parser factory, and serialization helpers                              | No                            | No          |
+| [`react-wikitext/query`](./ast.mdx#queries) | Node queries, template and file parameters, source mapping, and query option and result types                 | No                            | No          |
 | [`react-wikitext/hast`](./prepare.mdx)      | `prepareWikitext`, `prepareWikitextAsync`, preparation options, sanitizers, and render snapshot serialization | No                            | No          |
 | [`react-wikitext/expand`](./expand.mdx)     | `createWikitextCompiler`, template providers, compilation types, and errors                                   | No; host injects parser       | No          |
 | [`react-wikitext/unified`](./unified.mdx)   | `createWikitextProcessor` and a fixed-order unified adapter                                                   | No; host injects parser       | No          |
@@ -54,7 +56,7 @@ Preparation does not mutate the original parse snapshot. Query transformed nodes
 | ---------------------------------------- | -------------------------------------------------------------------- |
 | Root `Wikitext`                          | Render source directly on the client.                                |
 | `/parse` + `/hast` + `/view`             | Parse and prepare outside React, then render the snapshot.           |
-| `/parse` + `/ast`                        | Parse independently or inspect the AST.                              |
+| `/parse` + `/query`                      | Parse source and query semantic nodes independently of React.        |
 | `/expand` + `/parse` + `/hast` + `/view` | Expand supported templates, then prepare and render.                 |
 | `/unified`                               | Process source, semantic plugins, and HAST plugins in a fixed order. |
 | `/worker` + `/preview`                   | Run work in a Worker and schedule editor previews.                   |

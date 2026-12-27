@@ -1,9 +1,9 @@
 import type { Element, ElementContent } from "hast";
 import type { WikitextFile } from "../ast/model";
 import { isBlockFileOption } from "../ast/file-options";
-import { getFileParameters } from "../ast/helpers";
-import { fileLinkRequest } from "../shared/title";
-import { auxiliaryLinkNode, resolveInternalHref, resolvedHref, titleText } from "./links";
+import { getFileParameters } from "../query/parameters";
+import { fileLinkRequest } from "../site/title";
+import { resolveAuxiliaryLink, resolveInternalHref, resolvedHref, titleText } from "./links";
 import {
   classNames,
   element,
@@ -101,11 +101,7 @@ function imageAnchor(
   if (!request) return request;
   const title =
     request.kind === "internal" ? (tooltip ?? titleText(context, request.page ?? "")) : tooltip;
-  const resolved = context.resolveLink?.(request, {
-    document: context.document,
-    ast: context.ast,
-    node: auxiliaryLinkNode(node, request.target, request.page, request.fragment, request.kind),
-  });
+  const resolved = resolveAuxiliaryLink(context, node, request);
   const href = resolvedHref(context, resolved, request.kind === "external" ? request.target : null);
   if (href === null) {
     return null;

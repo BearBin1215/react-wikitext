@@ -7,7 +7,7 @@ description: 用 AstTree 与 NodeInspector 检查解析快照和渲染快照的 
 
 仅在开发期需要检查解析或准备结果时使用 `/devtools`。`AstTree` 展示可展开、搜索与键盘导航的语义树或源码语法树，`NodeInspector` 显示节点字段、属性与源码；两个组件只读快照，不参与正式渲染。
 
-适合排查解析结果、插件输出和源码区间，不适合面向最终用户的页面。入口只加载 React 与 `/ast` 的查询函数，不加载解析器、准备阶段或 `WikitextView`。
+适合排查解析结果、插件输出和源码区间，不适合面向最终用户的页面。
 
 ## 快速开始
 
@@ -193,7 +193,7 @@ const expanded = remapExpandedIds(document, next, expandedIds, kind);
 
 ## 边界
 
-- `/devtools` 加载 React 与 `/ast`，不加载解析器、`/hast` 或 `/view`。
+- `/devtools` 加载 React 与 AST 查询函数，不加载解析器、`/hast` 或 `/view`。
 - 构建产物的入口带 `"use client"` 指令，组件只能在客户端组件中使用。
 - 调试组件不属于渲染管线，不运行插件、解析回调或清洗；节点来自可信快照，输出使用 React 元素与文本节点，不使用 `dangerouslySetInnerHTML`。
 - 组件不编辑源码，也不与编辑器双向同步；宿主通过 `onSelect`、节点区间与选择恢复辅助函数完成编辑器联动。

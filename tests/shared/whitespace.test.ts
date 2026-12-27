@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isBlankAscii, trimAscii, trimEndAscii, trimStartAscii } from "@/shared/whitespace";
+import { isBlankAscii, trimAscii, trimEndAscii, trimStartAscii } from "@/core/whitespace";
 
 describe("ASCII whitespace", () => {
   it("uses the same character set on either edge and preserves all other code units", () => {

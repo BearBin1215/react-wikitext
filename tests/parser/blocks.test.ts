@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { createMediaWikiConfig } from "@/configs";
-import { createWikiparser, type WikitextSyntaxNode } from "@/parse";
-import { createPairs } from "@/parse/native/pairs";
-import { scanTable } from "@/parse/native/tables";
+import { createMediaWikiConfig } from "react-wikitext/configs";
+import { createWikiparser, type WikitextSyntaxNode } from "react-wikitext/parse";
+import { createPairs } from "@/parser/scanner/pairs";
+import { scanTable } from "@/parser/scanner/tables";
 
 const parser = createWikiparser();
 

@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
-import { flattenNodes, type WikitextSyntaxNode } from "@/ast";
-import type { WikitextParser } from "@/parse";
+import { flattenNodes, type WikitextSyntaxNode } from "react-wikitext/ast";
+import type { WikitextParser } from "react-wikitext/parse";
 
 // 固定静态名称观察编号，再分别改变动态名称的深度和内文长度。两组增长曲线共用最大样本。
 export const deepInputCases = [

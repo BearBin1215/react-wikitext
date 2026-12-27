@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { WikitextHeadingIdStrategy } from "@/ast/model";
-import { restoreWikitextRenderSnapshot, serializeWikitextRenderSnapshot } from "@/hast";
+import type { WikitextHeadingIdStrategy } from "@/snapshots/render";
+import {
+  restoreWikitextRenderSnapshot,
+  serializeWikitextRenderSnapshot,
+} from "react-wikitext/hast";
 import { prepare, renderView } from "../helpers/parse";
 
 function headingIds(source: string, strategy: WikitextHeadingIdStrategy = "instance") {

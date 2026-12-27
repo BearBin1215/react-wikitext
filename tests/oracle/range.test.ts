@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { WikitextSyntaxNode } from "@/parse";
+import type { WikitextSyntaxNode } from "react-wikitext/parse";
 import { MINIMUM_CONFIG, ZH_CONFIG } from "../helpers/configs";
 import { compareRanges, flattenSyntax } from "../helpers/ranges";
 import { parse } from "../helpers/parse";

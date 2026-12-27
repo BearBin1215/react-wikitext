@@ -6,8 +6,8 @@ import {
   prepareWikitext,
   restoreWikitextRenderSnapshot,
   serializeWikitextRenderSnapshot,
-} from "@/hast";
-import { WikitextView } from "@/view";
+} from "react-wikitext/hast";
+import { WikitextView } from "react-wikitext/view";
 import { parse, prepare, renderView } from "../helpers/parse";
 import { expectStableHydration } from "../helpers/hydration";
 

@@ -1,10 +1,12 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const port = process.env.PLAYWRIGHT_PORT ?? "5173";
+const useDist = process.env.PLAYWRIGHT_MODE === "dist";
+const port = process.env.PLAYWRIGHT_PORT ?? (useDist ? "5174" : "5173");
 const baseURL = `http://127.0.0.1:${port}`;
 
 export default defineConfig({
   testDir: "./e2e",
+  metadata: { playgroundMode: useDist ? "dist" : "source" },
   timeout: 60_000,
   expect: { timeout: 10_000 },
   fullyParallel: false,
@@ -14,9 +16,9 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   webServer: {
-    command: `pnpm run play --port ${port} --strictPort`,
+    command: `pnpm run ${useDist ? "play:dist" : "play"} --port ${port} --strictPort`,
     url: baseURL,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: !process.env.CI && !useDist,
     timeout: 120_000,
   },
   projects: [

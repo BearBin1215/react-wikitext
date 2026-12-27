@@ -1,9 +1,9 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { prepareWikitext } from "@/hast";
-import { createWikiparser } from "@/parse";
-import { useWikitextPreview, type WikitextPreviewExecutor } from "@/preview";
+import { prepareWikitext } from "react-wikitext/hast";
+import { createWikiparser } from "react-wikitext/parse";
+import { useWikitextPreview, type WikitextPreviewExecutor } from "react-wikitext/preview";
 
 const snapshot = prepareWikitext(createWikiparser().parse("ready"));
 const input = (revision: string) => ({ key: "page", revision, text: revision });

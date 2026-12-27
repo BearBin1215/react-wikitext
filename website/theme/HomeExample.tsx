@@ -1,14 +1,8 @@
-import { useEffect, useState, type ComponentType } from "react";
+import { useEffect, useState } from "react";
 import { useLang } from "@rspress/core/runtime";
 import { Link } from "@rspress/core/theme-original";
+import type { Wikitext as DemoWikitext } from "react-wikitext";
 import "./home-example.css";
-
-type DemoWikitext = ComponentType<{
-  source: string;
-  lang: string;
-  className: string;
-  onError: () => void;
-}>;
 
 type HomeExampleCopy = {
   label: string;
@@ -66,13 +60,13 @@ const ignoreParseError = (): void => undefined;
 export function HomeExample() {
   const lang = useLang();
   const example = lang === "zh" ? examples.zh : examples.en;
-  const [Wikitext, setWikitext] = useState<DemoWikitext | null>(null);
+  const [Wikitext, setWikitext] = useState<typeof DemoWikitext | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let active = true;
-    void Promise.all([import("../../src"), import("../../src/styles/view.css")])
+    void Promise.all([import("react-wikitext"), import("react-wikitext/styles.css")])
       .then(([module]) => {
         if (active) {
           setWikitext(() => module.Wikitext);

@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { JSDOM } from "jsdom";
 import { runnerImport } from "vite";
+import { viteAliases } from "../../../../build/entries.ts";
 import { structure } from "../../../../tests/helpers/mediawikiDom.ts";
 
 const [api, skin = "vector-2022"] = process.argv.slice(2);
@@ -34,7 +35,9 @@ const { query } = await request({ action: "query", meta: "siteinfo", siprop: "ge
 const { generator, lang } = query.general;
 const {
   module: { renderView, MEDIAWIKI_COMPARE_OPTIONS },
-} = await runnerImport("./tests/helpers/parse.ts", { resolve: { alias: { "@": resolve("src") } } });
+} = await runnerImport("./tests/helpers/parse.ts", {
+  resolve: { alias: [{ find: "@", replacement: resolve("src") }, ...viteAliases(process.cwd())] },
+});
 
 const results = [];
 for (const text of sources) {

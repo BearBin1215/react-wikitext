@@ -11,10 +11,10 @@ import {
   toPlainText,
   type WikitextNode,
   type WikitextParsedSnapshot,
-} from "@/ast";
-import { createLineIndex } from "@/ast/position";
-import { createWikitextCompiler } from "@/expand";
-import { createWikiparser } from "@/parse";
+} from "react-wikitext/ast";
+import { createLineIndex } from "@/core/source/position";
+import { createWikitextCompiler } from "react-wikitext/expand";
+import { createWikiparser } from "react-wikitext/parse";
 import { compileWikitext, templateProvider } from "../helpers/expand";
 import { parse } from "../helpers/parse";
 import { configWithHtmlTags, MINIMUM_CONFIG } from "../helpers/configs";

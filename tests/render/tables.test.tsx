@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getSourceText, toPlainText } from "@/ast";
+import { getSourceText, toPlainText } from "react-wikitext/ast";
 import { parse, renderView as render } from "../helpers/parse";
 
 describe("tables", () => {

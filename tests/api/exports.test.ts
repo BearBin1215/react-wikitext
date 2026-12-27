@@ -1,15 +1,36 @@
 import { describe, expect, it } from "vitest";
-import * as rootEntry from "@/index";
-import * as ast from "@/ast";
-import * as parse from "@/parse";
-import * as expand from "@/expand";
-import * as hast from "@/hast";
-import * as unified from "@/unified";
-import * as view from "@/view";
-import * as preview from "@/preview";
-import * as worker from "@/worker";
-import * as configs from "@/configs";
-import * as devtools from "@/devtools";
+import * as rootEntry from "react-wikitext";
+import * as ast from "react-wikitext/ast";
+import * as configs from "react-wikitext/configs";
+import * as devtools from "react-wikitext/devtools";
+import * as expand from "react-wikitext/expand";
+import * as hast from "react-wikitext/hast";
+import * as parse from "react-wikitext/parse";
+import * as preview from "react-wikitext/preview";
+import * as query from "react-wikitext/query";
+import * as unified from "react-wikitext/unified";
+import * as view from "react-wikitext/view";
+import * as worker from "react-wikitext/worker";
+import { entries } from "../../build/entries";
+import pkg from "../../package.json";
+
+const QUERY_EXPORTS = [
+  "findNodeAtOffset",
+  "findNodeById",
+  "findRenderedNodes",
+  "findSource",
+  "findSourceByRole",
+  "flattenNodes",
+  "getFileParameters",
+  "getSourcePosition",
+  "getSourceText",
+  "getSpanText",
+  "getTemplateParameters",
+  "isNodeType",
+  "locateRenderedNode",
+  "mapSourceSpan",
+  "toPlainText",
+] as const;
 
 /**
  * 公共导出面：新增或删除这些符号时，同步更新文档站的 API 参考页。
@@ -26,22 +47,8 @@ const SURFACE = {
     "WikitextError",
     "WikitextParseError",
     "createWikitextParser",
-    "findNodeAtOffset",
-    "findNodeById",
-    "findRenderedNodes",
-    "findSource",
-    "findSourceByRole",
-    "flattenNodes",
-    "getFileParameters",
-    "getSourcePosition",
-    "getSourceText",
-    "getSpanText",
-    "getTemplateParameters",
+    ...QUERY_EXPORTS,
     "hashText",
-    "isNodeType",
-    "locateRenderedNode",
-    "mapSourceSpan",
-    "toPlainText",
     "validateSourceGraph",
   ],
   parse: [
@@ -98,6 +105,11 @@ const SURFACE = {
 } as const;
 
 describe("public export surface", () => {
+  it("publishes exactly the configured package entries and package.json", () => {
+    const paths = entries.map(({ id }) => id.replace(pkg.name, "."));
+    expect(new Set(Object.keys(pkg.exports))).toEqual(new Set([...paths, "./package.json"]));
+  });
+
   it.each([
     ["root", rootEntry],
     ["ast", ast],
@@ -117,6 +129,11 @@ describe("public export surface", () => {
     }
   });
 
+  it("exposes only the shared AST query functions from /query", () => {
+    expect(new Set(Object.keys(query))).toEqual(new Set(QUERY_EXPORTS));
+    expect(ast).toMatchObject({ ...query });
+  });
+
   it("keeps orchestration and devtools exports in their dedicated entries", () => {
     for (const symbol of [
       "prepareWikitext",
@@ -134,6 +151,7 @@ describe("public export surface", () => {
     const modules = [
       rootEntry,
       ast,
+      query,
       parse,
       expand,
       hast,

@@ -1,7 +1,7 @@
 import { decodeHTML } from "entities";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { WikitextView } from "@/view";
+import { WikitextView } from "react-wikitext/view";
 import recordedHtml from "../fixtures/oracle/html.json";
 import { prepare } from "../helpers/parse";
 

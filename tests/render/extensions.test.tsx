@@ -1,9 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Root } from "hast";
 import { describe, expect, it } from "vitest";
-import { prepareWikitext } from "@/hast";
-import { WikitextView } from "@/view";
-import type { WikitextSemanticComponents } from "@/view";
+import { prepareWikitext } from "react-wikitext/hast";
+import { WikitextView } from "react-wikitext/view";
+import type { WikitextSemanticComponents } from "react-wikitext/view";
 import { ZH_CONFIG } from "../helpers/configs";
 import { parse, renderViewWithConfig } from "../helpers/parse";
 

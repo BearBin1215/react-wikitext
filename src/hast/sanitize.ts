@@ -2,10 +2,11 @@ import { decodeHTML } from "entities";
 import { sanitize, type Schema } from "hast-util-sanitize";
 import parseInlineStyle from "inline-style-parser";
 import type { Properties, Root } from "hast";
-import type { WikitextAttribute, WikitextResolvedPolicy } from "../ast/model";
-import type { WikitextDiagnostic } from "../ast/model";
-import { WIKITEXT_TAG_NAMES } from "../shared/html-tags";
-import { isRelativeHref } from "../shared/url";
+import type { WikitextAttribute } from "../core/html";
+import type { WikitextResolvedPolicy } from "../snapshots/render";
+import type { WikitextDiagnostic } from "../core/diagnostic";
+import { WIKITEXT_TAG_NAMES } from "../core/html";
+import { isRelativeHref } from "../core/url";
 
 // URL 校验前需要移除控制字符，因此正则直接匹配这些码点。
 // oxlint-disable-next-line no-control-regex

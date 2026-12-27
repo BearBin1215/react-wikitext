@@ -1,4 +1,4 @@
-import { createMediaWikiConfig, type ParserConfig } from "@/configs";
+import { createMediaWikiConfig, type ParserConfig } from "react-wikitext/configs";
 import { CONFIG_PRESETS } from "../fixtures/parser-configs";
 
 export const MINIMUM_CONFIG = {

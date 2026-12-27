@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { flattenNodes, type WikitextExtension } from "@/ast";
+import { flattenNodes, type WikitextExtension } from "react-wikitext/ast";
 import { parse } from "../helpers/parse";
 
 function extension(source: string): WikitextExtension {

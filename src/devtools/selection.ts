@@ -1,4 +1,4 @@
-import type { WikitextRange } from "../ast/model";
+import type { WikitextRange } from "../core/source/types";
 import {
   buildTreeIndex,
   flattenTreeOf,

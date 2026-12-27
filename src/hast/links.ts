@@ -1,8 +1,8 @@
-import type { WikitextLink, WikitextNode } from "../ast/model";
-import { displayLinkParts, titleLiteral } from "../shared/title";
+import type { WikitextNode } from "../ast/model";
+import { displayLinkParts, titleLiteral } from "../site/title";
 import type { BuildContext } from "./primitives";
 import { sanitizeHref } from "./sanitize";
-import type { WikitextResolvedLink } from "./types";
+import type { WikitextLinkRequest, WikitextResolvedLink } from "./types";
 
 /**
  * 把 wikitext 目标转成 MediaWiki 的标题显示文本：下划线与连续空白折叠为单个空格，
@@ -21,24 +21,23 @@ export function titleText(context: BuildContext, target: string | readonly strin
   return head.toUpperCase() + text.slice(head.length);
 }
 
-/** 为分类、文件说明页与重定向构造一个只用于 resolver 的链接描述节点。 */
-export function auxiliaryLinkNode(
+/** 分类、文件与重定向没有独立链接节点，按请求构造对应的 resolver 上下文。 */
+export function resolveAuxiliaryLink(
+  context: BuildContext,
   node: WikitextNode,
-  target: string,
-  page?: string,
-  fragment?: string,
-  kind: WikitextLink["kind"] = "internal",
-): WikitextLink {
-  return {
-    type: "link",
-    id: node.id,
-    kind,
-    target,
-    ...(page === undefined ? {} : { page }),
-    ...(fragment === undefined ? {} : { fragment }),
-    children: [],
-    ...(node.origin ? { origin: node.origin } : {}),
-  };
+  request: WikitextLinkRequest,
+): WikitextResolvedLink | null | undefined {
+  return context.resolveLink?.(request, {
+    document: context.document,
+    ast: context.ast,
+    node: {
+      type: "link",
+      id: node.id,
+      ...request,
+      children: [],
+      ...(node.origin ? { origin: node.origin } : {}),
+    },
+  });
 }
 
 /**
@@ -70,18 +69,11 @@ export function resolveInternalHref(
   if (!context.resolveLink) {
     return null;
   }
-  const resolved = context.resolveLink(
-    {
-      kind: "internal",
-      target,
-      ...(page === undefined ? {} : { page }),
-      ...(fragment === undefined ? {} : { fragment }),
-    },
-    {
-      document: context.document,
-      ast: context.ast,
-      node: auxiliaryLinkNode(node, target, page, fragment),
-    },
-  );
+  const resolved = resolveAuxiliaryLink(context, node, {
+    kind: "internal",
+    target,
+    ...(page === undefined ? {} : { page }),
+    ...(fragment === undefined ? {} : { fragment }),
+  });
   return resolvedHref(context, resolved, null);
 }

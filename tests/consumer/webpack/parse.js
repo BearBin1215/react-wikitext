@@ -1,4 +1,4 @@
-import { flattenNodes } from "react-wikitext/ast";
+import { flattenNodes } from "react-wikitext/query";
 import { prepareWikitext } from "react-wikitext/hast";
 import { parseWikitext } from "react-wikitext/parse";
 import { SOURCE } from "./fixture.js";

@@ -10,9 +10,9 @@
 | 提供页面地址、文件信息等站点数据 | 链接或图片解析回调 | 返回普通数据，仍受 URL 规则、图片授权和文档策略约束。 |
 | 决定某类语义节点的 HTML 结构 | [语义转换器](../../src/hast/toHast.ts)或 `handlers` | 自定义处理器返回 `undefined` 时沿用内置转换，返回 `null` 时省略节点。 |
 | 改写已经生成的 HTML 树 | rehype 插件 | 改写结果参与最终清洗，增删标题会影响目录。 |
-| 使用宿主路由组件或交互控件 | [React 组件映射](../../src/view/bridge.tsx) | 自定义组件属于可信宿主代码，其输出不会再经过 HAST 清洗。 |
+| 使用宿主路由组件或交互控件 | [React 组件映射](../../src/react/view/bridge.tsx) | 自定义组件属于可信宿主代码，其输出不会再经过 HAST 清洗。 |
 
-[直接准备入口](../../src/hast/prepare.ts)和 [unified 入口](../../src/unified/index.ts)共用[准备阶段的实现](../../src/hast/stages.ts)。修改这部分逻辑时，在[等价性测试](../../tests/unified/equivalence.test.tsx)中比较渲染快照、诊断和最终输出。同步调用遇到异步插件应明确失败，需要等待插件时使用异步入口。
+[直接准备入口](../../src/hast/prepare.ts)和 [unified 入口](../../src/unified/processor.ts)共用[准备阶段的实现](../../src/hast/stages.ts)。修改这部分逻辑时，在[等价性测试](../../tests/unified/equivalence.test.tsx)中比较渲染快照、诊断和最终输出。同步调用遇到异步插件应明确失败，需要等待插件时使用异步入口。
 
 处理器在运行开始时固定两个阶段的注册列表。同一阶段重复注册工厂时，[准备入口](../../src/hast/prepare.ts)复制 unified 合并时会写入的容器，保留函数与实例等资源的身份。插件在工厂内部通过 `this.use()` 追加的配置及自行修改的共享状态仍由宿主隔离。并发与重复注册用例见[插件测试](../../tests/unified/plugins.test.tsx)。
 
@@ -59,7 +59,7 @@
 [清洗器](../../src/hast/sanitize.ts)在所有 HAST 插件之后执行。[最终整理](../../src/hast/finalize.ts)对保留下来的元素应用链接与图片策略，建立引用导航和标题锚点，生成目录。两步之后不再接受宿主插件。新增输出时应区分以下三类输入。
 
 - **页面和模板源码**都作为不可信文本处理。HTML 配对只决定结构，标签和属性是否允许输出还要经过过滤。源码不能指定任意 DOM 标识、事件属性或库保留的定位属性。内联样式只保留允许的声明。
-- **回调和插件生成的数据**也要经过检查。链接和图片使用各自的[地址校验规则](../../src/shared/url.ts)。解析回调授权的图片地址在最终整理时再次核对。源码图片、插件图片和相对地址各有策略，不能因地址协议合法就视为已获授权。
+- **回调和插件生成的数据**也要经过检查。链接和图片使用各自的[地址校验规则](../../src/core/url.ts)。解析回调授权的图片地址在最终整理时再次核对。源码图片、插件图片和相对地址各有策略，不能因地址协议合法就视为已获授权。
 - **清洗后由库生成的结构**只能使用受控的元素和属性。目录、标题包装和引用回链依赖 [HAST 内部标记](../../src/hast/metadata.ts)识别，恢复快照时应复用或重建相应结构，避免重复添加。
 
 调整标签、样式或资源策略后，使用[源码与回调测试](../../tests/render/security.test.tsx)、[清洗测试](../../tests/render/sanitize.test.ts)和[插件测试](../../tests/unified/plugins.test.tsx)分别检查各输入路径。检查最终 DOM、被移除内容的可读替代和诊断。完整的宿主责任见[安全模型](../../website/docs/zh/guide/security.mdx)。
@@ -78,9 +78,9 @@
 
 ## 组件与实例隔离
 
-[`WikitextView`](../../src/view/WikitextView.tsx)将逻辑标识映射到当前挂载实例。默认 `instance` 策略下，标题、脚注和目录等元素的 `id` 与引用它们的片段链接、`for`、`aria-labelledby`、`headers` 必须一起改写。实例前缀只在视图使用，不写回共享快照。`idPrefix` 仅在 `instance` 策略下生效。使用裸锚点时由宿主避免同页冲突。
+[`WikitextView`](../../src/react/view/WikitextView.tsx)将逻辑标识映射到当前挂载实例。默认 `instance` 策略下，标题、脚注和目录等元素的 `id` 与引用它们的片段链接、`for`、`aria-labelledby`、`headers` 必须一起改写。实例前缀只在视图使用，不写回共享快照。`idPrefix` 仅在 `instance` 策略下生效。使用裸锚点时由宿主避免同页冲突。
 
-支持语义覆盖的节点优先使用 `semanticComponents`。沿用默认结构时，`components` 可以替换其中的单个标签。例如，替换整个文件结构与只替换内部图片的影响范围不同。[片段组件](../../src/view/WikitextFragment.tsx)复用当前渲染快照中已有的 HAST，不重新解析参数或说明文字。
+支持语义覆盖的节点优先使用 `semanticComponents`。沿用默认结构时，`components` 可以替换其中的单个标签。例如，替换整个文件结构与只替换内部图片的影响范围不同。[片段组件](../../src/react/view/WikitextFragment.tsx)复用当前渲染快照中已有的 HAST，不重新解析参数或说明文字。
 
 源码组件通过 `onError` 和 `fallback` 处理解析、准备失败，两者都未提供时向外抛错。客户端视图按顶层块隔离子组件异常，失败块显示源码与提示，并通过 `onRenderError` 上报。更换快照或组件映射后应能恢复。服务端渲染和 hydration 还须保持快照、组件、前缀及 React 树的一致性，见[服务端渲染指南](../../website/docs/zh/guide/server-rendering.mdx)。
 

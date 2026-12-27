@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeRawText, decodeText, splitTextLines } from "@/normalize/text";
+import { decodeRawText, decodeText, splitTextLines } from "@/parser/normalize/text";
 
 describe("splitTextLines", () => {
   it("splits on newlines and keeps source starts", () => {

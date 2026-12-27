@@ -6,16 +6,16 @@ import { performance } from "node:perf_hooks";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { flattenNodes, type WikitextParsedSnapshot } from "@/ast";
-import { createTemplateTableProvider } from "@/expand";
-import type { WikitextStageName, WikitextStageSink } from "@/instrumentation";
+import { flattenNodes, type WikitextParsedSnapshot } from "react-wikitext/ast";
+import { createTemplateTableProvider } from "react-wikitext/expand";
+import type { WikitextStageName, WikitextStageSink } from "@/core/instrumentation";
 import {
   prepareWikitext,
   restoreWikitextRenderSnapshot,
   serializeWikitextRenderSnapshot,
-} from "@/hast";
-import { createWikiparser, type WikitextParser } from "@/parse";
-import { WikitextView } from "@/view";
+} from "react-wikitext/hast";
+import { createWikiparser, type WikitextParser } from "react-wikitext/parse";
+import { WikitextView } from "react-wikitext/view";
 import { compileWikitext } from "../helpers/expand";
 import { buildFixture } from "../helpers/fixtures";
 import { MINIMUM_CONFIG, ZH_CONFIG } from "../helpers/configs";

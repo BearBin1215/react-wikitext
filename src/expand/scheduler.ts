@@ -1,4 +1,4 @@
-import { WikitextExpandError } from "../ast/errors";
+import { WikitextExpandError } from "../core/errors";
 import type { WikitextLruCache } from "./cache";
 import {
   isTemplateMap,

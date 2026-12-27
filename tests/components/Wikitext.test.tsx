@@ -5,8 +5,8 @@ import {
   WikitextError,
   type WikitextErrorInfo,
   type WikitextRenderSnapshot,
-} from "@/index";
-import { createWikiparser } from "@/parse";
+} from "react-wikitext";
+import { createWikiparser } from "react-wikitext/parse";
 
 afterEach(cleanup);
 

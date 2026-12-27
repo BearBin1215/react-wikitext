@@ -1,7 +1,11 @@
-import { WikitextPrepareError } from "../ast/errors";
-import { resolveWikitextLabels, WIKITEXT_LABEL_KEYS, type WikitextLabels } from "../ast/labels";
-import type { WikitextHeadingIdStrategy, WikitextResolvedPolicy } from "../ast/model";
-import { isRecord, isStringArray } from "../shared/guards";
+import { WikitextPrepareError } from "../core/errors";
+import {
+  resolveWikitextLabels,
+  WIKITEXT_LABEL_KEYS,
+  type WikitextLabels,
+} from "../snapshots/labels";
+import type { WikitextHeadingIdStrategy, WikitextResolvedPolicy } from "../snapshots/render";
+import { isRecord, isStringArray } from "../core/guards";
 import {
   DEFAULT_PREPARE_POLICY,
   type WikitextHastHandlers,

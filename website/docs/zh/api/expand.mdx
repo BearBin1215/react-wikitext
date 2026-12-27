@@ -153,10 +153,10 @@ interface WikitextCompilation {
 
 `snapshot.graph` 登记输入原文、LF 文本、模板原文、有效正文与展开结果，以及片段关系与调用记录。
 
-`snapshot.graph.invocations` 中的每条记录都保留了调用的 `sourceId`、`start` 和 `end`。如果展开在确定动态目标之前停止，`invocation.name` 可能是空字符串。`outputs` 按顺序列出实际出现在结果中的区间，包括保留的原文与零宽输出。未用于输出的调用没有对应区间。使用 `/ast` 的 `getSpanText(snapshot.graph, invocation)` 即可按这三个字段读取完整的调用原文。
+`snapshot.graph.invocations` 中的每条记录都保留了调用的 `sourceId`、`start` 和 `end`。如果展开在确定动态目标之前停止，`invocation.name` 可能是空字符串。`outputs` 按顺序列出实际出现在结果中的区间，包括保留的原文与零宽输出。未用于输出的调用没有对应区间。使用 `/query` 的 `getSpanText(snapshot.graph, invocation)` 即可按这三个字段读取完整的调用原文。
 
 ```ts
-import { locateRenderedNode, findRenderedNodes, getSourcePosition } from "react-wikitext/ast";
+import { locateRenderedNode, findRenderedNodes, getSourcePosition } from "react-wikitext/query";
 
 const located = locateRenderedNode(snapshot, nodeId); // 默认投影到页面原文
 const nodes = findRenderedNodes(snapshot, {

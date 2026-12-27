@@ -6,8 +6,8 @@ import {
   findNodeById,
   restoreWikitextSnapshot,
   serializeWikitextSnapshot,
-} from "@/ast";
-import { parseWikitext } from "@/parse";
+} from "react-wikitext/ast";
+import { parseWikitext } from "react-wikitext/parse";
 import { compileWikitext, parserThrowingOn } from "../helpers/expand";
 import { parse } from "../helpers/parse";
 

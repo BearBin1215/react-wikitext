@@ -2,8 +2,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
-import { prepareWikitext } from "@/hast";
-import { WikitextView } from "@/view";
+import { prepareWikitext } from "react-wikitext/hast";
+import { WikitextView } from "react-wikitext/view";
 import { ZH_CONFIG } from "../helpers/configs";
 import { loadSampleCorpusFixtures } from "../helpers/sampleCorpus";
 import { parse } from "../helpers/parse";

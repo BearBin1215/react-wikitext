@@ -8,8 +8,8 @@ import {
   restoreSelectedId,
   snapshotSelection,
   type AstTreeDocument,
-} from "@/devtools";
-import { flattenNodes } from "@/ast";
+} from "react-wikitext/devtools";
+import { flattenNodes } from "react-wikitext/query";
 import { parse, prepare } from "../helpers/parse";
 
 function findSemantic(doc: ReturnType<typeof parse>, type: string) {

@@ -1,21 +1,21 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { parse, prepare, renderView } from "../helpers/parse";
-import { WikitextView } from "@/view";
-import { createWikiparser, parseWikitext } from "@/parse";
-import { createMediaWikiConfig } from "@/configs";
+import { WikitextView } from "react-wikitext/view";
+import { createWikiparser, parseWikitext } from "react-wikitext/parse";
+import { createMediaWikiConfig } from "react-wikitext/configs";
 import {
   flattenNodes,
   restoreWikitextSnapshot,
   serializeWikitextSnapshot,
   type WikitextRoot,
-} from "@/ast";
+} from "react-wikitext/ast";
 import { compileWikitext } from "../helpers/expand";
 import {
   prepareWikitext,
   restoreWikitextRenderSnapshot,
   serializeWikitextRenderSnapshot,
-} from "@/hast";
+} from "react-wikitext/hast";
 
 describe("WikitextView text and structure", () => {
   it("uses native body elements and enables the theme only when requested", () => {

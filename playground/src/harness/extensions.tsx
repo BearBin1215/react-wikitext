@@ -1,4 +1,5 @@
-import { getSourceText, type WikitextNode } from "react-wikitext/ast";
+import type { WikitextNode } from "react-wikitext/ast";
+import { getSourceText } from "react-wikitext/query";
 import type { WikitextImageResolver, WikitextLinkResolver } from "react-wikitext/hast";
 import type {
   WikitextExtensionComponentProps,

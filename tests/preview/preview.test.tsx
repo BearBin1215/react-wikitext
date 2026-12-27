@@ -1,17 +1,17 @@
 import { StrictMode, createElement } from "react";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { WikitextRenderSnapshot } from "@/ast";
-import { hashText } from "@/ast";
-import { createTemplateTableProvider, createWikitextCompiler } from "@/expand";
-import { prepareWikitext } from "@/hast";
-import { createWikiparser } from "@/parse";
+import type { WikitextRenderSnapshot } from "react-wikitext/ast";
+import { hashText } from "react-wikitext/ast";
+import { createTemplateTableProvider, createWikitextCompiler } from "react-wikitext/expand";
+import { prepareWikitext } from "react-wikitext/hast";
+import { createWikiparser } from "react-wikitext/parse";
 import {
   useWikitextPreview,
   type WikitextPreviewExecutor,
   type WikitextPreviewOptions,
-} from "@/preview";
-import { createWikitextWorkerHandler } from "@/worker";
+} from "react-wikitext/preview";
+import { createWikitextWorkerHandler } from "react-wikitext/worker";
 
 const parser = createWikiparser();
 

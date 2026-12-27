@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { findNodeAtOffset, findNodeById, flattenNodes, getSourceText, toPlainText } from "@/ast";
+import {
+  findNodeAtOffset,
+  findNodeById,
+  flattenNodes,
+  getSourceText,
+  toPlainText,
+} from "react-wikitext/query";
 import { parse } from "../helpers/parse";
 
 describe("semantic queries", () => {

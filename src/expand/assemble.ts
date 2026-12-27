@@ -1,7 +1,7 @@
-import type { WikitextSourceSpan } from "../ast/sourceGraph/types";
-import type { SourceGraphBuilder } from "../ast/sourceGraph/graph";
+import type { WikitextSourceSpan } from "../core/source/types";
+import type { SourceGraphBuilder } from "../core/source/graph";
 import type { InvocationDraft } from "./evaluate";
-import type { WikitextOutput, WikitextOutputMark } from "../ast/sourceGraph/output";
+import type { WikitextOutput, WikitextOutputMark } from "../core/source/output";
 
 /** 把输出片段装配为展开源码，并记录片段关系与出现位置。 */
 export function assemble(

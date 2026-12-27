@@ -87,7 +87,7 @@ The root `Wikitext` entry handles the default render path. `/expand` adds option
 | --------------------- | ------------------------------------------------------------------------ |
 | `react-wikitext`      | Source component `Wikitext` and view component `WikitextView`             |
 | `react-wikitext/view` | Render a prepared snapshot without loading a parser                     |
-| Other subpaths        | `/parse`, `/ast`, `/hast`, `/expand`, `/preview`, `/worker`, `/unified`, `/configs`, `/devtools`, and styles: see [Entry points](https://react-wikitext.pages.dev/api/) |
+| Other subpaths        | `/parse`, `/ast`, `/query`, `/hast`, `/expand`, `/preview`, `/worker`, `/unified`, `/configs`, `/devtools`, and styles: see [Entry points](https://react-wikitext.pages.dev/api/) |
 
 The root entry is the main entry. Hosts that prepare documents on the server, parse in a worker, or only render should use `react-wikitext/view`, which does not load the default parser. `/unified` provides a fixed-order plugin integration, not the full unified `Processor` lifecycle. See [Entry points](https://react-wikitext.pages.dev/api/) for the public types and exports of each subpath.
 

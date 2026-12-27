@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { flattenNodes, type WikitextRoot } from "@/ast";
-import { prepareWikitext } from "@/hast";
-import { decodeLinkTarget } from "@/shared/url";
-import { WikitextView } from "@/view";
+import { flattenNodes, type WikitextRoot } from "react-wikitext/ast";
+import { prepareWikitext } from "react-wikitext/hast";
+import { decodeLinkTarget } from "@/core/url";
+import { WikitextView } from "react-wikitext/view";
 import fixtures from "../fixtures/mediawiki/cases.json";
 import htmlFixtures from "../fixtures/mediawiki/html-containers.json";
 import { checkEvidence, checkSuites, type Evidence } from "../fixtures/mediawiki/recording";

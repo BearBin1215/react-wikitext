@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { flattenNodes } from "react-wikitext/ast";
+import { flattenNodes } from "react-wikitext/query";
 import { MEDIAWIKI_CONFIG } from "react-wikitext/configs";
 import { createTemplateTableProvider, createWikitextCompiler } from "react-wikitext/expand";
 import { createWikiparser, parseWikitext } from "react-wikitext/parse";

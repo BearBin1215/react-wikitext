@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { mapSourceSpan, restoreWikitextSnapshot, serializeWikitextSnapshot } from "@/ast";
+import {
+  mapSourceSpan,
+  restoreWikitextSnapshot,
+  serializeWikitextSnapshot,
+} from "react-wikitext/ast";
 import { compileWikitext } from "../helpers/expand";
 
 describe("generated line endings", () => {

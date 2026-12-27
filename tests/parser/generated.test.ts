@@ -8,8 +8,8 @@ import {
   serializeWikitextSnapshot,
   type WikitextPoint,
   type WikitextSyntaxNode,
-} from "@/ast";
-import { createWikiparser, WikitextParseError } from "@/parse";
+} from "react-wikitext/ast";
+import { createWikiparser, WikitextParseError } from "react-wikitext/parse";
 import { compileWikitext } from "../helpers/expand";
 
 const parser = createWikiparser();

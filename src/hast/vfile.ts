@@ -1,7 +1,8 @@
 import type { Point } from "unist";
 import type { VFile } from "vfile";
-import type { WikitextDiagnostic, WikitextParsedSnapshot } from "../ast/model";
-import { createLineIndex, type LineIndex } from "../ast/position";
+import type { WikitextDiagnostic } from "../core/diagnostic";
+import type { WikitextParsedSnapshot } from "../snapshots/parsed";
+import { createLineIndex, type LineIndex } from "../core/source/position";
 
 type FileMessage = VFile["messages"][number];
 

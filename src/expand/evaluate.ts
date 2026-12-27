@@ -1,7 +1,8 @@
 import { decodeHTMLStrict } from "entities";
-import { WikitextExpandError, type WikitextExpandErrorCode } from "../ast/errors";
-import type { WikitextDiagnostic, WikitextSyntaxNode, WikitextSyntaxRoot } from "../ast/model";
-import { sourceGraphOverflow } from "../ast/sourceGraph/graph";
+import { WikitextExpandError, type WikitextExpandErrorCode } from "../core/errors";
+import type { WikitextDiagnostic } from "../core/diagnostic";
+import type { WikitextSyntaxNode, WikitextSyntaxRoot } from "../syntax/model";
+import { sourceGraphOverflow } from "../core/source/graph";
 import {
   OutputBuffer,
   EMPTY_OUTPUT,
@@ -11,19 +12,19 @@ import {
   tagInvocation,
   trimOutput,
   type WikitextOutput,
-} from "../ast/sourceGraph/output";
+} from "../core/source/output";
 import type {
   WikitextInvocationKind,
   WikitextInvocationStatus,
   WikitextSourceId,
   WikitextSourceSpan,
   WikitextTextSource,
-} from "../ast/sourceGraph/types";
+} from "../core/source/types";
 import { TAG_NAME } from "../lexical/tags";
-import { stripComments } from "../shared/comments";
-import { trimParameterName } from "../shared/template";
+import { stripComments } from "../lexical/comments";
+import { trimParameterName } from "../lexical/template";
 import { ArgumentKeys, type ArgumentKey } from "./argumentKey";
-import { isBlankAscii, trimAscii } from "../shared/whitespace";
+import { isBlankAscii, trimAscii } from "../core/whitespace";
 import { evaluateExpression } from "./expression";
 import {
   codePointLength,

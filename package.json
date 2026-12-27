@@ -115,6 +115,16 @@
         "default": "./dist/preview.cjs"
       }
     },
+    "./query": {
+      "import": {
+        "types": "./dist/query.d.ts",
+        "default": "./dist/query.js"
+      },
+      "require": {
+        "types": "./dist/query.d.cts",
+        "default": "./dist/query.cjs"
+      }
+    },
     "./unified": {
       "import": {
         "types": "./dist/unified.d.ts",
@@ -174,13 +184,14 @@
     "test:fast": "vitest run --tagsFilter \"!slow\"",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "test:dist": "pnpm build && node tests/consumer/check-cjs-externals.mjs && node tests/consumer/dist.test.mjs && node tests/consumer/dist.test.cjs && node tests/consumer/isolate-view.cjs && node tests/consumer/isolate-parse.cjs && node tests/consumer/isolate-expand.cjs && node tests/consumer/isolate-preview.cjs && node tests/consumer/isolate-worker.cjs && node tests/consumer/isolate-ast.cjs && node tests/consumer/isolate-hast.cjs && node tests/consumer/isolate-unified.cjs && node tests/consumer/isolate-devtools.cjs",
+    "test:dist": "pnpm build && node tests/consumer/check-cjs-externals.mjs && node tests/consumer/dist.test.mjs && node tests/consumer/dist.test.cjs && node --test \"tests/consumer/isolate-*.{cjs,mjs}\"",
     "test:types:consumer": "tsc -p tests/consumer/types/tsconfig.node16.json && tsc -p tests/consumer/types/tsconfig.bundler.json",
     "test:vite": "vite build --config tests/consumer/vite/vite.config.mjs && node tests/consumer/vite/check.mjs",
     "test:webpack": "webpack --config tests/consumer/webpack/webpack.config.mjs && node tests/consumer/webpack/check.mjs",
     "test:view-only": "node tests/consumer/view-only/generate.mjs && vite build --config tests/consumer/view-only/vite.config.mjs && node tests/consumer/view-only/check.mjs",
     "test:view-only:webpack": "node tests/consumer/view-only/generate.mjs && webpack --config tests/consumer/view-only/webpack.config.mjs && node tests/consumer/view-only/check-webpack.mjs",
-    "test:consumer": "pnpm test:dist && pnpm test:types:consumer && pnpm test:vite && pnpm test:webpack && pnpm test:view-only && pnpm test:view-only:webpack",
+    "test:size": "node tests/consumer/entry-size.mjs",
+    "test:consumer": "pnpm test:dist && pnpm test:size && pnpm test:types:consumer && pnpm test:vite && pnpm test:webpack && pnpm test:view-only && pnpm test:view-only:webpack",
     "test:consumer:browser": "pnpm test:consumer && playwright test --config playwright.consumer.config.ts --grep \"@consumer\"",
     "test:a11y:build": "vite build --config tests/consumer/a11y/vite.config.mjs",
     "test:a11y": "pnpm build && pnpm test:a11y:build && playwright test --config playwright.consumer.config.ts --grep \"@a11y\"",

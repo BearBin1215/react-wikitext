@@ -7,7 +7,7 @@ description: Inspect parse and render snapshots with AstTree and NodeInspector.
 
 Use `/devtools` only when inspecting parse or preparation results during development. `AstTree` renders an expandable, searchable, keyboard-navigable semantic tree or source syntax tree, and `NodeInspector` shows node fields, attributes, and source. Both components read snapshots without mutating nodes and do not participate in production rendering.
 
-Use them to inspect parse results, plugin output, and source ranges, not to build end-user pages. The entry loads React and `/ast` query helpers, but not the parser, the preparation stage, or `WikitextView`.
+Use them to inspect parse results, plugin output, and source ranges, not to build end-user pages.
 
 ## Quick start
 
@@ -193,7 +193,7 @@ The default objects are frozen. Create a new object to extend them; do not mutat
 
 ## Boundaries
 
-- `/devtools` loads React and `/ast`. It does not load the parser, `/hast`, or `/view`.
+- `/devtools` loads React and AST query helpers. It does not load the parser, `/hast`, or `/view`.
 - Built entry points carry a `"use client"` directive; the components run only in Client Components.
 - The debug components are outside the rendering pipeline and do not run plugins, resolvers, or sanitization. Nodes come from trusted snapshots and render as React elements and text, never through `dangerouslySetInnerHTML`.
 - The components do not edit source or synchronize an editor. Hosts connect an editor through `onSelect`, node ranges, and the selection restore helpers.

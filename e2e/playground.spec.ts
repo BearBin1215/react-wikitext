@@ -35,7 +35,7 @@ test("loads the default source through the worker without external requests", as
   await expect(app(page)).toHaveAttribute("data-source-id", "basic");
   await expect(app(page)).toHaveAttribute("data-worker", "true");
   await expect(app(page)).toHaveAttribute("data-config", "mediawiki");
-  await expect(app(page)).toHaveAttribute("data-mode", "source");
+  await expect(app(page)).toHaveAttribute("data-mode", test.info().config.metadata.playgroundMode);
   await expect(page.getByTestId("pg-status")).toContainText("Worker");
   await expect(page.locator(".wikitext-tree")).toContainText("root");
   expect(Number(await app(page).getAttribute("data-node-count"))).toBeGreaterThan(0);
@@ -268,7 +268,7 @@ test("shows diagnostics and reparses with another parser config", async ({ page 
   await expect(diagnostics).toContainText(parserPackage.version);
   await expect(diagnostics).toContainText("Web Worker");
   await expect(diagnostics).toContainText("mediawiki");
-  await expect(diagnostics).toContainText("source");
+  await expect(diagnostics).toContainText(test.info().config.metadata.playgroundMode);
 
   await page.getByLabel("配置").selectOption("minimum");
   await expect(app(page)).toHaveAttribute("data-config", "minimum");

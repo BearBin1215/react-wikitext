@@ -1,4 +1,4 @@
-import { WikitextParseError } from "@/ast/errors";
+import { WikitextParseError } from "@/core/errors";
 import {
   createTemplateTableProvider,
   createWikitextCompiler,
@@ -7,8 +7,8 @@ import {
   type WikitextTemplateGetter,
   type WikitextTemplateProvider,
   type WikitextTemplateTable,
-} from "@/expand";
-import { createWikiparser, type WikitextParser } from "@/parse";
+} from "react-wikitext/expand";
+import { createWikiparser, type WikitextParser } from "react-wikitext/parse";
 
 export interface TestCompileOptions
   extends

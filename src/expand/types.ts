@@ -1,6 +1,6 @@
-import type { WikitextCompilation } from "../ast/model";
-import type { WikitextStageSink } from "../instrumentation";
-import type { WikitextParseOptions, WikitextParser } from "../parse/types";
+import type { WikitextCompilation } from "../snapshots/compilation";
+import type { WikitextStageSink } from "../core/instrumentation";
+import type { WikitextParseOptions, WikitextParser } from "../parser/types";
 import type { WikitextCacheStats } from "./cache";
 import type { WikitextTemplateProvider } from "./provider";
 

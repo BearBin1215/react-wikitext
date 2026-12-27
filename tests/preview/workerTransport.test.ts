@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { createWikiparser } from "@/parse";
-import { prepareWikitext, serializeWikitextRenderSnapshot } from "@/hast";
-import { createWikitextWorkerExecutor } from "@/preview";
-import type { WikitextWorkerLike, WikitextWorkerRequest } from "@/worker";
+import { createWikiparser } from "react-wikitext/parse";
+import { prepareWikitext, serializeWikitextRenderSnapshot } from "react-wikitext/hast";
+import { createWikitextWorkerExecutor } from "react-wikitext/preview";
+import type { WikitextWorkerLike, WikitextWorkerRequest } from "react-wikitext/worker";
 
 const parser = createWikiparser();
 const snapshots = ["first", "second"].map((text) =>

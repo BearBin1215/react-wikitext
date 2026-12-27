@@ -1,50 +1,30 @@
 import type { Root } from "hast";
-import { cloneTreeData } from "../ast/clone";
-import { isDiagnosticList } from "../ast/diagnostic";
-import { WikitextError } from "../ast/errors";
+import { cloneTreeData } from "../core/clone";
+import { isDiagnosticList } from "../core/diagnostic";
+import { WikitextError } from "../core/errors";
 import { enableQueryCache } from "../ast/nodeIndex";
-import { isSnapshotMeta } from "../ast/validateMeta";
-import { validateSourceGraph } from "../ast/sourceGraph/validate";
-import { validateSemanticTree } from "../ast/validateSemantic";
-import type { WikitextSourceGraph } from "../ast/sourceGraph/types";
+import { isSnapshotMeta } from "../snapshots/validateMeta";
+import { validateSourceGraph } from "../core/source/validate";
+import { validateSemanticTree } from "../ast/validate";
 import { hastBudgetViolation } from "./budget";
 import { finalizeHast } from "./finalize";
 import { sanitizeHast } from "./sanitize";
 import { TOC_AUTO_MIN_HEADINGS } from "./toc";
+import { AST_SCHEMA_VERSION } from "../ast/model";
 import {
-  AST_SCHEMA_VERSION,
   RENDER_SCHEMA_VERSION,
-  type WikitextDiagnostic,
   type WikitextHeadingIdStrategy,
-  type WikitextHeadingInfo,
+  type SerializedWikitextRenderSnapshot,
   type WikitextRenderSnapshot,
   type WikitextRenderMeta,
   type WikitextResolvedPolicy,
-  type WikitextRoot,
-} from "../ast/model";
-import { REFERENCE_LABEL_DEFAULTS, WIKITEXT_LABEL_KEYS, type WikitextLabels } from "../ast/labels";
-import { isRecord, isStringArray } from "../shared/guards";
-
-/**
- * 可序列化的渲染快照，带有 schema 版本。
- *
- * 字段与 {@link WikitextRenderSnapshot} 一一对应，仅把身份字段放宽为字符串。
- */
-export interface SerializedWikitextRenderSnapshot {
-  readonly kind: "render";
-  readonly astSchemaVersion: typeof AST_SCHEMA_VERSION;
-  readonly renderSchemaVersion: typeof RENDER_SCHEMA_VERSION;
-  readonly id: string;
-  readonly activeSourceId: string;
-  readonly graph: WikitextSourceGraph;
-  readonly source: string;
-  readonly ast: WikitextRoot;
-  readonly hast: Root;
-  /** 派生数据：恢复时会按 HAST 重新计算，写入是为了便于检查。 */
-  readonly headings: readonly WikitextHeadingInfo[];
-  readonly meta: WikitextRenderMeta;
-  readonly diagnostics: readonly WikitextDiagnostic[];
-}
+} from "../snapshots/render";
+import {
+  REFERENCE_LABEL_DEFAULTS,
+  WIKITEXT_LABEL_KEYS,
+  type WikitextLabels,
+} from "../snapshots/labels";
+import { isRecord, isStringArray } from "../core/guards";
 
 /**
  * 给渲染快照补上 schema 版本，并返回与输入分离的深拷贝。

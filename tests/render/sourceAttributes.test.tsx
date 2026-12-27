@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { WikitextView } from "@/view";
+import { WikitextView } from "react-wikitext/view";
 import { prepare } from "../helpers/parse";
 
 function attributeOf(html: string, tag: string, name: string): string | undefined {

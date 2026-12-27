@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createMediaWikiConfig } from "@/configs";
-import { createWikiparser, createWikitextParser, type WikitextParser } from "@/parse";
+import { createMediaWikiConfig } from "react-wikitext/configs";
+import { createWikiparser, createWikitextParser, type WikitextParser } from "react-wikitext/parse";
 import { compileWikitext } from "../helpers/expand";
 
 function createAdapterParser(extensionTags?: string[]) {

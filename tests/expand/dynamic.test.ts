@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createWikiparser } from "@/parse";
+import { createWikiparser } from "react-wikitext/parse";
 import { compileWikitext, templateProvider } from "../helpers/expand";
 
 async function expand(text: string, templates: Record<string, string> = {}) {

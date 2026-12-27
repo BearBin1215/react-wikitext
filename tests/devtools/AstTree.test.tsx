@@ -1,8 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useLayoutEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { flattenNodes } from "@/ast";
-import { AstTree } from "@/devtools";
+import { flattenNodes } from "react-wikitext/query";
+import { AstTree } from "react-wikitext/devtools";
 import { parse, prepare } from "../helpers/parse";
 
 const scrollDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");

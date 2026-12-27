@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { getSpanText } from "@/ast";
+import { getSpanText } from "react-wikitext/query";
 import { evaluateExpression } from "@/expand/expression";
 import { compileWikitext, type TestCompileOptions, templateProvider } from "../helpers/expand";
 

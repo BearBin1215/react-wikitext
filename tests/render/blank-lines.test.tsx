@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getSourceText } from "@/ast";
+import { getSourceText } from "react-wikitext/ast";
 import { parse, renderedParagraphs, renderView } from "../helpers/parse";
 
 describe("blank lines and line breaks", () => {

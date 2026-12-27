@@ -5,9 +5,9 @@ import {
   prepareWikitext,
   restoreWikitextRenderSnapshot,
   serializeWikitextRenderSnapshot,
-} from "@/hast";
-import { WikitextFragment, WikitextView } from "@/view";
-import { restoreWikitextSnapshot, serializeWikitextSnapshot } from "@/ast";
+} from "react-wikitext/hast";
+import { WikitextFragment, WikitextView } from "react-wikitext/view";
+import { restoreWikitextSnapshot, serializeWikitextSnapshot } from "react-wikitext/ast";
 import { ZH_CONFIG } from "../helpers/configs";
 import { parse, renderedParagraphs, renderViewWithConfig } from "../helpers/parse";
 import { expectStableHydration } from "../helpers/hydration";

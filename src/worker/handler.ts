@@ -1,9 +1,9 @@
-import { WikitextError } from "../ast/errors";
+import { WikitextError } from "../core/errors";
 import type { WikitextCompiler } from "../expand/types";
 import { prepareWikitext } from "../hast/prepare";
 import { serializeWikitextRenderSnapshot } from "../hast/serialize";
 import type { WikitextPrepareOptions } from "../hast/types";
-import { isRecord } from "../shared/guards";
+import { isRecord } from "../core/guards";
 import type {
   WikitextWorkerErrorPayload,
   WikitextWorkerRequest,
