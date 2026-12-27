@@ -1,8 +1,33 @@
 {
   "generator": "MediaWiki 1.43.11",
   "lang": "zh",
+  "engine": "php",
+  "pageName": "Demo",
+  "skin": "vector-2022",
   "headingDom": "modern",
+  "general": {
+    "scriptpath": "/w",
+    "articlepath": "/w/index.php/$1",
+    "case": "first-letter",
+    "langconversion": true,
+    "citeresponsivereferences": true
+  },
+  "extensions": {
+    "Vector": "1.0.0",
+    "Cite": null,
+    "ParserFunctions": "1.6.1",
+    "Poem": null
+  },
+  "checks": {
+    "expand-links": ["expanded", "links"],
+    "category-sort": ["categories"],
+    "file-missing": ["images"]
+  },
   "cases": {
+    "link-self": "[[Demo]]",
+    "expand-links": "{{#if:yes|[[Target page#Section|Chosen]]|[[Unchosen]]}}",
+    "category-sort": "Before\n[[Category:Example category|Sort key]]",
+    "file-missing": "[[File:Absent image.png]]",
     "paragraph-blank-3": "a\n\n\nb",
     "paragraph-blank-4": "a\n\n\n\nb",
     "paragraph-comment-line": "a\n<!--c-->\nb",
