@@ -50,7 +50,7 @@ Comments do not interrupt colon indentation, so `{|` can start a table after tha
 | `[[Page]]`                    | Render      | Non-navigable `<span class="wikitext-link">`      | Becomes `<a>` when `resolveLink` returns `href`                            |
 | `[[Page\|label]]`             | Render      | Same, label is `label`                            | Namespace prefixes follow the parse result                                 |
 | `[[#H\|jump]]`                | Render      | Link to heading `H` in this view                  | Works without `pageName`. Override with `resolveLink`.                     |
-| `[https://example.com label]` | Render      | `<a>` with `rel` and `target`                     | Only `http:`, `https:`, `mailto:`                                          |
+| `[https://example.com label]` | Render      | `<a rel="nofollow">`                              | Only `http:`, `https:`, `mailto:`                                          |
 | Bare `https://…`              | Render      | `<a>` labelled with the URL                       |                                                                            |
 | `[https://example.com]`       | Render      | `<a>` labelled `[N]`                              | Numbering is independent of references                                     |
 | `[[File:…]]`                  | Placeholder | `<span>` or `<figure>` placeholder                | `<img>` only after `resolveImage`                                          |
@@ -98,51 +98,8 @@ Magic words inside templates, functions, and arguments do not affect TOC or cate
 | ---------------------- | ------------------------------------------------------------------------------------------------------------- |
 | Table of contents      | `toc` adjusts the threshold; `__TOC__` sets the position and `__FORCETOC__` forces; both override `__NOTOC__` |
 | Reference section      | `<references/>` outputs the group's current batch; remaining notes follow the body, before categories         |
-| Categories             | Collected into `div#catlinks.catlinks` at the end                                                             |
+| Categories             | Collected in `div.catlinks` at the end of the page. Its ID has an instance prefix by default.                 |
 | Redirect               | First-line `#REDIRECT` renders a banner and skips the body                                                    |
 | Unknown semantic nodes | Source card plus a diagnostic; the page keeps rendering                                                       |
 
-## Combined example
-
-The source below configures no resolvers and covers text, lists, a table, a reference, the default placeholders, a blocked address, and a degraded structure:
-
-```tsx preview
-import { Wikitext } from "react-wikitext";
-import "react-wikitext/styles.css";
-
-const source = `== Text and lists ==
-'''Bold''', ''italic'', and an [[internal link|internal link]] keep their structure.
-
-* First item
-* Second item
-
-== Table and reference ==
-{| class="wikitable"
-|-
-! Column A !! Column B
-|-
-| Cell || Content<ref>Example reference</ref>
-|}
-
-{{Infobox|title=Template placeholder}}
-[[File:Example.png|thumb|File placeholder]]
-
-[javascript:alert(1) blocked address]
-
-<chem>Example formula</chem>`;
-
-export default function Demo() {
-  return <Wikitext className="wikitext-theme" source={source} lang="en" />;
-}
-```
-
-Use the tables to look up a construct; use the example to check the overall output.
-
-## Verifying behavior
-
-1. Inspect `snapshot.diagnostics` for `stage` and `code`.
-2. Use `flattenNodes` from `/query` to inspect the semantic tree and compare it with the prepared HAST.
-3. Use `labels` to distinguish "not evaluated", "blocked", and "unknown structure".
-4. This page describes behavior under the default configuration; after upgrading, rely on actual diagnostics and rendering.
-
-See [Rendering behavior](./rendering.mdx) for details and rationale, and [Security model](./security.mdx) for blocking rules.
+See the [combined preview](./rendering.mdx#combined-preview) for an example with several constructs. If your output differs from these tables, check snapshot diagnostics and the [security policy](./security.mdx) with the [troubleshooting guide](./troubleshooting.mdx).

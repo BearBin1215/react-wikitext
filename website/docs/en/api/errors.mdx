@@ -5,10 +5,7 @@ description: Error classes, error codes, diagnostic fields, and handling advice.
 
 # Errors and diagnostics
 
-Errors stop the current call; diagnostics describe content degradation or an isolated issue and usually do not block page rendering. The library separates two kinds of signals:
-
-- **Errors** (`Error`): the current call cannot continue, so it throws; the caller must catch it.
-- **Diagnostics** (`WikitextDiagnostic`): a local problem or degradation recorded on the snapshot; it does not abort rendering.
+Failed calls throw exceptions. Use `code` to handle them. The snapshot records local issues as `WikitextDiagnostic` entries, which usually allow the rest of the page to render.
 
 ## Error classes
 
@@ -63,8 +60,8 @@ All four classes are the same definitions, so `instanceof` works across entries;
 | `TEMPLATE_PARSE_FAILED`     | Expand          | The template source could not be compiled                                                                         |
 | `TEMPLATE_LOOP`             | Expand          | The template body recurses along its lexical ancestor path                                                        |
 | `UNSUPPORTED_CALL`          | Expand          | Unsupported function, Lua, or transclusion modifier                                                               |
-| `UNRESOLVED_DEPENDENCY`     | Expand          | Demand rounds do not converge or an argument cannot resolve                                                       |
-| `EXPANSION_BUDGET_EXCEEDED` | Expand          | Invocation or template count exceeds the budget                                                                   |
+| `UNRESOLVED_DEPENDENCY`     | Expand          | A template name, parameter name or function depends on an unresolved call                                         |
+| `EXPANSION_BUDGET_EXCEEDED` | Expand          | Evaluation depth, call count, template count or cumulative expansion length exceeds its budget                    |
 | `EXPANSION_TOO_LARGE`       | Expand          | Template source bytes, expanded text, or preserved text exceeds its limit                                         |
 | `FINAL_PARSE_FAILED`        | Expand          | Expanded source cannot be parsed again (`failureMode: "throw"`)                                                   |
 | `SOURCE_GRAPH_TOO_LARGE`    | Expand          | Source, segment, or call record limit exceeded in the graph, or too many intermediate output segments             |
@@ -81,14 +78,10 @@ The default `failureMode: "preserve"` keeps failed calls and records diagnostics
 import { WikitextParseError } from "react-wikitext/parse";
 
 try {
-  const parsed = parser.parse(source, { pageName: "Example" });
-  return parsed;
+  return parser.parse(source, { pageName: "Example" });
 } catch (error) {
-  if (error instanceof WikitextParseError) {
-    if (error.code === "SOURCE_TOO_LONG") {
-      return loadSourceInPages(source);
-    }
-    throw error;
+  if (error instanceof WikitextParseError && error.code === "SOURCE_TOO_LONG") {
+    return loadSourceInPages(source);
   }
   throw error;
 }

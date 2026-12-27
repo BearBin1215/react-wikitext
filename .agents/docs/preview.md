@@ -40,4 +40,6 @@
 
 同一页面更新后，[选中恢复](../../src/devtools/selection.ts)按树类别、节点类型和区间寻找匹配项。位置接近只能帮助恢复界面状态，无法证明两次编辑中的节点具有相同身份。涉及模板展开时需区分原文、展开结果及失败尝试，见[源码定位](./snapshots.md)。
 
-新增选项时检查[会话持久化](../../playground/src/session/persistence.ts)和[复现导出](../../playground/src/harness/repro.ts)能否还原同一场景。布局样式限定在 `.pg-*` 范围内。验收台可以读取共享测试语料，使用库功能时只能从公开入口导入。用[导入检查](../../tests/playground/imports.test.ts)验证依赖边界，用[浏览器用例](../../e2e/playground.spec.ts)验证交互。
+[场景预设](../../playground/src/catalog/sources.ts)决定控件和初始值。切换场景时仅重置[场景级选项](../../playground/src/state/options.ts)。复现链接中显式指定的值优先于预设，包括关闭组件和清空源码上限。新增选项时检查[会话持久化](../../playground/src/session/persistence.ts)与[复现导出](../../playground/src/harness/repro.ts)，验证重置后刷新仍能还原同一场景。
+
+布局样式限定在 `.pg-*` 范围内。验收台可以读取共享测试语料，使用库功能时只能从公开入口导入。用[导入检查](../../tests/playground/imports.test.ts)验证依赖边界，用[浏览器用例](../../e2e/playground.spec.ts)验证交互。

@@ -5,24 +5,11 @@ description: Documentation versus published versions, runtime compatibility, par
 
 # Status and Compatibility
 
-This page collects version status, runtime requirements, parser configuration, and schema versions. Check it before adopting or upgrading.
-
 ## Version status
 
-| Item          | Current state                                                                                             |
-| ------------- | --------------------------------------------------------------------------------------------------------- |
-| Install       | npm package                                                                                               |
-| Stability     | 0.x releases follow semantic versioning; minor versions may break public APIs                             |
-| Changelog     | [GitHub Releases](https://github.com/BearBin1215/react-wikitext/releases)                                 |
-| Documentation | [react-wikitext.pages.dev](https://react-wikitext.pages.dev); tracks the main branch, no version switcher |
+This site tracks the main branch and may include unreleased features. Run `npm view react-wikitext version engines` to check the default npm version and runtime requirements. For an existing project, check the lockfile and installed package metadata. Older documentation is available under the corresponding GitHub tags.
 
-Installation is covered in [Quick start](../guide/quick-start.mdx).
-
-:::note Documentation version
-This site describes the main branch and may include unreleased changes. Run `npm view react-wikitext version engines dependencies` to check the version installed by default from npm and its runtime requirements. For an existing project, use its lockfile and the metadata of the installed package. Documentation sources for older versions are available under the corresponding GitHub version tags.
-:::
-
-For behavior changes and migration steps by version, see the [Upgrade guide](./migrations.mdx).
+See [Quick start](../guide/quick-start.mdx) for installation, [GitHub Releases](https://github.com/BearBin1215/react-wikitext/releases) for release notes, and the [Upgrade guide](./migrations.mdx) for migration steps.
 
 ## Runtime compatibility
 
@@ -36,18 +23,11 @@ For behavior changes and migration steps by version, see the [Upgrade guide](./m
 | Browsers             | Output targets ES2022; IE and older browsers are unsupported          |
 | Runtime dependencies | No Wikimedia, font CDN, or external API dependency                    |
 
-The `engines.node` field in `package.json` supports 22.x from 22.13 onward and releases from 24.11 onward. Check the installation environment against that range when using `engine-strict`.
-
-The published package contains `dist/`, `NOTICE`, and `THIRD_PARTY_LICENSES`; npm also includes the README and LICENSE. See the [contributing guide](./contributing.mdx) for building from source.
+In React Server Components projects, check [Entry points](../api/index.mdx#public-subpaths) for parser and React dependencies. See [Server rendering and frameworks](../guide/server-rendering.mdx) for server preparation and hydration.
 
 ## Parser and site configuration
 
-| Item                | Value                                            |
-| ------------------- | ------------------------------------------------ |
-| Parser              | Built-in parser, versioned with `react-wikitext` |
-| Default site config | `MEDIAWIKI_CONFIG`, customizable per site        |
-
-Upgrading the parser changes AST shape, source ranges, and the rendering baseline. Re-run rendering and security review.
+The built-in parser shares the `react-wikitext` version and uses [`MEDIAWIKI_CONFIG`](../api/configs.mdx) by default. Changing parsers or site settings can affect the semantic tree, source ranges, and rendered output.
 
 ## Schema versions
 
@@ -59,34 +39,15 @@ Upgrading the parser changes AST shape, source ranges, and the rendering baselin
 | `COMPILATION_SCHEMA_VERSION` | `1`   | Compilation        |
 | `SOURCE_GRAPH_VERSION`       | `1`   | Source graph       |
 
-Parse and render snapshots both contain a semantic AST, and a compilation contains a parse snapshot. Include all applicable schema versions in cache keys. Restore functions reject snapshots with mismatched versions. Follow the [upgrade guide](./migrations.mdx) to rebuild affected caches.
+Each schema is versioned independently. Both parse and render snapshots include the semantic AST. Compilations also contain a parse snapshot. A mismatch in any applicable version causes restoration to fail with `INVALID_DOCUMENT`. Parser upgrades can affect content even when the schemas stay the same. Include the package and applicable schema versions in [cache keys](../guide/performance.mdx#caching).
+
+If a render snapshot expires, prepare it again from a supported parse snapshot. If the parse snapshot also expires, parse the original source again with its `pageName` and site configuration. Verify rendering and restoration in your application after upgrading.
 
 ## Version and compatibility policy
 
-- During 0.x, breaking public changes move to a new minor series; compatible fixes stay in the current minor series.
-- From 1.x, published subpaths, exports, parameter meanings, and existing discriminated-union members remain compatible. Removing or renaming exports, narrowing types, changing field meaning, or making promised official snapshots unrestorable are breaking changes. New union members still require checking exhaustive consumers.
-- The schemas are maintained independently and only increment when structure or interpretation changes. A parser upgrade does not automatically bump them, but it does require snapshot and rendering regression tests.
-- The HAST node budget is fixed. When a semantic wiki table exceeds it, filler-cell degradation does not change the schema and remains restorable within the same major version. See [Rendering behavior](../guide/rendering.mdx#syntax-output) for the degradation rules.
-- Within 1.x, official snapshots from the same major version with matching applicable schemas, produced normally by the library and coming from the trusted boundary, are accepted. Snapshots from other majors, unknown schemas, or third-party data are not promised.
-- Render snapshots are a rebuildable cache: when a render snapshot is invalid but the AST is still supported, prepare again; when the AST is also unsupported, reparse the retained source with its `pageName` and parser config.
-- Cache keys should include the package version, schemas, parser/config, source, `pageName`, and the policy, labels, resolver, plugin, and template-data versions that affect preparation. Functions themselves cannot be written into a cache key.
-- Custom semantic nodes and plugin-private data are owned by the host; the library does not guarantee migration.
-
-  0.x has no cross-minor compatibility baseline: snapshot restore, explicit rejection, and rebuild behavior follow the rules on this page.
-
-## Styling and security baseline
-
-- Styles live in `react-wikitext/styles.css` and must be imported explicitly; there are no global element styles.
-- Apart from the fixed `display:none` on the TOC toggle checkbox, inline styles keep only whitelisted layout and appearance declarations; values using `url()`, `expression()`, or `!important` are dropped whole and reported as diagnostics. There is no `eval` dependency; under strict CSP, allow `style-src` as needed for them to apply.
-- No `dangerouslySetInnerHTML`; the final HAST comes from the sanitizer and wiki policy.
-- Images are not loaded by default; only authorized URLs (from a resolver, or an explicitly enabled plugin-image policy) become `<img>`.
-- React entries run only in Client Components; see [Entry points](../api/index.mdx#public-subpaths) for loading boundaries and [How it works](../guide/concepts.mdx#entry-boundaries) for the `"use client"` boundary.
-
-See [Security model](../guide/security.mdx) and [Rendering behavior](../guide/rendering.mdx) for the full boundaries.
-
-## Verifying compatibility
-
-After upgrading this library, React, or the bundler config, revalidate rendering and snapshot restore in your application; maintainers follow the checks in [`CONTRIBUTING.md`](https://github.com/BearBin1215/react-wikitext/blob/main/CONTRIBUTING.md).
+- During 0.x, minor releases may introduce breaking changes. Patch releases contain compatible fixes. Snapshot compatibility across minor releases is not guaranteed.
+- From 1.x, published subpaths, exports, parameter meanings, and existing discriminated-union members remain compatible. Removing or renaming exports, narrowing types, or changing field meanings are breaking changes. Check exhaustive matches when new union members appear.
+- Within 1.x, the library supports restoring trusted snapshots it produced with the same major version and matching applicable schemas. Losing this guarantee is a breaking change. The host manages migrations for custom nodes and private plugin data.
 
 ## License
 

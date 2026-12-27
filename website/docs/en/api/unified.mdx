@@ -5,19 +5,9 @@ description: Combine wikitext parsing, tree plugins, and final sanitization thro
 
 # unified integration `/unified`
 
-This page documents `createWikitextProcessor` options, plugin stages, execution methods, and snapshot access. Use it to reuse plugin compositions; for one-off preparation, `prepareWikitext` is more direct.
+Use `createWikitextProcessor` to reuse plugin combinations or register transformations incrementally. The processor parses the source, runs semantic plugins, converts to HAST, and runs HAST plugins before sanitizing and finalizing the result. For a single preparation, use [`prepareWikitext`](./prepare.mdx).
 
-```ts
-import { createWikitextProcessor, getWikitextSnapshot } from "react-wikitext/unified";
-```
-
-`/unified` loads neither the default parser nor React. It provides a fixed-order integration entry for reusing plugin combinations, registering transforms incrementally, or embedding wikitext processing in an existing unified-style build. The public API is intentionally smaller than a general unified `Processor`.
-
-## Why a processor
-
-Parsing, semantic conversion, and HAST sanitization must run in a fixed order. With a hand-written `unified().use(...)` chain, nothing at runtime prevents a plugin from running after the final sanitize: a later plugin returning a new tree makes the snapshot diverge from the actual output, and in-place mutation can carry unsanitized content into a snapshot marked as finalized.
-
-`createWikitextProcessor` appends the final stage internally, so host plugins always run before sanitization. There is no way — and no need — to place a plugin after finalization. `/unified` does not export separate parse / rehype / finalize plugins. It exposes `useWikitext`, `useHast`, `run`, and `runSync`, with `getWikitextSnapshot` and `getWikitextRenderSnapshot` helpers for reading snapshots from a `VFile`; it does not implement the full unified lifecycle such as `parse`, `stringify`, `process`, `processSync`, `freeze`, or processor derivation.
+`/unified` loads neither React nor the default parser. It supports `useWikitext`, `useHast`, `run` and `runSync`. The general unified methods `parse`, `stringify`, `process`, `processSync`, `freeze` and processor derivation are unavailable.
 
 ## Basic usage
 
@@ -25,21 +15,10 @@ Parsing, semantic conversion, and HAST sanitization must run in a fixed order. W
 import { createWikiparser } from "react-wikitext/parse";
 import { createWikitextProcessor } from "react-wikitext/unified";
 
-const parser = createWikiparser();
-
 const processor = createWikitextProcessor({
-  parser,
-  resolveLink: (request) => {
-    if (request.kind !== "internal") return undefined;
-    if (request.page === undefined && request.fragment !== undefined) return undefined;
-    const page = (request.page ?? request.target).replace(/^:/u, "");
-    const path = encodeURIComponent(page).replace(/%25(?=[0-9a-f]{2})/giu, "%");
-    const fragment = request.fragment ? `#${request.fragment}` : "";
-    return { href: `/wiki/${path}${fragment}` };
-  },
-  headingIdStrategy: "mediawiki",
-  wikitextPlugins: [semanticPlugin], // semantic stage
-  rehypePlugins: [rehypePlugin], // HAST stage, still before sanitization
+  parser: createWikiparser(),
+  wikitextPlugins: [semanticPlugin],
+  rehypePlugins: [rehypePlugin],
 });
 
 const prepared = processor.runSync(source);
@@ -89,39 +68,23 @@ You can register the same plugin factory in both stages with separate options. I
 
 ## Running and errors
 
-```ts
-processor.runSync(source); // sync; async plugins throw ASYNC_PLUGIN_IN_SYNC_PATH
-await processor.run(source); // plugins may return a Promise
-```
+If a plugin returns a promise during `runSync`, the processor throws `ASYNC_PLUGIN_IN_SYNC_PATH`. Use `await processor.run(source)` with asynchronous plugins.
 
 - Plugin errors are wrapped in `WikitextPrepareError` with `code: "PREPARE_FAILED"`, `stage: "prepare"`, and the original error in `cause`.
 - Before conversion, the processor checks the semantic tree for shared node objects, cycles, and node count or depth violations. These raise `PREPARE_FAILED` at the `wikitext` stage. Use a deep copy such as `structuredClone(node)` when duplicating a subtree.
-- The final stage always sanitizes and finalizes; dangerous tags, attributes, and unauthorized images injected by plugins never reach the snapshot.
 
 ## Reading snapshots inside plugins
 
 ```ts
-import { getWikitextSnapshot, getWikitextRenderSnapshot } from "react-wikitext/unified";
+import { getWikitextSnapshot } from "react-wikitext/unified";
 
-processor.useWikitext(() => (tree, file) => {
-  const parsed = getWikitextSnapshot(file); // parse snapshot; read-only for plugins
-  void parsed;
+processor.useWikitext(() => (_tree, file) => {
+  console.log(getWikitextSnapshot(file)?.meta.pageName);
 });
 ```
 
-- `getWikitextSnapshot(file)` returns the parse snapshot for the current run.
+- `getWikitextSnapshot(file)` returns the parse snapshot for this run. Treat it as read-only.
 - `getWikitextRenderSnapshot(file)` returns `undefined` during both plugin stages. If a plugin retains the `file`, you can use it after the run succeeds to read the same render snapshot that the run returned.
-
-## Relation to prepareWikitext
-
-| Scenario                                   | Recommendation                             |
-| ------------------------------------------ | ------------------------------------------ |
-| One-off processing with fixed options      | `prepareWikitext` / `prepareWikitextAsync` |
-| Reusing a plugin composition incrementally | `createWikitextProcessor`                  |
-| Async plugins without running twice        | `processor.run()`                          |
-| Only semantic or only HAST plugins         | The processor's two `use*` methods         |
-
-Both paths produce equivalent render snapshots; the processor differs only in how plugins are registered and how errors are wrapped.
 
 ## Related
 

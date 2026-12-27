@@ -1,4 +1,3 @@
-/* 在内置搜索的 Ctrl K 两个按键之间添加间距 */
 .rp-search-button .rp-search-button__hotkey {
   display: flex;
   gap: 4px;
@@ -12,57 +11,6 @@
   padding: 0 6px;
 }
 
-/* 可运行预览使用的局部样式，避免在预览里注入 style 标签 */
-.recipe-theme {
-  --wikitext-text: #1f2328;
-  --wikitext-muted: #57606a;
-  --wikitext-border: #d0d7de;
-  --wikitext-accent: #0969da;
-  --wikitext-accent-soft: #ddf4ff;
-  --wikitext-placeholder-bg: #f6f8fa;
-  padding: 12px;
-  border: 1px solid #d0d7de;
-  border-radius: 8px;
-  background: #ffffff;
-}
-
-.recipe-theme--dark {
-  --wikitext-text: #e6edf3;
-  --wikitext-muted: #8b949e;
-  --wikitext-border: #30363d;
-  --wikitext-accent: #58a6ff;
-  --wikitext-accent-soft: #172a45;
-  --wikitext-placeholder-bg: #161b22;
-  border-color: #30363d;
-  background: #0d1117;
-}
-
-.recipe-theme + .recipe-theme {
-  margin-top: 12px;
-}
-
-.labels-theme {
-  --wikitext-text: #1f2328;
-  --wikitext-accent: #0969da;
-  --wikitext-border: #d0d7de;
-  --wikitext-placeholder-bg: #f6f8fa;
-  padding: 12px;
-  border: 1px solid var(--wikitext-border);
-  border-radius: 8px;
-}
-
-.article-layout {
-  display: flex;
-  gap: 16px;
-  align-items: flex-start;
-}
-
-.article-layout nav {
-  min-width: 140px;
-  font-size: 14px;
-}
-
-/* 示例预览里的标题只用于演示，不与文档章节争夺层级 */
 .rp-preview .wikitext-view :is(h1, h2, h3, h4, h5, h6) {
   margin: 0.6em 0 0.35em;
   font-size: 1.1em;
@@ -73,7 +21,6 @@
   margin-top: 0;
 }
 
-/* 长表格的斑马纹，便于横向扫行；hover 用更深一档，保留反馈 */
 .rp-table-scroll-container tbody tr:nth-child(even) {
   background: var(--rp-c-bg-soft);
 }

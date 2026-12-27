@@ -11,7 +11,7 @@ description: 将 wiki 链接接入应用路由，并为文件内容配置经过�
 
 未配置时，跨页内链显示为不可导航的文本；外部 HTTP(S) 和 `mailto:` 链接按安全策略渲染，危险地址显示为拦截文本。当前页片段仍可跳转到当前视图的标题。
 
-把 `resolveLink` 放在组件外，避免每次 React 渲染都重新准备文档：
+将 `prepareOptions` 与其中的 `resolveLink` 一起定义在组件外，避免每次渲染都重新准备文档。
 
 ```tsx
 import { Wikitext } from "react-wikitext";
@@ -28,13 +28,15 @@ const resolveLink: WikitextLinkResolver = (request) => {
   return { href: `/wiki/${path}${fragment}`, target: "_self" };
 };
 
+const prepareOptions = { resolveLink };
+
 export function Article({ source }: { source: string }) {
   return (
     <Wikitext
       className="wikitext-theme"
       source={source}
       lang="zh-CN"
-      prepareOptions={{ resolveLink }}
+      prepareOptions={prepareOptions}
     />
   );
 }
@@ -44,7 +46,9 @@ export function Article({ source }: { source: string }) {
 
 需要留意以下默认行为：
 
-- 与解析时 `pageName` 相同的页面按自链接输出，不调用 `resolveLink`；`Special:` 命名空间除外。配置 `capitalLinks: false` 后，`Demo` 和 `demo` 视为不同页面。
+- 自链接按[站点配置](../api/configs.mdx)与 `pageName` 比较，不调用 `resolveLink`。例如在 `Help:Foo` 页面上，`[[help:foo]]` 和 `[[帮助:foo]]` 均指向当前页，`[[帮助:foo%23X]]` 跳到本页片段 `#X`。特殊页仍走普通路由。配置 `capitalLinks: false` 后，`Demo` 和 `demo` 视为不同页面。
+- 普通内链的路由保留命名空间别名与相对写法。解析器已提供规范标题时，可从 `context.node.siteTitle?.name` 读取。重定向和图片 `link=` 指向站内页时也适用。
+- 静态页名最多为 255 个 UTF-8 字节，特殊页最多为 512 个字节。已识别的命名空间前缀和片段不计入长度。超长内链保留为文字。
 - 省略页名的片段（例如 `[[#Section|跳转]]`）传入的请求没有 `page`，并带有 `fragment`。回调返回 `undefined` 时使用当前视图的本地片段。
 - 双括号内链按最外层的第一个 `#` 或 `%23` 分隔页名和片段。自动标签去掉前导冒号。自动标签、链接提示和本地片段只解码外层的一层百分号转义，保留未展开的调用和语言转换规则原文。显式标签保留原有编码。
 - 回调目标保留普通 URL 转义，但完整 HTML 实体会解码一次，包括 `%26amp%3B` 这样的写法。示例中的 `path` 保留已有转义，避免将 `A%20B` 重复编码为 `A%2520B`。
@@ -67,10 +71,9 @@ const source = "[[File:Example.png|thumb|图片说明]] [[File:Diagram.png|thumb
 
 const resolveImage: WikitextImageResolver = (request) => ({
   src: `https://placehold.co/240x120/png?text=${encodeURIComponent(request.name)}`,
-  alt: request.alt ?? request.name,
-  ...(request.width === undefined ? {} : { width: request.width }),
-  ...(request.height === undefined ? {} : { height: request.height }),
 });
+
+const imageOptions = { resolveImage };
 
 export default function Demo() {
   return (
@@ -91,7 +94,7 @@ export default function Demo() {
           className="wikitext-theme"
           source={source}
           lang="zh-CN"
-          prepareOptions={{ resolveImage }}
+          prepareOptions={imageOptions}
         />
       </section>
     </div>

@@ -9,21 +9,7 @@ These examples combine library features for existing applications: follow the ho
 
 ## Follow the host theme
 
-The full theme uses CSS variables for colors. Keep theme state on a host container and map it to variables in CSS; this also works for page-wide dark mode. See [Styles](./customization.mdx#styles) for stylesheet entries and variables.
-
-```css
-.wiki-article {
-  --wikitext-text: #1f2328;
-  --wikitext-accent: #0969da;
-  --wikitext-border: #d0d7de;
-}
-
-.wiki-article[data-theme="dark"] {
-  --wikitext-text: #e6edf3;
-  --wikitext-accent: #4493f8;
-  --wikitext-border: #30363d;
-}
-```
+Set `data-wikitext-theme="dark"` on an ancestor of the view to enable the built-in dark theme. To customize the colors, see [Styles](./customization.mdx#styles).
 
 ```tsx
 import { Wikitext } from "react-wikitext";
@@ -31,7 +17,7 @@ import "react-wikitext/styles.css";
 
 export function Article({ source, theme }: { source: string; theme: "light" | "dark" }) {
   return (
-    <article className="wiki-article" data-theme={theme}>
+    <article data-wikitext-theme={theme}>
       <Wikitext className="wikitext-theme" source={source} lang="en" />
     </article>
   );
@@ -85,7 +71,7 @@ const parser = createWikiparser();
 
 export function Article({ source }: { source: string }) {
   const prepared = useMemo(
-    () => prepareWikitext(parser.parse(source), { headingIdStrategy: "mediawiki" }),
+    () => prepareWikitext(parser.parse(source), { headingIdStrategy: "mediawiki", toc: false }),
     [source],
   );
 
@@ -108,7 +94,7 @@ export function Article({ source }: { source: string }) {
 
 - `mediawiki` uses bare anchors and suits a single view. Use the default `instance` strategy for multiple views to avoid id conflicts.
 - With `instance`, generate fragment links through `useWikitextIds().toHref()` to match the view's prefix.
-- A sidebar TOC does not disable the automatic inline TOC. Hide `.wikitext-toc` with CSS or add `__NOTOC__` to the source.
+- The example sets `toc: false` to disable the inline table of contents. Omit that option to keep both.
 
 ## Report render and prepare errors separately
 

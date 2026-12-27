@@ -50,7 +50,7 @@ description: 按默认输出状态查询 wikitext 语法及其降级条件。
 | `[[Page]]`                    | 渲染 | 不可导航的 `<span class="wikitext-link">` | `resolveLink` 返回 `href` 时变为 `<a>`             |
 | `[[Page\|label]]`             | 渲染 | 同上，标签为 `label`                      | 命名空间前缀按解析结果展示                         |
 | `[[#H\|跳转]]`                | 渲染 | 指向当前视图中标题 `H` 的链接             | 无需设置 `pageName`，可用 `resolveLink` 覆盖       |
-| `[https://example.com label]` | 渲染 | `<a>`，带 `rel` 与 `target`               | 只允许 `http:`、`https:`、`mailto:`                |
+| `[https://example.com label]` | 渲染 | `<a rel="nofollow">`                      | 只允许 `http:`、`https:`、`mailto:`                |
 | 裸外链 `https://…`            | 渲染 | `<a>`，标签为 URL                         |                                                    |
 | `[https://example.com]`       | 渲染 | `<a>`，标签为 `[N]`                       | 编号独立于引用                                     |
 | `[[File:…]]`                  | 占位 | `<span>` 或 `<figure>` 占位               | `resolveImage` 授权后才生成 `<img>`                |
@@ -98,51 +98,8 @@ description: 按默认输出状态查询 wikitext 语法及其降级条件。
 | ------------------ | -------------------------------------------------------------------------------------------- |
 | 目录               | 阈值可通过 `toc` 调整；`__TOC__` 指定位置，`__FORCETOC__` 强制生成，二者均优先于 `__NOTOC__` |
 | 引用区             | `<references/>` 输出该组当前批次；余下脚注位于正文之后、分类底栏之前                         |
-| 分类               | 汇总到文末 `div#catlinks.catlinks`                                                           |
+| 分类               | 汇总到文末 `div.catlinks`，默认 ID 带有实例前缀                                              |
 | 重定向             | 首行 `#REDIRECT` 渲染横幅并跳过正文                                                          |
 | 无法识别的语义节点 | 源码卡片 + 诊断，不中断整页                                                                  |
 
-## 综合示例
-
-以下源码未配置解析回调，涵盖文本、列表、表格、引用、默认占位、被拦截的地址和降级结构：
-
-```tsx preview
-import { Wikitext } from "react-wikitext";
-import "react-wikitext/styles.css";
-
-const source = `== 文本与列表 ==
-'''粗体'''、''斜体'' 与 [[未配置路由的链接]] 都会保留结构。
-
-* 第一项
-* 第二项
-
-== 表格与引用 ==
-{| class="wikitable"
-|-
-! 列 A !! 列 B
-|-
-| 单元格 || 内容<ref>示例引用</ref>
-|}
-
-{{Infobox|title=模板占位}}
-[[File:Example.png|thumb|图片占位]]
-
-[javascript:alert(1) 被拦截的地址]
-
-<chem>示例公式</chem>`;
-
-export default function Demo() {
-  return <Wikitext className="wikitext-theme" source={source} lang="zh-CN" />;
-}
-```
-
-使用表格可查询单项状态；综合示例用于确认这些默认行为在同一页面中的组合结果。
-
-## 如何确认实际行为
-
-1. 检查 `snapshot.diagnostics` 中的 `stage` 与 `code`。
-2. 用 `/query` 的 `flattenNodes` 查看语义树，并与准备结果中的 HAST 对照。
-3. 用 `labels` 区分“未求值”“已拦截”“未知结构”等占位文案。
-4. 本页描述默认配置下的行为。升级版本后，请依据实际诊断与渲染结果确认行为。
-
-行为细节与原因见[渲染行为](./rendering.mdx)；安全相关的拦截规则见[安全模型](./security.mdx)。
+多种语法组合后的输出见[综合预览](./rendering.mdx#综合预览)。若实际结果与表中说明不符，可按[故障排查](./troubleshooting.mdx)检查快照诊断和[安全策略](./security.mdx)。

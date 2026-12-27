@@ -5,8 +5,6 @@ description: 选择源码组件或显式管线，并接入异步插件与自定�
 
 # 基本用法
 
-本页介绍两种接入方式：由源码组件完成常规客户端渲染，或显式调用解析、准备和视图阶段，以便接入服务端、缓存、Worker 或异步插件。阶段与快照的边界见[工作原理](./concepts.mdx)。
-
 ## 选择接入方式
 
 | 需求                    | 接入方式                                                  |
@@ -22,32 +20,16 @@ description: 选择源码组件或显式管线，并接入异步插件与自定�
 import { Wikitext } from "react-wikitext";
 import "react-wikitext/styles.css";
 
+const parseOptions = { pageName: "Example" };
+
 export function Article({ source }: { source: string }) {
   return (
-    <Wikitext
-      className="wikitext-theme"
-      source={source}
-      parseOptions={{ pageName: "Example" }}
-      prepareOptions={{ headingIdStrategy: "instance" }}
-      lang="zh-CN"
-    />
+    <Wikitext className="wikitext-theme" source={source} parseOptions={parseOptions} lang="zh-CN" />
   );
 }
 ```
 
-`Wikitext` 在组件内同步完成以下步骤：
-
-1. 用 `parseWikitext` 或传入的 `parser` 解析源码。
-2. 用 `prepareWikitext` 克隆语义树、运行插件、生成 HAST 并清洗。
-3. 用 `WikitextView` 渲染。
-
-组件使用两个 `useMemo` 分别缓存解析与准备结果：解析阶段依赖 `[parser, source, parseOptions]`，准备阶段依赖解析结果与 `prepareOptions`。只改 `prepareOptions` 不会重新解析；每次渲染都创建新的 `parseOptions` 对象则会触发重新解析。请将选项对象定义在组件外，或使用 `useMemo` 固定其引用。
-
-:::warning 警告
-根入口只走同步准备。`wikitextPlugins` / `rehypePlugins` 中出现异步插件时，`Wikitext` 会抛出 `ASYNC_PLUGIN_IN_SYNC_PATH`。需要异步插件时改用显式管线。
-
-占位、拦截与降级不会让渲染失败：它们以诊断形式写入快照。需要观测这些情况时传 `onPrepared`，读取收到快照的 `diagnostics`；`onError` 只处理解析或准备失败。
-:::
+保持 `parseOptions` 与 `prepareOptions` 的引用稳定，可以复用解析与准备结果。只改 `prepareOptions` 时无需重新解析。用 `onPrepared` 读取快照中的诊断，解析或准备失败时使用 [`onError` 或 `fallback`](../api/react.mdx#错误处理)。
 
 ## 显式管线
 
@@ -61,26 +43,12 @@ const parser = createWikiparser();
 
 export function renderArticle(source: string) {
   const parsed = parser.parse(source, { pageName: "Example" });
-  const prepared = prepareWikitext(parsed, {
-    headingIdStrategy: "instance",
-  });
+  const prepared = prepareWikitext(parsed);
   return <WikitextView className="wikitext-theme" snapshot={prepared} lang="zh-CN" />;
 }
 ```
 
-解析与准备可以在 React 之外完成。`prepareWikitext` 不修改原始解析快照，插件在克隆的语义树上运行。
-
-解析器可以在模块加载时创建一次并复用。配置在创建时固定，更换站点配置需要创建新的解析器：
-
-```ts
-import { createWikiparser } from "react-wikitext/parse";
-import { MEDIAWIKI_CONFIG } from "react-wikitext/configs";
-
-export const parser = createWikiparser({
-  config: MEDIAWIKI_CONFIG,
-  defaults: { pageName: "Example" },
-});
-```
+在模块中创建的解析器可供多次调用复用。更换[站点配置](../api/configs.mdx)时需创建新的解析器。`prepareWikitext` 不修改原始解析快照。
 
 ## 复用准备结果
 
@@ -104,13 +72,9 @@ function Article({ prepared }: { prepared: WikitextRenderSnapshot }) {
 }
 ```
 
-- 解析结果的缓存键至少包含源码、`pageName` 与站点配置。
-- 准备结果的缓存键还应包含解析回调、插件、`policy`、`labels` 与 `headingIdStrategy`。
-- 缓存与失效策略见[性能与预算](./performance.mdx)。
-
 ## 异步插件
 
-同步入口遇到异步插件会抛出错误。需要异步转换时，使用 `prepareWikitextAsync`：
+同步入口遇到异步插件会抛出 `ASYNC_PLUGIN_IN_SYNC_PATH`。需要异步转换时，使用 `prepareWikitextAsync`：
 
 ```tsx
 import { prepareWikitextAsync } from "react-wikitext/hast";

@@ -7,8 +7,6 @@ import { PackageManagerTabs } from "@rspress/core/theme";
 
 # Quick Start
 
-This page covers installation, styles, and a first render with the root `Wikitext` component. When you need to separate parsing from rendering, continue with [Basic usage](./usage.mdx) and [How it works](./concepts.mdx).
-
 ## Requirements
 
 - React `>=18.2 <20` (peer dependency). `react-dom` is an optional peer dependency; install it for server rendering or hydration.
@@ -20,15 +18,9 @@ This site tracks the main branch, so these requirements may change before an npm
 
 <PackageManagerTabs command="install react-wikitext" />
 
-Import the stylesheet once at your application entry:
-
-```ts
-import "react-wikitext/styles.css";
-```
-
 ## Minimal example
 
-The `Wikitext` component from the root entry handles parsing, preparation, and rendering. Import the stylesheet and add `wikitext-theme` to enable the theme:
+The root `Wikitext` component parses, prepares, and renders source. Import `styles.css` once in your application and add `wikitext-theme` to enable the theme.
 
 ```tsx preview
 import { Wikitext } from "react-wikitext";
@@ -45,19 +37,13 @@ export default function Article() {
 }
 ```
 
-`Wikitext` renders a root `div.wikitext-view`. The `wikitext-theme` class explicitly enables the library theme; omit it when using a MediaWiki site's styles. `lang` and `dir` are written to the container for layout and assistive technology.
-
-:::warning
-`Wikitext` and `WikitextView` run only in Client Components; the root entry and `/view` ship a `"use client"` directive. See [server preparation](./server-rendering.mdx) for the server-side path.
-:::
+The root element is `div.wikitext-view`. It receives the `lang` and `dir` attributes. Omit the theme class and stylesheet when using existing MediaWiki styles. In React Server Components projects, use `Wikitext` and `WikitextView` in [client components](./server-rendering.mdx).
 
 ## Default output
 
-By default:
-
 - Headings, paragraphs, bold, italic, lists, definition lists, tables, code blocks, and references render as structured output.
 - Local fragments work by default. See [Links and images](./links-and-images.mdx) to configure routes to other pages and replace file placeholders.
-- Templates, parser functions, and files render explicit placeholders; their content is not inferred.
+- Templates and parser functions display placeholders by default. Enable [template expansion](./templates.mdx) as needed.
 - A table of contents is generated automatically once a page has four headings; categories are collected into a footer.
 - Unknown structures degrade to source cards, so the page continues to render.
 

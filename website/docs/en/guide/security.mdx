@@ -5,8 +5,6 @@ description: Understand wikitext sanitization, image authorization, component tr
 
 # Security Model
 
-This page explains how untrusted wikitext is sanitized into React content, and what your application must handle in components, plugins, routing, media, and snapshot transport. The library validates and sanitizes source-derived HAST; host-provided React components remain trusted code.
-
 ## Which output the library protects
 
 `react-wikitext` does not use `dangerouslySetInnerHTML`. Source is converted to HAST, sanitized, and finalized before React elements are created. Unsafe tags and URLs are not emitted as executable DOM.
@@ -30,13 +28,7 @@ export default function Demo() {
 
 ### Fixed sanitization order
 
-```text
-wikitextPlugins → semantic AST → HAST → rehypePlugins
-    → sanitize (hast-util-sanitize + wiki schema)
-    → finalize (links, images, reference IDs, heading anchors, TOC) → React
-```
-
-Plugins run before final sanitization; inserting nodes cannot bypass it. The `/unified` processor also appends the library's finalization stage after plugins. Preparation clones the semantic tree without changing the original parse snapshot.
+Both `wikitextPlugins` and `rehypePlugins` run before sanitization. The same order applies to plugins registered through `/unified`.
 
 Source HTML attributes are filtered through tag-specific allowlists. Event attributes, `srcdoc`, and source `id` attributes do not reach the DOM; `style` retains only limited layout and appearance declarations. Links with a scheme allow only HTTP(S) and `mailto:`; images allow only HTTP(S), and relative image URLs are disabled by default. Entities are decoded and control characters removed before validation to prevent encoded protocol bypasses.
 
@@ -82,14 +74,6 @@ The defaults target untrusted source. Expanding `extraTags` or reducing `stripTa
 - Inline styles retain only allowlisted declarations, such as color, font, alignment, size, border, and spacing. Declarations containing `url()`, `expression()`, `var()`, `@import`, or `!important` are dropped in full and produce `STYLE_DECLARATION_DROPPED` diagnostics.
 - If a strict CSP forbids inline styles, those declarations will not apply, but they will not execute scripts. The host owns CSP rules for external fonts and styles.
 - For remote images authorized by `resolveImage`, `img-src` must allow the returned URL's host.
-
-## Known boundaries
-
-- This model protects DOM output and URL handling; it does not prevent users from following legitimate external links.
-- Generated structures use library-generated IDs rather than source IDs. Use distinct instance prefixes when mounting multiple views.
-- Custom components can return arbitrary React output and belong to the host's trust boundary.
-- Review rendering and security behavior after upgrading the library or changing parsers.
-- The library does not audit the final page or collect CSP reports. Add those integrations in the host if needed.
 
 ## Checklist
 

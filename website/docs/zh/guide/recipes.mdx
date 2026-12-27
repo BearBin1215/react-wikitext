@@ -9,21 +9,7 @@ description: 通过可复用示例实现主题切换、模板卡片、独立目�
 
 ## 让主题跟随宿主状态
 
-完整主题通过 CSS 变量定色。将状态放在宿主容器上，再用 CSS 将它映射到变量；这也适用于页面级深色模式。变量清单和样式入口见[样式与组件定制](./customization.mdx#样式)。
-
-```css
-.wiki-article {
-  --wikitext-text: #1f2328;
-  --wikitext-accent: #0969da;
-  --wikitext-border: #d0d7de;
-}
-
-.wiki-article[data-theme="dark"] {
-  --wikitext-text: #e6edf3;
-  --wikitext-accent: #4493f8;
-  --wikitext-border: #30363d;
-}
-```
+在视图的祖先容器上设置 `data-wikitext-theme="dark"` 即可启用内置深色主题。需要调整配色时，参阅[样式与组件定制](./customization.mdx#样式)。
 
 ```tsx
 import { Wikitext } from "react-wikitext";
@@ -31,7 +17,7 @@ import "react-wikitext/styles.css";
 
 export function Article({ source, theme }: { source: string; theme: "light" | "dark" }) {
   return (
-    <article className="wiki-article" data-theme={theme}>
+    <article data-wikitext-theme={theme}>
       <Wikitext className="wikitext-theme" source={source} lang="zh-CN" />
     </article>
   );
@@ -85,7 +71,7 @@ const parser = createWikiparser();
 
 export function Article({ source }: { source: string }) {
   const prepared = useMemo(
-    () => prepareWikitext(parser.parse(source), { headingIdStrategy: "mediawiki" }),
+    () => prepareWikitext(parser.parse(source), { headingIdStrategy: "mediawiki", toc: false }),
     [source],
   );
 
@@ -108,7 +94,7 @@ export function Article({ source }: { source: string }) {
 
 - `mediawiki` 策略生成裸锚点，适合单实例页面；多实例页面使用默认的 `instance` 策略，避免 id 冲突。
 - 若应用仍使用 `instance` 策略，应通过 `useWikitextIds().toHref()` 生成与视图前缀一致的片段链接。
-- 侧栏目录不会关闭正文自动目录。可以用 CSS 隐藏 `.wikitext-toc`，或在源码中写入 `__NOTOC__`。
+- 示例通过 `toc: false` 关闭正文中的自动目录。移除此选项即可保留正文目录。
 
 ## 分别上报渲染和准备错误
 

@@ -6,14 +6,22 @@ React Wikitext 将一段 wikitext 转换成可嵌入宿主页面的 React 内容
 
 ```text
 页面源码 → 同步解析 → 解析快照
-带版本的页面源码 → 异步展开 → 解析展开文本 → 解析快照
+带版本的页面源码 → 调用识别 → 按需求值与拼接 → 整页解析 → 解析快照
 
-解析快照 → 准备 → 渲染快照 → React 视图
+解析快照 → 语义插件 → HAST 转换与插件 → 清洗与文档整理 → 渲染快照 → React 视图
 ```
 
-默认情况下，[源码组件 `Wikitext`](../../src/react/Wikitext.tsx)同步解析并准备内容，再交给视图渲染。需要展开模板时，宿主先调用[异步编译器](./expansion.md)，再将结果中的解析快照交给准备阶段。
+[源码组件 `Wikitext`](../../src/react/Wikitext.tsx)同步解析并准备内容。需要模板时，宿主显式调用 [`/expand` 的异步编译器](./expansion.md)，提供带版本的页面文本和模板来源，再将结果中的解析快照交给准备阶段。两条路径共用快照格式。切换文案时可以复用解析快照，切换组件时可以复用渲染快照。
 
-两条路径共用快照格式。解析快照保存语义树和来源信息，渲染快照还保存准备好的 HTML 树。切换文案时可以复用解析快照，切换组件时可以复用渲染快照。
+## 设计依据
+
+扫描器的内部记录用于识别源码结构，公开语法树用于查询原始标记，语义树用于处理 wiki 内容，HAST 描述实际 HTML。各层只保留本阶段和下游需要的信息。视图无需重新解析源码，阅读和预览也无需维护可回写原文的编辑树。
+
+| 参考实现 | 采用的设计 | 在本库中的边界 |
+| --- | --- | --- |
+| [micromark](https://github.com/micromark/micromark#architecture) 与 [mdast-util-from-markdown](https://github.com/syntax-tree/mdast-util-from-markdown#extension) | 分离带源码位置的标记识别与语义构建 | [扫描器](../../src/parser/scanner/scan.ts)负责配对、保护区与错误恢复。[语义构建器](../../src/parser/normalize/build.ts)直接读取区间记录，公开语法树另有位置与校验要求。 |
+| [markdown-it](https://github.com/markdown-it/markdown-it/blob/master/docs/architecture.md) | 按阶段组织块规则、行内规则与消歧 | 展开可能产生半个标记，正文结构需等文本拼接完成。直接从标记生成 HTML 会丢失插件和定位所需的 wiki 结构。 |
+| [unified](https://github.com/unifiedjs/unified#overview) 与 [react-markdown](https://github.com/remarkjs/react-markdown#architecture) | 分开处理语义树、HAST 与组件映射，按阶段注册插件 | 复用统一的准备流程。清洗和最终整理固定在树插件之后，组件属于宿主信任边界。 |
 
 ## 按所需信息选择修改位置
 
@@ -24,10 +32,6 @@ React Wikitext 将一段 wikitext 转换成可嵌入宿主页面的 React 内容
 | 由源码行、标记和容器决定的 wiki 结构 | [语义归一化](./semantics.md) | 区分单元格的首行和续行，确定哪些文字属于段落。 |
 | 依赖插件输出、站点回调或整篇文档的 HTML 结构 | [准备](./rendering.md) | 引用列表是否切断段落取决于该组此前是否有脚注。目录取决于清洗后剩余的标题。 |
 | 依赖挂载位置或宿主组件的行为 | [React 视图](./rendering.md#组件与实例隔离) | 同一渲染快照挂载两次，两个目录应分别跳转到各自的标题。 |
-
-默认解析器的同步 `parse` 通过[区间记录](./parser-integration.md#源码扫描)构建语义树。开启 `retainSyntax` 或调用 `compile` 时，扫描器为每个语法节点补齐行列坐标。自定义适配器提供带位置的完整语法树。`/expand` 通过 `compile` 取得页面、模板和最终正文的语法程序。
-
-语义 AST 用带类型的节点表示 wiki 结构。HAST 是描述 HTML 的树，供清洗、整理和 React 映射使用。视图无需重新读取源码来推断结构。
 
 ## 入口与依赖方向
 
@@ -46,11 +50,11 @@ React Wikitext 将一段 wikitext 转换成可嵌入宿主页面的 React 内容
 
 [语义树](../../src/ast/model.ts)记录页面结构和来源。[语义处理器](../../src/hast/toHast.ts)可以省略子树或改变子节点的转换顺序。提取文档级状态时，需要区分以下三种时机。
 
-- 原文位置与结构可在解析完成后查询。跨阶段保存关联时使用来源和节点编号。[片段组件](../../src/react/view/WikitextFragment.tsx)还校验节点是否属于当前快照，不能用另一棵树中编号相同的节点替代。
+- 原文位置与结构在解析后即可查询。插件可增删节点，跨阶段定位时须区分[解析树与工作树](./snapshots.md#选择要检查的树)。
 - [引用批次](../../src/hast/cite.ts)与匿名外链编号按实际转换顺序推进。拆分引用状态与 HTML 输出时，由转换器触发登记、复用和结束批次。完整遍历语义树预先编号会把被跳过的引用计入结果。
 - [目录与锚点](../../src/hast/finalize.ts)取决于清洗后实际保留的标题。由视图挂载时生成的实例前缀只影响当前视图，不写入共享快照。
 
-站点配置中用于识别源码的词表归[解析器](./parser-integration.md)管理。页面是否存在、跳转目标和文件地址由[宿主回调](./rendering.md)决定。后续整理站点配置时应保留这两类数据各自的使用时机与缓存条件。
+[站点配置](./parser-integration.md#站点标题与动态名称)决定标题身份和语法识别，配置改变时需重新解析。页面是否存在、跳转地址和文件授权由[宿主回调](./rendering.md)决定。仅回调结果改变时可以复用解析快照，重新准备正文。
 
 ## 跨阶段约束
 

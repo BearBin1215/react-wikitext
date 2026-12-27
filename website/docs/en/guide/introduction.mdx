@@ -5,25 +5,9 @@ description: Learn which content scenarios suit react-wikitext and choose an int
 
 # Overview
 
-`react-wikitext` converts MediaWiki-style wikitext into composable React content while letting your application control links, media, templates, and styles. This page describes suitable uses, capability boundaries, and where to continue.
+`react-wikitext` renders MediaWiki-style wikitext as React elements for read-only wiki mirrors, archives, and knowledge bases. Your application can query the semantic tree, customize components, and connect links, images, and templates to its own routes, media services, and backend.
 
-It provides typed parse snapshots, semantic ASTs, and render snapshots. It does not connect to the MediaWiki API, execute Lua, or own your routes.
-
-## What it solves
-
-Wiki content can be embedded in a React application as pre-rendered HTML or an `iframe`. Injected HTML does not participate in the React component tree; an iframe cannot reuse the host's styles and interactions.
-
-`react-wikitext` outputs React elements and exposes an inspectable semantic tree and sanitized HAST before rendering. Your application supplies links, images, and template data. Parsing and preparation can run on a server, in a Worker, or behind a cache, with the render snapshot passed to the client.
-
-## Capabilities
-
-| Layer                       | Capabilities                                                                                                       |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Core rendering              | Parse source into a semantic AST, prepare sanitized HAST, and render React; the root entry covers the default path |
-| Optional template expansion | `/expand` uses host-provided template source for a supported subset of pure wikitext expansion                     |
-| Optional runtime tools      | `/worker`, `/preview`, and `/devtools` support isolated execution, live scheduling, and inspection                 |
-
-### Default output
+## Default output
 
 The example below configures no resolvers, so templates and images use placeholders and links to other pages are not navigable. These are expected defaults, not render failures. Placeholder labels default to English and can be overridden with `labels`:
 
@@ -42,40 +26,16 @@ export default function Demo() {
 }
 ```
 
-See [Rendering behavior](./rendering.mdx) and [Syntax support](./syntax-support.mdx) for the full boundaries.
+Local fragments work by default. Your application [supplies URLs](./links-and-images.mdx) for other pages and images, and template source for optional [template expansion](./templates.mdx). The library does not contact site APIs or run Lua. For full site-specific semantics, use the output of MediaWiki or Parsoid.
 
-## Deliberate limits
-
-The default pipeline does not evaluate templates or parser functions. `/expand` is an optional stage that handles only a supported pure wikitext subset using source supplied by the host; it does not run Lua, read site state, or make network requests itself. Images do not load by default. Local fragments work without configuration. The host provides routes to other pages.
-
-It is not a MediaWiki implementation and includes no editor or virtual list. The site API, editing, full extension semantics, and pagination belong to the host. See [Rendering behavior](./rendering.mdx) for details.
-
-## When it fits
-
-It suits read-only wiki mirrors, archives, and exports, and wiki snippets embedded in knowledge bases, documentation sites, or admin consoles. It also fits cases that need structured content before rendering, per-block fault isolation, parsing in a worker, or links, images, and templates wired to your own router, CDN, and backend.
-
-Other tools fit better in these cases:
-
-| Case                                        | Better fit                                               |
-| ------------------------------------------- | -------------------------------------------------------- |
-| The content is already Markdown             | A Markdown renderer such as `react-markdown`             |
-| You need full site-level wiki semantics     | Parse output from MediaWiki / Parsoid                    |
-| You only need to isolate a third-party page | An `iframe`, at the cost of host styling and interaction |
-| You need WYSIWYG editing                    | An editor; this library only renders read-only content   |
-
-## Current status
-
-:::note
-
-- Releases in the 0.x range follow semantic versioning: minor versions may contain breaking changes, and patch versions only carry compatible fixes.
-- See [Status and compatibility](../project/status.mdx) for the full matrix of runtime support, the pinned parser version, and licensing.
-  :::
+Parsing and preparation can run on a server or in a Worker. The application handles editing, pagination, and virtual scrolling for long documents. See [Rendering behavior](./rendering.mdx) for output details.
 
 ## Choose what to read next
 
-| Requirement                                                           | Start here                             |
-| --------------------------------------------------------------------- | -------------------------------------- |
-| Render source directly on the client                                  | [Quick start](./quick-start.mdx)       |
-| Add async plugins, reuse prepared output, or override components      | [Basic usage](./usage.mdx)             |
-| Move parsing and preparation to a server, or check loading boundaries | [How it works](./concepts.mdx)         |
-| Check whether syntax renders, uses a placeholder, or degrades         | [Syntax support](./syntax-support.mdx) |
+| Requirement                                                           | Start here                                        |
+| --------------------------------------------------------------------- | ------------------------------------------------- |
+| Render source directly on the client                                  | [Quick start](./quick-start.mdx)                  |
+| Add async plugins, reuse prepared output, or override components      | [Basic usage](./usage.mdx)                        |
+| Move parsing and preparation to a server, or check loading boundaries | [How it works](./concepts.mdx)                    |
+| Check whether syntax renders, uses a placeholder, or degrades         | [Syntax support](./syntax-support.mdx)            |
+| Check runtime requirements, versions, and licensing                   | [Status and compatibility](../project/status.mdx) |

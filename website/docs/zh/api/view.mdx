@@ -23,7 +23,7 @@ import { WikitextView } from "react-wikitext/view";
 <WikitextView className="wikitext-theme" snapshot={prepared} lang="zh-CN" />
 ```
 
-`WikitextView` 只接收准备完成的渲染快照。渲染期间不解析源码、不运行插件或解析回调。视图会在渲染前做一次轻量运行时校验：把解析快照直接传进来时会抛 `WikitextError("INVALID_DOCUMENT")`，不会静默渲染空内容。
+若将解析快照直接传给 `snapshot`，`WikitextView` 会抛出错误码为 `INVALID_DOCUMENT` 的 `WikitextError`。
 
 ### 属性
 

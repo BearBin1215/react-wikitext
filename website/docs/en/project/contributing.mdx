@@ -1,11 +1,9 @@
 ---
 title: Contributing and Feedback
-description: Report a reproducible issue, check local changes, update both documentation languages, and compare benchmark results.
+description: Report a reproducible issue or documentation discrepancy and access plain-text documentation.
 ---
 
 # Contributing and Feedback
-
-Users can report reproducible issues, while contributors can follow the project workflow to validate changes and maintain the bilingual documentation.
 
 ## Reporting issues
 
@@ -17,26 +15,10 @@ Check [Syntax support](../guide/syntax-support.mdx) and [Rendering behavior](../
 
 Remove private page content and credentials before posting. If the issue depends on templates or callbacks, use local data that reproduces the same behavior.
 
-## Checking local changes
+If the result differs from the [guide](../guide/usage.mdx) or [API reference](../api/index.mdx), include a link to the page and your installed package version. The site tracks the main branch and may describe [unreleased changes](./status.mdx).
 
-Follow the repository’s [contributing guide](https://github.com/BearBin1215/react-wikitext/blob/main/CONTRIBUTING.md) for environment setup and pre-submit checks. After running `pnpm install` in the repository root, use `pnpm play` to preview rendering from source or `pnpm build` to build the library.
-
-## Updating the documentation
-
-Guides explain how to complete a task. The [API reference](../api/index.mdx) defines interfaces and defaults. If the documented and observed results differ, include both the basis for the expected behavior and a reproducible example so maintainers can identify which needs correction.
-
-Chinese and English pages live in `website/docs/zh/` and `website/docs/en/`. Keep sections, examples, and terminology consistent across languages. Check `_meta.json` and `_nav.json` when adding a page. Use ` ```tsx preview ` blocks for runnable examples and import from public package entries.
-
-Run `pnpm docs:dev` from the repository root for a local preview. Before submitting, run `pnpm docs:build` to check pages, links, and anchors. Use `pnpm docs:preview` to inspect the built site.
-
-## Performance measurements
-
-Run `pnpm bench` and review `summary.md` and `report.json` in `test-results/bench/`. Compare medians and interquartile ranges for the same input in the same environment. Record the parser version and avoid drawing conclusions from individual timings on different devices.
+See the repository’s [contributing guide](https://github.com/BearBin1215/react-wikitext/blob/main/CONTRIBUTING.md) before submitting code or documentation.
 
 ## Plain-text documentation
 
 [llms.txt](/llms.txt) indexes the English pages, and [llms-full.txt](/llms-full.txt) contains the full English text. The Chinese equivalents are `/zh/llms.txt` and `/zh/llms-full.txt`. Append `.md` to a page URL to get its Markdown source.
-
-## License
-
-Contributions are distributed under the project’s GPL-3.0-or-later license. Update `NOTICE` and `THIRD_PARTY_LICENSES` when adding third-party code or assets.

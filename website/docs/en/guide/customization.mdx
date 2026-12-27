@@ -99,7 +99,7 @@ Use `labels` to override user-visible text. Omitted fields keep the built-in Eng
 />
 ```
 
-Effective labels are stored in the render snapshot and shared by the view and its children. Reference errors support `{name}`, `{group}`, `{tag}`, and `{parameter}` placeholders; replacements render as plain text. See [`/hast` labels and headings](../api/prepare.mdx#labels-and-headings) for full fields and defaults.
+Effective labels are stored in the render snapshot and shared by the view and its children. Reference errors support `{name}`, `{group}`, `{tag}` and `{parameter}` placeholders. Replacements render as plain text.
 
 | Field                                                | Default                                                                                               |
 | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
@@ -137,7 +137,7 @@ prepared.headings.map((heading) => (
 ));
 ```
 
-For `instance`, set `idPrefix` explicitly or let React `useId` supply it. Inside components, call `useWikitextIds().toHref()` to generate fragments instead of constructing unmapped DOM ids. See [TOC behavior](./rendering.mdx#table-of-contents) for normalization, duplicate ids, and legacy anchors.
+For `instance`, set `idPrefix` explicitly or let React `useId` supply it. Inside view components, use `useWikitextIds().toHref()` to generate fragment links with the instance prefix.
 
 Anchors come from stripped heading text, normalize whitespace to `_`, and are limited to 1024 Unicode characters. Primary anchors follow HTML5 rules, with MediaWiki legacy anchors added when needed. Duplicate checks compare both anchors and ignore ASCII case, incrementing from `_2` on conflicts. Empty headings use `section-{n}`. `headings[].id` and TOC links use the primary anchor; the view maps fallback anchors, local fragments, and table `headers`. Literal `%HH` in headings becomes `%25HH` in links. Both semantic headings and source `h1`–`h6` participate.
 
@@ -167,7 +167,7 @@ Use `semanticComponents` to replace templates, files, references, or links by se
 
 `WikitextFragment` renders template parameters, file captions, and reference content that the default conversion does not output. It must run inside the `WikitextView` context and receive the same node objects from the current render snapshot. `semanticComponents.reference` replaces only reference superscripts; the library still generates the endnotes section, and `references` itself produces no semantic-component call.
 
-`semanticComponents.extension` receives extension nodes other than `ref`, which uses `semanticComponents.reference`. See the [`/view` types](../api/view.mdx#component-overrides) for exact props.
+`semanticComponents.extension` receives extension nodes other than `ref`, which uses `semanticComponents.reference`.
 
 :::warning
 `components` and `semanticComponents` are application React code. Their output is not sanitized again. Do not put untrusted values into dangerous DOM attributes.

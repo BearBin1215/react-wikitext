@@ -28,6 +28,9 @@ import type { ParserConfig, ParserConfigOverrides } from "react-wikitext/configs
 ### How site settings apply
 
 - `capitalLinks: false` preserves the first letter’s case in canonical titles, self-link comparisons, and link tooltips. Changing this option leaves routing targets unchanged.
+- `contentLanguage` sets the site's content language. When first-letter capitalization is enabled, Turkish (`tr`) and Azerbaijani (`az`) map initial `i` to `İ`. The `labels` prepare option controls interface text independently.
+- `subpageNamespaces` lists namespace IDs that support subpages. With `[2]`, `[[/Child]]` refers to `User:Demo/Child` on `User:Demo` and `/Child` on `Demo`. Enabled namespaces also support `../` and short labels such as `[[/Child/]]`. An empty list disables relative resolution. Omitting the setting enables `/Child` in all namespaces without interpreting `../` or trailing slashes.
+- `linkTrail` lists literal Unicode letters, combining marks, or numbers that can extend a link label. With `"s"`, `[[cat]]s` links the word `cats` to `cat`. The default empty set leaves `s` outside the link.
 - The parser recognizes tags from all three `html` groups. Supported `excludes` values are `heading`, `hr`, `list`, `table`, and `html`.
 - `protocol` accepts literal prefixes separated by pipes, such as `https://|mailto:`. The parser recognizes bracketed protocol-relative links like `[//example.org Example]` separately. Recognized links are still subject to the [URL policy](../guide/security.mdx).
 - `redirection` lists redirect directives recognized at the start of a page, such as `#REDIRECT`.
@@ -36,20 +39,10 @@ import type { ParserConfig, ParserConfigOverrides } from "react-wikitext/configs
 
 ## Creating a parser
 
-```ts
-import { createWikiparser } from "react-wikitext/parse";
-import { MEDIAWIKI_CONFIG } from "react-wikitext/configs";
-
-const parser = createWikiparser({
-  config: MEDIAWIKI_CONFIG,
-  defaults: { pageName: "Example" },
-});
-```
-
 - The factory deep-copies and normalizes config: it fills `excludes`, normalizes `doubleUnderscore`, and validates the types of list entries and mapping values.
 - Both `createMediaWikiConfig` and `createWikiparser` throw `WikitextParseError` with code `INVALID_CONFIG` for malformed configuration.
 - Changing config requires a new parser, so parsing never mutates shared config implicitly.
-- `defaults` are per-parser defaults that each call can override; budget merging is described in [Parsing `/parse`](./parse.mdx).
+- Set source length, node count and depth limits in [parse options](./parse.mdx#parse-options). Specify `defaults` when creating a parser and override them per call.
 
 ## Custom site config
 
@@ -61,21 +54,17 @@ import { createMediaWikiConfig } from "react-wikitext/configs";
 
 const config = createMediaWikiConfig({
   namespaces: { 3000: "Custom" },
-  nsid: { custom: 3000 },
+  nsid: { example: 3000 },
 });
 
 const parser = createWikiparser({ config });
-const { syntax } = parser.compile("[[custom:Page]]");
+const { syntax } = parser.compile("[[example:Page]]");
 syntax.children[0]?.props.name; // "Custom:Page"
 ```
 
-`namespaces` maps namespace IDs to canonical names. `nsid` maps lowercase aliases to those IDs. In this example the parser recognizes `custom` as `Custom`.
+`namespaces` maps namespace IDs to canonical names. `nsid` maps aliases to those IDs. Both forms match case-insensitively and treat spaces and underscores as equivalent. In this example, `Custom` and `example` identify the same namespace.
 
 Setting `ext` to `[]` disables extension tags. To disable a single extension tag, filter it out of `MEDIAWIKI_CONFIG.ext` and pass the remaining array to the config factory. The `html` settings still apply, so the parser can still recognize `<pre>` as HTML.
-
-## Relation to budgets
-
-Site config does not contain parse budgets. Source length, node counts, and depth are parse options: per-call options override factory `defaults`, and `defaults` override the shared defaults. Read the effective values from `parser.resolveOptions()` or the snapshot's `meta.limits`; see [Performance and budgets](../guide/performance.mdx).
 
 ## Related
 

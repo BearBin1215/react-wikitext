@@ -45,10 +45,10 @@ A main-thread executor reuses the compiler:
 
 ```ts
 const executor: WikitextPreviewExecutor = async (request) => {
-  const compilation = await compiler.compile(
-    { key: request.input.key, revision: request.input.revision, text: request.input.text },
-    { signal: request.signal, ...request.options },
-  );
+  const compilation = await compiler.compile(request.input, {
+    ...request.options,
+    signal: request.signal,
+  });
   return prepareWikitext(compilation.snapshot, prepareOptions);
 };
 ```

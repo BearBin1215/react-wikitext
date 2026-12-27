@@ -36,7 +36,7 @@ interface WikitextNodeBase<TType extends string> {
 - `id` 是仅在所属树内唯一的字符串。其格式和跨解析稳定性没有保证。请遍历 `children` 判断父子关系，避免从 ID 推断路径。
 - `origin` 记录文本源和 `[start, end)` 区间。可选的 `origin.syntaxId` 指向对应语法树中的节点。需要行列坐标时用 `getSourcePosition`。生成节点会省略 `origin`。
 - `data` 用于自定义扩展数据。
-- `WikitextNodeBase` 是公开类型；自定义节点可以扩展它，并把键写入 `WikitextNodeMap`，`handlers` 与查询函数会据此推导类型。
+- 可扩展 `WikitextNodeBase` 并将类型注册到 `WikitextNodeMap`。查询函数与 [`handlers`](./prepare.mdx#handlers) 会据此推导具体节点类型。
 
 ```ts
 import type { WikitextNodeBase } from "react-wikitext/ast";
@@ -86,13 +86,13 @@ declare module "react-wikitext/ast" {
 | `comment`                                                     | `value`                                                                                            |
 | `unknown`                                                     | `parserType`、`value`、`block`、可选 `reason`                                                      |
 
+`link`、`redirect` 和 `file` 节点可带有 `siteTitle`（`WikitextSiteTitle`）。`page` 保存对应路由的页名，`name` 是含规范命名空间、不含片段的显示标题。内链还可用 `self` 标明是否指向当前页。文件节点记录生效的 `link=` 目标。插件改写目标页名时应移除或更新 `siteTitle`，页名不匹配时原有数据会被忽略。
+
 扩展标签使用 `extension` 节点，其 `raw` 保存标签内部的解码文本。`<references>` 的 `children` 包含标签内的 `reference` 定义。
 
 `<gallery>` 的 `children` 按源码顺序保存条目。文件对应 `file` 节点，各有独立的 `id` 和 `origin`。文件参数保存在 `parameters` 中，图注及其中的链接、格式标记保存在 `children` 中。普通页面对应 `paragraph` 节点，其中的 `link` 与后续说明文字并列。插件应编辑这些子节点，单独修改 `raw` 不会改变默认输出。
 
 `table.children` 除表题与数据行外，也可能包含源码中位于单元格以外的内容。这些内容在渲染时显示在表格之前；读取数据行时应筛选 `type === "tableRow"`。
-
-自定义节点需要扩展 `WikitextNodeMap`；转换函数流程与降级规则见[定制指南](../guide/customization.mdx#自定义语义节点)。
 
 ## 源码语法树
 

@@ -5,8 +5,6 @@ description: Choose the source component or explicit pipeline, then add async pl
 
 # Basic Usage
 
-This page introduces two integration paths: use the source component for routine client rendering, or call parsing, preparation, and the view explicitly to integrate a server, cache, Worker, or async plugin. See [How it works](./concepts.mdx) for stage and snapshot boundaries.
-
 ## Choose an integration path
 
 | Requirement                          | Integration                                                                    |
@@ -22,32 +20,16 @@ This page introduces two integration paths: use the source component for routine
 import { Wikitext } from "react-wikitext";
 import "react-wikitext/styles.css";
 
+const parseOptions = { pageName: "Example" };
+
 export function Article({ source }: { source: string }) {
   return (
-    <Wikitext
-      className="wikitext-theme"
-      source={source}
-      parseOptions={{ pageName: "Example" }}
-      prepareOptions={{ headingIdStrategy: "instance" }}
-      lang="en"
-    />
+    <Wikitext className="wikitext-theme" source={source} parseOptions={parseOptions} lang="en" />
   );
 }
 ```
 
-`Wikitext` performs the following synchronously:
-
-1. Parses the source with `parseWikitext` or the supplied `parser`.
-2. Clones the semantic tree, runs plugins, generates HAST, and sanitizes it with `prepareWikitext`.
-3. Renders with `WikitextView`.
-
-It uses two `useMemo` caches: parsing depends on `[parser, source, parseOptions]`, and preparation depends on the previous parse result plus `prepareOptions`. Changing only `prepareOptions` reuses the parse result, but a new `parseOptions` object on every render causes a reparse; keep options stable or wrap them in `useMemo`.
-
-:::warning
-The root entry only uses the synchronous prepare path. Async plugins in `wikitextPlugins` / `rehypePlugins` make `Wikitext` throw `ASYNC_PLUGIN_IN_SYNC_PATH`. Use the explicit pipeline for async plugins.
-
-Placeholders, blocks, and degradations do not make rendering fail; they are recorded as diagnostics on the snapshot. Pass `onPrepared` and read `diagnostics` from the received snapshot; `onError` only handles parse or prepare failures.
-:::
+Keep `parseOptions` and `prepareOptions` references stable to reuse parse and preparation results. Changing only `prepareOptions` reuses the parse snapshot. Read diagnostics in `onPrepared` and handle parse or preparation failures with [`onError` or `fallback`](../api/react.mdx#error-handling).
 
 ## Explicit pipeline
 
@@ -61,26 +43,12 @@ const parser = createWikiparser();
 
 export function renderArticle(source: string) {
   const parsed = parser.parse(source, { pageName: "Example" });
-  const prepared = prepareWikitext(parsed, {
-    headingIdStrategy: "instance",
-  });
+  const prepared = prepareWikitext(parsed);
   return <WikitextView className="wikitext-theme" snapshot={prepared} lang="en" />;
 }
 ```
 
-Parsing and preparation can happen outside React. `prepareWikitext` does not modify the original parse snapshot; plugins run on a cloned semantic tree.
-
-Create the parser once at module scope and reuse it. Its config is fixed at creation; changing site config requires a new parser:
-
-```ts
-import { createWikiparser } from "react-wikitext/parse";
-import { MEDIAWIKI_CONFIG } from "react-wikitext/configs";
-
-export const parser = createWikiparser({
-  config: MEDIAWIKI_CONFIG,
-  defaults: { pageName: "Example" },
-});
-```
+Reuse the parser created at module scope until the [site configuration](../api/configs.mdx) changes. `prepareWikitext` leaves the parse snapshot unchanged.
 
 ## Reusing prepared output
 
@@ -104,13 +72,9 @@ function Article({ prepared }: { prepared: WikitextRenderSnapshot }) {
 }
 ```
 
-- A parse cache key should include the source, `pageName`, and site config.
-- A render cache key also includes resolvers, plugins, `policy`, `labels`, and `headingIdStrategy`.
-- Caching and invalidation are covered in [Performance and budgets](./performance.mdx).
-
 ## Async plugins
 
-The synchronous entry rejects async plugins. Use `prepareWikitextAsync` when a transformation is asynchronous:
+The synchronous entry raises `ASYNC_PLUGIN_IN_SYNC_PATH` for async plugins. Use `prepareWikitextAsync` when a transformation is asynchronous:
 
 ```tsx
 import { prepareWikitextAsync } from "react-wikitext/hast";

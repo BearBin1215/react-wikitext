@@ -17,10 +17,9 @@ pnpm play
 
 ## 准备改动
 
-- **修复行为差异**时，保留最小源码、页面名、相关配置、预期和实际输出。先判断最早出现差异的阶段，再选择[验证方法](.agents/docs/verification.md)。无法在本次修改中解决的已确认实现偏差记录在[已知问题](.agents/docs/known-issues.md)。
-- **调整公开接口**时，检查[导出及类型兼容性](.agents/docs/release.md)并更新使用示例。修改显示结构时还需检查快照恢复、键盘操作和服务端渲染。
-- **修改主题**时，按[样式归属](.agents/docs/rendering.md#样式归属)选择正文、专有界面或调试面板样式。宿主仅启用专有界面时应保留正文排版。
-- **更新文档**时，将维护约束写入开发文档。使用者可见的行为变化同步写入[中文站](website/docs/zh/)和[英文站](website/docs/en/)。可用 `pnpm docs:dev` 预览站点。
+修复行为差异时，保留最小源码、页面名、相关配置、预期和实际输出。按[验证方法](.agents/docs/verification.md)定位最早出现差异的阶段，并为该阶段和最终结果补充回归用例。
+
+公开接口的改动须检查[导出及类型兼容性](.agents/docs/release.md)。使用者可见的行为变化同步更新[中文站](website/docs/zh/)和[英文站](website/docs/en/)，可用 `pnpm docs:dev` 预览。跨模块的实现约束写入[开发文档](.agents/docs/README.md)。
 
 ## 提交前检查
 
@@ -41,6 +40,7 @@ pnpm test
 | 验收台、编辑交互或调度 | `pnpm test:e2e` | 开发态浏览器流程正常。 |
 | 构建、导出、类型或依赖 | `pnpm test:consumer` | ESM、CJS、声明、CSS、入口隔离和[体积预算](.agents/docs/verification.md#入口隔离与体积)符合预期。 |
 | 渲染产物、样式、解析器加载或 Worker | `pnpm test:consumer:browser` | Vite 与 webpack 生产宿主能执行相关路径。 |
+| 主题、导航、键盘交互或无障碍语义 | `pnpm test:a11y` | 核对明暗主题、焦点、引用回链及[需人工复核的项目](.agents/docs/verification.md#浏览器验证)。 |
 | 表格布局或渲染预算 | `pnpm test:budget` | 真实单元格保留，宽表在预期容器内滚动。 |
 | 性能 | `pnpm bench` | 报告完整，附相同环境下的前后对比。 |
 

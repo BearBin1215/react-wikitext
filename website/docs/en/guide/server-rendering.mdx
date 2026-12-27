@@ -92,10 +92,6 @@ If search engines must read the article directly, render `WikitextView` on the s
 - Use `headingIdStrategy: "mediawiki"` to integrate existing bare anchors such as `#Section`. This strategy assumes a single view instance on the page.
 - `headingIdStrategy: "none"` omits heading anchors and renders TOC entries as plain text. TOC controls and references may still use their own IDs.
 
-## Cache prepared output
-
-Render snapshot keys must include source, `pageName`, site configuration, parse budgets, parser version, and preparation inputs: resolvers, plugins, `policy`, `labels`, heading strategy, TOC settings, and handlers. Do not assume compatibility across package or schema versions; restoration rejects incompatible structural versions. See [Performance and budgets](./performance.mdx#caching) for general parse and render snapshot cache rules.
-
 ## Related
 
 - [Basic usage](./usage.mdx): the client root component and explicit pipeline.

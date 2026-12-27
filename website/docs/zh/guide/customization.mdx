@@ -99,7 +99,7 @@ import "react-wikitext/styles.css";
 />
 ```
 
-生效文案写入渲染快照，视图及其子组件共享同一份值。引用错误文案可使用 `{name}`、`{group}`、`{tag}` 和 `{parameter}` 占位符；替换结果按纯文本显示。完整字段和默认值见 [`/hast` 文案选项](../api/prepare.mdx#文案与标题)。
+生效文案写入渲染快照，视图及其子组件共享同一份值。引用错误文案可使用 `{name}`、`{group}`、`{tag}` 和 `{parameter}` 占位符。替换结果按纯文本显示。
 
 | 字段                                                 | 默认值                                                                                                |
 | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
@@ -137,7 +137,7 @@ prepared.headings.map((heading) => (
 ));
 ```
 
-`instance` 策略下可通过 `idPrefix` 指定实例前缀；未传时使用 React `useId`。若要在组件中生成片段链接，调用 `useWikitextIds().toHref()`，不要自行拼出未映射的 DOM id。锚点规范化、重复 id 和 legacy 锚点规则见[标题行为](./rendering.mdx#目录)。
+采用 `instance` 策略时，可通过 `idPrefix` 指定实例前缀。省略时使用 React `useId`。在视图组件中调用 `useWikitextIds().toHref()` 即可生成带实例前缀的片段链接。
 
 锚点由去除标记后的标题文本生成，空白归一化为 `_`，最多保留 1024 个 Unicode 字符。主锚点遵循 HTML5 规则，需要时会附加 MediaWiki legacy 锚点；重复检查同时比较两者并忽略 ASCII 大小写，冲突时从 `_2` 开始递增。空标题使用 `section-{n}`。`headings[].id` 与目录链接使用主锚点，视图会映射备用锚点、页内链接和表格 `headers`；标题中的字面 `%HH` 在链接中编码为 `%25HH`。语义标题和源码中的 `h1`–`h6` 都参与锚点生成。
 
@@ -167,7 +167,7 @@ prepared.headings.map((heading) => (
 
 `WikitextFragment` 可显示默认转换未输出的模板参数、文件说明和引用内容，但必须在 `WikitextView` 的 Context 内使用，并接收当前渲染快照中的同一批节点对象。`semanticComponents.reference` 只替换引用上标，文末引用区仍由库生成；`references` 本身不产生语义组件调用。
 
-`semanticComponents.extension` 接收除 `ref` 以外的扩展节点；`ref` 使用 `semanticComponents.reference`。需要精确了解组件收到的属性时，查阅 [`/view` 类型参考](../api/view.mdx#组件覆盖)。
+`semanticComponents.extension` 接收除 `ref` 以外的扩展节点。`ref` 使用 `semanticComponents.reference`。
 
 :::warning
 `components` 与 `semanticComponents` 是宿主 React 代码，输出不再经过库清洗。不要将不可信内容拼入危险 DOM 属性。

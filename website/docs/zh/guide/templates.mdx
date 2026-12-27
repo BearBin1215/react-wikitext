@@ -101,7 +101,7 @@ const provider: WikitextTemplateProvider = {
 
 - 条件与表达式：`#if`、`#ifeq`、`#switch`、`#iferror`、`#expr`、`#ifexpr`。
 - 字符串和标题处理：`#len`、`#sub`、`#replace`、`#titleparts`、`#padleft`、`#padright`、`#lc`、`#uc`、`#lcfirst`、`#ucfirst`、`#trim`。
-- URL 与标签：`#urlencode`、`#urldecode`、`#tag`、`{{!}}` 和 `{{=}}`。
+- URL 与标签：`urlencode`、`#urlencode`、`#urldecode`、`#tag`、`{{!}}` 和 `{{=}}`。
 
 `#invoke`、Lua、`subst` 及依赖站点状态或外部运行环境的函数（例如 `#ifexist`、`#time`）不会求值。
 默认 `failureMode: "preserve"` 下，已识别但不支持求值的调用会原样留在展开源码中，编译状态为 `partial`；可恢复的取回失败和表达式错误也会保留诊断。设置 `failureMode: "throw"` 时，可恢复失败会抛出错误。
@@ -114,15 +114,11 @@ const provider: WikitextTemplateProvider = {
 - `#expr` 和 `#ifexpr` 遵循 MediaWiki 运算符优先级。`div` 是 `/` 的别名，不支持 `%`。空表达式、格式错误的数字（如 `1.2.3`）或求值过程中出现的非有限值都会产生 `EXPRESSION_ERROR` 诊断。
 - `round` 运算符在中点向远离零的方向舍入，例如 `2.5 round 0` 得到 `3`。结果格式化最多保留 14 位有效数字，中点按舍入到偶数的规则处理，例如 `12345678901234.5` 格式化为 `12345678901234`。最终有效十进制指数小于 `-4` 或大于等于 `14` 时使用大写 `E` 计数法。
 - `#ifexpr` 先计算条件表达式，再只展开被选中的分支；未选分支中的模板不会被读取。
+- `{{urlencode:a b/c}}` 默认按 `QUERY` 编码，得到 `a+b%2Fc`。第二个参数为 `PATH` 时得到 `a%20b%2Fc`，为 `WIKI` 时得到 `a_b/c`。未知模式按 `QUERY` 处理。库提供的 `#urlencode` 别名省略模式时沿用 `encodeURIComponent` 的行为。
+- 内置解析器的 `#titleparts` 先解码字符实体，移除片段，再按站点规则规范化标题。默认配置下，`{{#titleparts:foo_bar/baz#part|1}}` 返回 `Foo bar`。无效标题原样返回。自定义解析器直接按原文分段。最多分为 25 段，余下的斜线保留在最后一段中。
 - 模板和函数输出保留隐式换行。字符串长度和截取按 Unicode 码点计算，源码 offset 仍按 UTF-16 表示。
 
-更多函数参数、资源预算和错误结构见[展开 `/expand`](../api/expand.mdx)。
-
-模板缺失时，默认会保留调用并留下诊断；若最终展开源码解析失败，默认返回原始解析快照并将结果标记为 `fallback`。默认情况下，局部求值超限可以保留调用。整页长度、来源图等硬上限超出时，编译失败。诊断达到上限后仅停止收集。取消或解析器不兼容也会终止编译。
-
-编译按确定顺序处理调用，未选分支不会请求模板；缓存包含取回结果、模板语法程序和页面语法编译。缓存键、批大小、并发和来源映射细节见 [`/expand` API](../api/expand.mdx)。
-
-include 标签按模板嵌入模式过滤，但不构成完整的站点嵌套标签状态机。编译器不提供标题规范化选项；需要规范模板键时由宿主处理。展开后的分类、引用和目录仍由常规准备阶段生成。
+模板缺失时，默认保留调用并记录诊断。未选分支不会请求模板。最终正文解析失败时，编译器尝试回退到原始页面，成功后返回 `fallback`。解析预算、硬上限和缓存行为见 [`/expand` API](../api/expand.mdx)。
 
 ## 相关
 

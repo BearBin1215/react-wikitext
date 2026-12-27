@@ -1,11 +1,9 @@
 ---
 title: 参与与反馈
-description: 如何提供可复现的问题报告、验证本地改动、更新双语文档和比较性能结果。
+description: 提交可复现的问题，反馈文档差异，获取纯文本版本。
 ---
 
 # 参与与反馈
-
-本页面向使用者与贡献者：使用者可提交可复现的问题，贡献者可按项目流程验证实现并维护双语文档。
 
 ## 报告问题
 
@@ -17,26 +15,10 @@ description: 如何提供可复现的问题报告、验证本地改动、更新�
 
 提交前请移除私有页面内容和访问凭据。若问题依赖模板或回调，可以用能重现相同现象的本地数据代替。
 
-## 在本地验证改动
+若实际行为与[使用指南](../guide/usage.mdx)或 [API 参考](../api/index.mdx)不符，请附上相关页面链接和已安装的包版本。文档站与主分支同步，可能包含[尚未发布的变更](./status.mdx)。
 
-按仓库的[贡献指南](https://github.com/BearBin1215/react-wikitext/blob/main/CONTRIBUTING.md)准备开发环境并执行提交前检查。在仓库根目录运行 `pnpm install` 后，使用 `pnpm play` 预览源码渲染结果，使用 `pnpm build` 构建库产物。
-
-## 更新文档
-
-使用指南说明如何完成任务，[API 参考](../api/index.mdx)说明接口及默认行为。若说明与运行结果冲突，请同时提供预期依据和复现示例，便于判断应当修订说明还是修复实现。
-
-中文和英文内容分别位于 `website/docs/zh/` 与 `website/docs/en/`。修改时保持两种语言的章节、示例和术语对应。新增页面时同步检查 `_meta.json` 和 `_nav.json`。可运行示例使用 ` ```tsx preview ` 代码块，从包的公开入口导入所需功能。
-
-在仓库根目录运行 `pnpm docs:dev` 预览，提交前运行 `pnpm docs:build` 检查页面、链接与锚点。需要检查构建结果时，运行 `pnpm docs:preview`。
-
-## 性能测量
-
-运行 `pnpm bench` 后，在 `test-results/bench/` 中查看 `summary.md` 和 `report.json`。比较同一输入在相同环境下的中位数和四分位区间，并注明解析器版本。不同设备上的单次耗时不宜直接比较。
+提交代码或文档前，请参阅仓库的[贡献指南](https://github.com/BearBin1215/react-wikitext/blob/main/CONTRIBUTING.md)。
 
 ## 文档的纯文本版本
 
 [llms.txt](/zh/llms.txt) 提供中文页面索引，[llms-full.txt](/zh/llms-full.txt) 汇总中文全文。英文版分别位于 `/llms.txt` 和 `/llms-full.txt`。在单个页面地址后追加 `.md` 可获取该页的 Markdown 文本。
-
-## 许可
-
-提交内容按项目的 GPL-3.0-or-later 许可分发。引入第三方代码或资源时，请同步更新 `NOTICE` 和 `THIRD_PARTY_LICENSES`。

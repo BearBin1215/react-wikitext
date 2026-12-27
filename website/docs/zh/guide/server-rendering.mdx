@@ -92,10 +92,6 @@ const html = template.replace("__WIKITEXT__", serialized);
 - 与已有裸锚点（如 `#Section`）集成时，可使用 `headingIdStrategy: "mediawiki"`；该策略假设页面只有一个视图实例。
 - `headingIdStrategy: "none"` 不生成标题锚点，目录项会以纯文本显示；目录控件和引用仍可使用自身 id。
 
-## 缓存准备结果
-
-渲染快照的缓存键要包含源码、`pageName`、站点配置、解析预算、parser 版本，以及影响准备输出的解析回调、插件、`policy`、`labels`、标题策略、目录和 handlers。不同包版本或 schema 版本的缓存不能假定兼容；恢复函数会拒绝不匹配的结构版本。解析快照与渲染快照的通用缓存规则见[性能与预算](./performance.mdx#缓存)。
-
 ## 相关
 
 - [基本用法](./usage.mdx)：客户端根入口与显式管线。

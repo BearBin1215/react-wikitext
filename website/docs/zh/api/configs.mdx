@@ -28,6 +28,9 @@ import type { ParserConfig, ParserConfigOverrides } from "react-wikitext/configs
 ### 配置生效范围
 
 - `capitalLinks: false` 保留规范标题的首字母大小写，自链接判断和链接提示也沿用此规则。切换此选项不会改写路由目标。
+- `contentLanguage` 指定站点的内容语言。首字母大写规则开启时，土耳其语（`tr`）和阿塞拜疆语（`az`）将词首 `i` 转为 `İ`。界面文案由准备选项 `labels` 单独控制。
+- `subpageNamespaces` 列出启用子页的命名空间编号。传入 `[2]` 时，`[[/子页]]` 在 `User:Demo` 下指向 `User:Demo/子页`，在 `Demo` 下指向 `/子页`。启用的命名空间还支持 `../` 和省略上级页名的 `[[/子页/]]`。空数组关闭相对解析。省略此配置时，各命名空间均支持 `/子页`，不处理 `../` 和尾斜线缩写。
+- `linkTrail` 接受由 Unicode 字母、组合标记或数字组成的字符串，逐字符指定可并入内链标签的后缀。设置为 `"s"` 时，`[[cat]]s` 显示为可点击的 `cats`，目标仍为 `cat`。默认值为空，`s` 留在链接外。
 - `html` 的三组标签合并识别。`excludes` 支持 `heading`、`hr`、`list`、`table` 与 `html`。
 - `protocol` 接受以竖线分隔的协议前缀，例如 `https://|mailto:`。方括号中的协议相对地址（如 `[//example.org 示例]`）单独识别。识别出的链接仍需通过[链接安全策略](../guide/security.mdx)。
 - `redirection` 列出文首可识别的重定向指令，如 `#REDIRECT`。
@@ -36,20 +39,10 @@ import type { ParserConfig, ParserConfigOverrides } from "react-wikitext/configs
 
 ## 创建解析器
 
-```ts
-import { createWikiparser } from "react-wikitext/parse";
-import { MEDIAWIKI_CONFIG } from "react-wikitext/configs";
-
-const parser = createWikiparser({
-  config: MEDIAWIKI_CONFIG,
-  defaults: { pageName: "Example" },
-});
-```
-
 - 配置在工厂创建时深拷贝并归一化：补齐 `excludes`、归一化 `doubleUnderscore`，并校验词表与映射值的类型。
 - 配置结构错误时，`createMediaWikiConfig` 与 `createWikiparser` 都会抛出错误码为 `INVALID_CONFIG` 的 `WikitextParseError`。
 - 更换配置需要创建新的解析器，避免每次解析隐式修改共享配置。
-- `defaults` 是每次解析的默认选项，可以按调用覆盖；预算合并规则见[解析 `/parse`](./parse.mdx)。
+- 在[解析选项](./parse.mdx#解析选项)中设置源码长度、节点数和深度预算。可在创建解析器时指定 `defaults`，再按调用覆盖。
 
 ## 自定义站点配置
 
@@ -61,21 +54,17 @@ import { createMediaWikiConfig } from "react-wikitext/configs";
 
 const config = createMediaWikiConfig({
   namespaces: { 3000: "Custom" },
-  nsid: { custom: 3000 },
+  nsid: { example: 3000 },
 });
 
 const parser = createWikiparser({ config });
-const { syntax } = parser.compile("[[custom:Page]]");
+const { syntax } = parser.compile("[[example:Page]]");
 syntax.children[0]?.props.name; // "Custom:Page"
 ```
 
-`namespaces` 指定命名空间编号对应的规范名，`nsid` 将小写别名映射到该编号。示例里的 `custom` 因此会被识别为 `Custom`。
+`namespaces` 指定命名空间编号对应的规范名，`nsid` 将别名映射到该编号。前缀识别同时接受规范名和别名，忽略大小写，空格与下划线等价。示例中的 `Custom` 与 `example` 指向同一命名空间。
 
 将 `ext` 设为 `[]` 会关闭扩展标签识别。若只需关闭某个扩展标签，请从 `MEDIAWIKI_CONFIG.ext` 中筛除该项，并将剩余数组传给配置工厂。`html` 仍然生效，例如 `<pre>` 还可作为 HTML 标签识别。
-
-## 与预算的关系
-
-站点配置不包含解析预算。源码长度、节点数与深度上限属于解析选项：单次解析选项覆盖创建时 `defaults`，`defaults` 覆盖共享默认值。实际生效值可通过 `parser.resolveOptions()` 或快照的 `meta.limits` 读取；见[性能与预算](../guide/performance.mdx)。
 
 ## 相关
 

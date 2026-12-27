@@ -5,12 +5,7 @@ description: 错误类、错误码、诊断字段与处理建议。
 
 # 错误与诊断
 
-本页列出公共错误类、错误码和诊断字段，并说明何时捕获异常、何时读取快照记录。错误会中断当前调用；诊断描述内容降级或单点问题，通常不阻断整页渲染。
-
-调用可能产生两类信号：
-
-- **错误**（`Error`）：当前调用无法继续，抛出异常；需要调用方捕获。
-- **诊断**（`WikitextDiagnostic`）：单点问题或降级记录，写入快照，不中断整页渲染。
+调用失败会抛出异常，请根据 `code` 处理。内容降级等局部问题会记录为快照中的 `WikitextDiagnostic`，通常不影响整页渲染。
 
 ## 错误类
 
@@ -65,8 +60,8 @@ class WikitextExpandError extends WikitextError {
 | `TEMPLATE_PARSE_FAILED`     | 展开      | 模板源码无法编译                                               |
 | `TEMPLATE_LOOP`             | 展开      | 模板体沿词法祖先路径自递归                                     |
 | `UNSUPPORTED_CALL`          | 展开      | 遇到不支持的函数、Lua 或 transclusion 修饰                     |
-| `UNRESOLVED_DEPENDENCY`     | 展开      | 需求轮次无法收敛或参数无法解析                                 |
-| `EXPANSION_BUDGET_EXCEEDED` | 展开      | 调用次数或模板数量超过预算                                     |
+| `UNRESOLVED_DEPENDENCY`     | 展开      | 模板名、参数名或函数所依赖的调用未能求值                       |
+| `EXPANSION_BUDGET_EXCEEDED` | 展开      | 求值深度、调用次数、模板数量或累计展开长度超限                 |
 | `EXPANSION_TOO_LARGE`       | 展开      | 模板原文总量、展开结果或保留源码超过上限                       |
 | `FINAL_PARSE_FAILED`        | 展开      | 展开后源码无法再次解析（`failureMode: "throw"`）               |
 | `SOURCE_GRAPH_TOO_LARGE`    | 展开      | 来源图的文本源、片段或调用记录超限，或中间输出的片段过多       |
@@ -83,14 +78,10 @@ class WikitextExpandError extends WikitextError {
 import { WikitextParseError } from "react-wikitext/parse";
 
 try {
-  const parsed = parser.parse(source, { pageName: "Example" });
-  return parsed;
+  return parser.parse(source, { pageName: "Example" });
 } catch (error) {
-  if (error instanceof WikitextParseError) {
-    if (error.code === "SOURCE_TOO_LONG") {
-      return loadSourceInPages(source);
-    }
-    throw error;
+  if (error instanceof WikitextParseError && error.code === "SOURCE_TOO_LONG") {
+    return loadSourceInPages(source);
   }
   throw error;
 }

@@ -11,7 +11,7 @@ This page shows how to map internal wiki links to your application routes and su
 
 Without configuration, links to other wiki pages are non-navigable text. External HTTP(S) and `mailto:` links follow the security policy, while dangerous URLs become blocked text. Local fragments can still navigate to headings in the current view.
 
-Define `resolveLink` outside the component to avoid preparing the document again on every React render:
+Define both `prepareOptions` and its `resolveLink` callback outside the component to avoid repeating preparation on every render.
 
 ```tsx
 import { Wikitext } from "react-wikitext";
@@ -28,13 +28,15 @@ const resolveLink: WikitextLinkResolver = (request) => {
   return { href: `/wiki/${path}${fragment}`, target: "_self" };
 };
 
+const prepareOptions = { resolveLink };
+
 export function Article({ source }: { source: string }) {
   return (
     <Wikitext
       className="wikitext-theme"
       source={source}
       lang="en"
-      prepareOptions={{ resolveLink }}
+      prepareOptions={prepareOptions}
     />
   );
 }
@@ -44,7 +46,9 @@ Branch on the request's `kind`: `internal` identifies wiki pages; `external` and
 
 The following defaults also apply:
 
-- A link to the parse option `pageName` is rendered as a self-link without calling `resolveLink`, except in the `Special:` namespace. With `capitalLinks: false`, `Demo` and `demo` are distinct pages.
+- Self-links match `pageName` using the [site configuration](../api/configs.mdx) and skip `resolveLink`. On `Help:Foo`, both `[[help:foo]]` and `[[帮助:foo]]` point to the current page, and `[[帮助:foo%23X]]` jumps to `#X`. Special pages still use normal routing. With `capitalLinks: false`, `Demo` and `demo` are distinct pages.
+- Routes for ordinary internal links preserve namespace aliases and relative spellings. Read `context.node.siteTitle?.name` for the canonical title when the parser provides one. This also applies to redirects and image `link=` options that target a wiki page.
+- Static page names are limited to 255 UTF-8 bytes, or 512 for special pages. Recognized namespace prefixes and fragments do not count toward the limit. Overlong links remain plain text.
 - A fragment without a page name, such as `[[#Section|Jump]]`, has no `page` and includes a `fragment`. Returning `undefined` keeps the local fragment in the current view.
 - Double-bracket links split at the first top-level `#` or `%23`. Automatic labels drop the leading colon. Automatic labels, tooltips, and local fragments decode one layer of outer percent escapes, leaving unexpanded calls and language conversion rules intact. Explicit labels keep their encoding.
 - Resolver targets retain ordinary URL escapes. Complete HTML entities decode once, including encoded forms such as `%26amp%3B`. In the example, `path` preserves existing escapes so `A%20B` stays `A%20B` instead of becoming `A%2520B`.
@@ -67,10 +71,9 @@ const source = "[[File:Example.png|thumb|Image caption]] [[File:Diagram.png|thum
 
 const resolveImage: WikitextImageResolver = (request) => ({
   src: `https://placehold.co/240x120/png?text=${encodeURIComponent(request.name)}`,
-  alt: request.alt ?? request.name,
-  ...(request.width === undefined ? {} : { width: request.width }),
-  ...(request.height === undefined ? {} : { height: request.height }),
 });
+
+const imageOptions = { resolveImage };
 
 export default function Demo() {
   return (
@@ -91,7 +94,7 @@ export default function Demo() {
           className="wikitext-theme"
           source={source}
           lang="en"
-          prepareOptions={{ resolveImage }}
+          prepareOptions={imageOptions}
         />
       </section>
     </div>

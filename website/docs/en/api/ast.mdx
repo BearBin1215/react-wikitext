@@ -36,7 +36,7 @@ interface WikitextNodeBase<TType extends string> {
 - `id` is an opaque string unique within its tree. It may change on the next parse. Traverse `children` to determine parent and child relationships.
 - `origin` identifies a text source and a `[start, end)` range. The optional `origin.syntaxId` refers to a node in the corresponding syntax tree. Use `getSourcePosition` for line and column numbers. Generated nodes omit `origin`.
 - `data` holds extension data.
-- `WikitextNodeBase` is a public type; custom nodes can extend it and add their key to `WikitextNodeMap`, and `handlers` plus query helpers will infer the concrete node type.
+- Extend `WikitextNodeBase` and register the type in `WikitextNodeMap`. Query helpers and [`handlers`](./prepare.mdx#handlers) infer the concrete node type.
 
 ```ts
 import type { WikitextNodeBase } from "react-wikitext/ast";
@@ -86,13 +86,13 @@ After the augmentation, register a matching converter during preparation; otherw
 | `comment`                                                     | `value`                                                                                                       |
 | `unknown`                                                     | `parserType`, `value`, `block`, optional `reason`                                                             |
 
+`link`, `redirect`, and `file` nodes may include `siteTitle` (`WikitextSiteTitle`). Its `page` matches the page sent to the router. Its `name` is the display title with the canonical namespace and no fragment. Internal links can also set `self` to indicate a link to the current page. Files use the effective `link=` target. Plugins that change the page should remove or update `siteTitle`. The renderer ignores it when the page no longer matches.
+
 Extension tags use `extension` nodes. The `raw` field holds the decoded text inside the tag. For `<references>`, `children` contains the `reference` definitions inside the list.
 
 The `children` of a `<gallery>` follow source order. Each file has a `file` node with its own `id` and `origin`, file options in `parameters`, and the caption with links and formatting in `children`. Other pages have a `paragraph` node containing a `link` followed by any note as sibling nodes. Plugins should edit these children. Editing `raw` alone leaves the default output unchanged.
 
 In addition to captions and rows, `table.children` may contain source content outside any cell. This content renders before the table; filter by `type === "tableRow"` when reading data rows.
-
-Custom nodes require extending `WikitextNodeMap`; the handler flow and degradation rules are in the [customization guide](../guide/customization.mdx#custom-semantic-nodes).
 
 ## Source syntax tree
 

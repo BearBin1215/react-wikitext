@@ -5,22 +5,7 @@ description: Choose a public react-wikitext entry for a rendering task and under
 
 # Entry points
 
-This page maps public subpaths to common tasks and their loading boundaries. Use the root entry to render source directly on the client. Combine subpaths when preparing snapshots outside React, parsing independently, or adding optional processing.
-
-## Choose an entry by task
-
-| Task                                                            | Recommended entry                               | Notes                                                                                                                                 |
-| --------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Render source directly on the client                            | `react-wikitext`                                | `Wikitext` parses, prepares, and renders the source.                                                                                  |
-| Display an existing render snapshot                             | `react-wikitext/view`                           | Does not load a parser; use for server-prepared snapshots, cached results, or lightweight client rendering.                           |
-| Parse source or customize parser configuration                  | `react-wikitext/parse`                          | Provides the default parser and `parseWikitext`.                                                                                      |
-| Inspect nodes, parameters, or source locations                  | `react-wikitext/query`                          | Read nodes and template or file parameters from a snapshot, or map ranges across text sources.                                        |
-| Use AST types, serialize snapshots, or supply a custom parser   | `react-wikitext/ast`                            | Provides AST model types, parse snapshot serialization and restoration, a custom parser factory, and all query helpers from `/query`. |
-| Prepare a parse snapshot for safe rendering                     | `react-wikitext/hast`                           | Runs semantic plugins, HAST plugins, and final sanitization.                                                                          |
-| Expand templates when needed                                    | `react-wikitext/expand`                         | Uses template source supplied by the host; does not fetch over the network or execute Lua.                                            |
-| Use unified-style plugin stages                                 | `react-wikitext/unified`                        | Fixed-order adapter; it does not implement the full unified Processor lifecycle.                                                      |
-| Configure parser rules, links, and media URLs                   | `react-wikitext/configs`, `react-wikitext/hast` | Site configuration is for parsing; link and image resolvers belong to preparation.                                                    |
-| Run work in a Worker, schedule editor previews, or inspect ASTs | `/worker`, `/preview`, `/devtools`              | Optional tools; none is required for basic rendering.                                                                                 |
+Import `Wikitext` from the root entry to render source directly. Combine the subpaths below to parse independently, prepare snapshots on the server, or add plugins.
 
 ## Public subpaths
 
@@ -43,12 +28,7 @@ Import styles from separate subpaths: `react-wikitext/styles.css` provides the f
 
 The root entry does not export the entry-specific APIs from `/parse`, `/expand`, `/hast`, `/unified`, or `/devtools`. Import these APIs from their corresponding subpaths.
 
-## The two snapshot types
-
-- `WikitextParsedSnapshot` is the parse result from `/parse`. Its `ast` is the original normalized semantic tree; see [Parsing reference](./parse.mdx) for fields and diagnostics.
-- `WikitextRenderSnapshot` is the result prepared by `/hast` and accepted by `WikitextView`. Its `ast` is the working tree after plugins, with node IDs reassigned. Its `hast` has been sanitized and finalized and may include a table of contents, reference section, and category footer.
-
-Preparation does not mutate the original parse snapshot. Query transformed nodes with the render snapshot; do not use its node IDs to query the parse snapshot. See [Preparation reference](./prepare.mdx) for snapshot serialization and restoration.
+`/parse` produces a parse snapshot. `/hast` runs plugins on a copy and produces a render snapshot. When querying nodes, use IDs from the [corresponding snapshot](../guide/concepts.mdx).
 
 ## Combinations and loading boundaries
 

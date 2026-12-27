@@ -5,8 +5,6 @@ description: Default parser, parse options, budgets, custom adapters, and parse 
 
 # Parsing `/parse`
 
-This page documents the default `/parse` entry, parser factory, resource budgets, and returned snapshots. Applications that already have another parser can use the pure `createWikitextParser` factory from [`/ast`](./ast.mdx) without loading the default parser.
-
 ```ts
 import {
   createWikiparser,
@@ -40,7 +38,6 @@ const parser = createWikiparser({
 });
 
 const snapshot = parser.parse(source, { maxSourceLength: 50_000 });
-const effective = parser.resolveOptions({ maxSourceLength: 50_000 });
 ```
 
 - The default config is `MEDIAWIKI_CONFIG`, a deeply frozen site configuration.
@@ -60,14 +57,14 @@ interface WikitextParseOptions {
 }
 ```
 
-| Option             | Description                                                       |
-| ------------------ | ----------------------------------------------------------------- |
-| `pageName`         | Page context for resolving relative titles such as `[[/Subpage]]` |
-| `maxSourceLength`  | Maximum length in UTF-16 code units after LF normalization        |
-| `maxSyntaxNodes`   | Maximum syntax tree nodes                                         |
-| `maxSemanticNodes` | Maximum semantic AST nodes                                        |
-| `maxDepth`         | Maximum syntax and semantic tree depth                            |
-| `retainSyntax`     | Keep the source syntax tree in the document (debugging only)      |
+| Option             | Description                                                                                                                               |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `pageName`         | Current page for identifying self-links and resolving relative titles such as `[[/Subpage]]` with the [site configuration](./configs.mdx) |
+| `maxSourceLength`  | Maximum length in UTF-16 code units after LF normalization                                                                                |
+| `maxSyntaxNodes`   | Maximum syntax tree nodes                                                                                                                 |
+| `maxSemanticNodes` | Maximum semantic AST nodes                                                                                                                |
+| `maxDepth`         | Maximum syntax and semantic tree depth                                                                                                    |
+| `retainSyntax`     | Keep the source syntax tree in the document (debugging only)                                                                              |
 
 Effective budgets merge by precedence: per-call options override factory `defaults`, and `defaults` override the shared defaults. CRLF / CR is normalized to LF before parsing, and budgets are checked after normalization. Budgets must be positive safe integers. `0`, negative numbers, fractions, `NaN`, and `Infinity` all throw `INVALID_CONFIG`.
 
@@ -146,8 +143,6 @@ class WikitextParseError extends WikitextError {
 ```
 
 Code triggers and handling advice are in [Errors and diagnostics](./errors.mdx#error-codes).
-
-See [Performance and budgets](../guide/performance.mdx) for node and depth limits. To check the effective limits, call `parser.resolveOptions(options)` with the same options you pass to `parse()`.
 
 ## Related
 

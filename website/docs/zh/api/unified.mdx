@@ -5,19 +5,9 @@ description: 通过固定阶段的 unified 适配器组合 wikitext 解析、树
 
 # unified 集成 `/unified`
 
-本页列出 `createWikitextProcessor` 的选项、插件阶段、执行方法和快照读取方式。该入口适合复用插件组合；只需一次准备时，`prepareWikitext` 的接口更直接。
+`createWikitextProcessor` 适合复用插件组合和逐步注册转换。处理器依次执行解析、语义树插件、HAST 转换和 HAST 插件，最后统一清洗并整理输出。只需准备一次时，可直接调用 [`prepareWikitext`](./prepare.mdx)。
 
-```ts
-import { createWikitextProcessor, getWikitextSnapshot } from "react-wikitext/unified";
-```
-
-`/unified` 不加载默认解析器，也不加载 React。它提供一个固定顺序的集成入口，适合需要复用插件组合、逐步注册转换，或把 wikitext 处理嵌入已有 unified 风格的构建流程。公共 API 有意小于通用 unified `Processor`。
-
-## 为什么是处理器
-
-解析、语义树转换与 HAST 清洗必须按固定顺序执行。手写 `unified().use(...)` 时，运行时无法阻止插件被排在最终清洗之后：后续插件返回新树会让快照与实际输出分叉，原地修改则会把未清洗内容带进已标记完成的渲染快照。
-
-`createWikitextProcessor` 在内部追加最终阶段，宿主注册的插件永远在清洗之前运行，因此不需要、也无法把插件排在最终整理之后。`/unified` 不导出单独的 parse / rehype / finalize 插件。它公开 `useWikitext`、`useHast`、`run`、`runSync`，以及从 `VFile` 读取快照的 `getWikitextSnapshot` 和 `getWikitextRenderSnapshot`；不提供完整 unified 生命周期中的 `parse`、`stringify`、`process`、`processSync`、`freeze` 或处理器派生能力。
+`/unified` 不加载 React 或默认解析器。它支持 `useWikitext`、`useHast`、`run` 和 `runSync`，不提供通用 unified 处理器的 `parse`、`stringify`、`process`、`processSync`、`freeze` 或派生能力。
 
 ## 基本用法
 
@@ -25,21 +15,10 @@ import { createWikitextProcessor, getWikitextSnapshot } from "react-wikitext/uni
 import { createWikiparser } from "react-wikitext/parse";
 import { createWikitextProcessor } from "react-wikitext/unified";
 
-const parser = createWikiparser();
-
 const processor = createWikitextProcessor({
-  parser,
-  resolveLink: (request) => {
-    if (request.kind !== "internal") return undefined;
-    if (request.page === undefined && request.fragment !== undefined) return undefined;
-    const page = (request.page ?? request.target).replace(/^:/u, "");
-    const path = encodeURIComponent(page).replace(/%25(?=[0-9a-f]{2})/giu, "%");
-    const fragment = request.fragment ? `#${request.fragment}` : "";
-    return { href: `/wiki/${path}${fragment}` };
-  },
-  headingIdStrategy: "mediawiki",
-  wikitextPlugins: [semanticPlugin], // 语义树阶段
-  rehypePlugins: [rehypePlugin], // HAST 阶段，仍在清洗之前
+  parser: createWikiparser(),
+  wikitextPlugins: [semanticPlugin],
+  rehypePlugins: [rehypePlugin],
 });
 
 const prepared = processor.runSync(source);
@@ -89,39 +68,23 @@ processor.useWikitext(pluginForSemanticTree).useHast(pluginForHastTree);
 
 ## 运行与错误
 
-```ts
-processor.runSync(source); // 同步；遇到异步插件抛 ASYNC_PLUGIN_IN_SYNC_PATH
-await processor.run(source); // 允许插件返回 Promise
-```
+调用 `runSync` 时，如果插件返回 Promise，处理器会抛出 `ASYNC_PLUGIN_IN_SYNC_PATH`。异步插件请使用 `await processor.run(source)`。
 
 - 插件抛出的异常会包成 `WikitextPrepareError`，`code` 为 `PREPARE_FAILED`，`stage` 为 `prepare`，原始异常保存在 `cause`。
 - 转换前会校验语义工作树。共享节点对象、循环引用、节点数或深度超限都会触发 `PREPARE_FAILED`，`stage` 为 `wikitext`。复制子树时请使用 `structuredClone(node)` 等方式深拷贝。
-- 最终阶段固定执行清洗与整理；插件注入的危险标签、属性与未授权图片不会进入快照。
 
 ## 在插件内读取快照
 
 ```ts
-import { getWikitextSnapshot, getWikitextRenderSnapshot } from "react-wikitext/unified";
+import { getWikitextSnapshot } from "react-wikitext/unified";
 
-processor.useWikitext(() => (tree, file) => {
-  const parsed = getWikitextSnapshot(file); // 解析快照；插件可以读取，但不能修改
-  void parsed;
+processor.useWikitext(() => (_tree, file) => {
+  console.log(getWikitextSnapshot(file)?.meta.pageName);
 });
 ```
 
-- `getWikitextSnapshot(file)` 返回本次运行的解析快照。
+- `getWikitextSnapshot(file)` 返回本次运行的解析快照。插件应将其视为只读数据。
 - `getWikitextRenderSnapshot(file)` 在两个插件阶段均返回 `undefined`。若插件保留了本次运行的 `file`，在运行成功完成后，可用它读取与返回值相同的渲染快照。
-
-## 与 prepareWikitext 的关系
-
-| 场景                       | 建议                                       |
-| -------------------------- | ------------------------------------------ |
-| 单次处理、选项固定         | `prepareWikitext` / `prepareWikitextAsync` |
-| 复用插件组合、逐步注册     | `createWikitextProcessor`                  |
-| 需要异步插件但不想执行两次 | 处理器的 `run()`                           |
-| 只需要语义树或 HAST 插件   | 处理器的两个 `use*` 方法                   |
-
-这些路径产生等价的渲染快照；处理器的差别只在插件注册方式与错误包装。
 
 ## 相关
 

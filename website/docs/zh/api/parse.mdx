@@ -5,8 +5,6 @@ description: 默认解析器、解析选项、预算、自定义适配器与解�
 
 # 解析 `/parse`
 
-本页参考 `/parse` 的默认解析入口、解析器工厂、资源预算和返回快照。已有其他解析器的应用应从 [`/ast`](./ast.mdx) 使用纯 `createWikitextParser` 工厂，避免加载默认解析器。
-
 ```ts
 import {
   createWikiparser,
@@ -40,7 +38,6 @@ const parser = createWikiparser({
 });
 
 const snapshot = parser.parse(source, { maxSourceLength: 50_000 });
-const effective = parser.resolveOptions({ maxSourceLength: 50_000 });
 ```
 
 - 默认配置为 `MEDIAWIKI_CONFIG`，该常量已深冻结。
@@ -60,14 +57,14 @@ interface WikitextParseOptions {
 }
 ```
 
-| 选项               | 说明                                         |
-| ------------------ | -------------------------------------------- |
-| `pageName`         | 页面上下文，用于解析相对标题，如 `[[/子页]]` |
-| `maxSourceLength`  | LF 归一化后的源码长度上限，按 UTF-16 码元计  |
-| `maxSyntaxNodes`   | 源码语法树节点上限                           |
-| `maxSemanticNodes` | 语义 AST 节点上限                            |
-| `maxDepth`         | 语法树与语义树的深度上限                     |
-| `retainSyntax`     | 是否在文档中保留源码语法树（调试用）         |
+| 选项               | 说明                                                                               |
+| ------------------ | ---------------------------------------------------------------------------------- |
+| `pageName`         | 当前页名，用于判断自链接，并按[站点配置](./configs.mdx)解析 `[[/子页]]` 等相对标题 |
+| `maxSourceLength`  | LF 归一化后的源码长度上限，按 UTF-16 码元计                                        |
+| `maxSyntaxNodes`   | 源码语法树节点上限                                                                 |
+| `maxSemanticNodes` | 语义 AST 节点上限                                                                  |
+| `maxDepth`         | 语法树与语义树的深度上限                                                           |
+| `retainSyntax`     | 是否在文档中保留源码语法树（调试用）                                               |
 
 有效预算按优先级合并：单次解析选项覆盖创建时 `defaults`，`defaults` 覆盖共享默认值。解析前统一把 CRLF / CR 归一化为 LF，预算在归一化后检查。预算必须是大于零的安全整数。`0`、负数、小数、`NaN` 与 `Infinity` 都会抛 `INVALID_CONFIG`。
 
@@ -146,8 +143,6 @@ class WikitextParseError extends WikitextError {
 ```
 
 错误码含义与处理建议见[错误与诊断](./errors.mdx#错误码)。
-
-节点数与深度上限见[性能与预算](../guide/performance.mdx)。将本次解析的选项传给 `parser.resolveOptions(options)` 即可查询实际生效的上限。
 
 ## 相关
 

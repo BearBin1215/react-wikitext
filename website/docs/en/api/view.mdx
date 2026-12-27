@@ -23,7 +23,7 @@ View components run only in Client Components; the `/view` output ships a `"use 
 <WikitextView className="wikitext-theme" snapshot={prepared} lang="en" />
 ```
 
-`WikitextView` accepts only a prepared render snapshot. It never parses source, runs plugins, or calls resolvers while rendering. A lightweight runtime check rejects a parsed snapshot with `WikitextError("INVALID_DOCUMENT")` instead of silently rendering nothing.
+Passing a parse snapshot directly to `snapshot` causes `WikitextView` to throw a `WikitextError` with code `INVALID_DOCUMENT`.
 
 ### Props
 

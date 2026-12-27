@@ -5,7 +5,7 @@ description: Set resource budgets, caches, and thread boundaries for parsing, pr
 
 # Performance and Budgets
 
-This page helps you choose caches, Workers, and entry points, and describes resource limits at each stage. The default pipeline parses and prepares synchronously. The library does not create Workers or provide task scheduling or a virtual list.
+The default pipeline parses and prepares synchronously. Measure parsing, preparation, and rendering separately using real pages on target devices.
 
 ## Identify the main cost
 
@@ -19,25 +19,9 @@ This page helps you choose caches, Workers, and entry points, and describes reso
 
 ## Set budgets for input size
 
-Per-call parse options override the parser's `defaults`, which override the shared defaults:
-
-| Parse option       | Default | Measured input                       |
-| ------------------ | ------: | ------------------------------------ |
-| `maxSourceLength`  | 100,000 | Source length after LF normalization |
-| `maxSyntaxNodes`   |  50,000 | Syntax tree node count               |
-| `maxSemanticNodes` |  50,000 | Semantic AST node count              |
-| `maxDepth`         |   1,000 | Syntax and semantic tree depth       |
-
-Budgets must be positive safe integers. Zero, negative, fractional, and non-finite values throw `INVALID_CONFIG`; exceeding a limit throws `SOURCE_TOO_LONG` or `SOURCE_TOO_COMPLEX`. Read effective values from `parser.resolveOptions()` or the snapshot's `meta.limits`.
-
-Preparation has fixed working-tree and HAST budgets that cannot be changed through parse options:
-
-| Preparation budget                  |          Limit |
-| ----------------------------------- | -------------: |
-| Semantic working-tree nodes / depth | 50,000 / 1,000 |
-| HAST nodes / depth                  | 50,000 / 1,000 |
-
-These limits are guardrails, not performance targets; preparation fails when they are exceeded. Valid library-generated snapshots can be restored with `restoreWikitextRenderSnapshot`. Template expansion has separate limits: `maxDepth` defaults to 40, `maxInvocations` to 1,000, and `maxExpandedLength` to the page source limit (100,000).
+- [Parse options](../api/parse.mdx#parse-options) limit normalized source length, node counts, and depth for syntax and semantic trees. Check effective values with `parser.resolveOptions(options)`. Oversized source raises `SOURCE_TOO_LONG`. Oversized trees raise `SOURCE_TOO_COMPLEX`.
+- [Template expansion](../api/expand.mdx#options) separately limits evaluation depth, invocations, templates, and expanded length. Call recognition and final parsing each apply the parse limits independently.
+- Preparation allows 50,000 nodes and 1,000 levels each for the semantic working tree and HAST. Exceeding either limit fails preparation even if you raise the parse budgets. Table filler cells have [separate fallback rules](./rendering.mdx#syntax-output).
 
 ## Avoid repeated parsing and preparation
 
@@ -57,7 +41,7 @@ Cache keys must cover the inputs that affect output:
 
 The built-in parser’s `key` includes its name, version, and a site configuration identifier. If a custom parser recognizes different syntax depending on its configuration, pass a stable identifier for that configuration and parser version to `createWikitextParser(adapter, { key })`.
 
-Changes to `AST_SCHEMA_VERSION`, `SYNTAX_SCHEMA_VERSION`, or `RENDER_SCHEMA_VERSION` indicate structural incompatibility and must invalidate the corresponding caches. Functions cannot be included directly in cache keys; the host should assign stable identifiers to callbacks, plugins, and template data versions. Before restoring snapshots across a trust boundary, validate their origin as described in [Security model](./security.mdx#serialized-snapshots).
+Include the package version and [applicable schema versions](../project/status.mdx#schema-versions) in every key. Assign stable version identifiers to callbacks, plugins, and template data. Avoid serializing functions. Isolate caches by read permissions and restore only [trusted snapshots](./security.mdx#serialized-snapshots).
 
 ## Move CPU-intensive work to a Worker
 
@@ -107,10 +91,6 @@ See [Entry points](../api/index.mdx#public-subpaths) for React and parser depend
 - The library provides no virtual list; the host handles pagination, collapsing, or segmented rendering.
 - Error boundaries isolate failed blocks but do not reduce the total rendering cost.
 - The table of contents, references, and categories are document-level structures and require preparation of the whole document.
-
-## Measure in the target environment
-
-Performance depends on source, configuration, browser, and hardware. Measure real pages on target devices rather than relying on a fixed number. Maintainers' `pnpm bench` workflow is described in [Contributing and feedback](../project/contributing.mdx#performance-measurements).
 
 ## Related
 

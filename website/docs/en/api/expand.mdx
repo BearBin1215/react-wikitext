@@ -15,8 +15,6 @@ import {
 } from "react-wikitext/expand";
 ```
 
-`/expand` provides a reusable compiler. Template expansion runs in a source-aware task graph; output, diagnostics, and DOM lookup share a source graph, and caches belong to the compiler instance.
-
 ## Basic usage
 
 ```ts
@@ -82,15 +80,21 @@ interface WikitextCompileCallOptions {
 | `failureMode`                     | `preserve`              | Defined recoverable failures keep source text and record diagnostics; `throw` fails fast |
 | `budget.maxDepth`                 | `40`                    | Evaluation depth limit, positive integer                                                 |
 | `budget.maxInvocations`           | `1000`                  | Evaluated call limit, non-negative safe integer                                          |
-| `budget.maxExpandedLength`        | parse `maxSourceLength` | Limits cumulative call output per round and final page length, capped by the parse limit |
+| `budget.maxExpandedLength`        | parse `maxSourceLength` | Limits cumulative call output and final page length, capped by the parse limit           |
 | `budget.maxTemplates`             | `5000`                  | Distinct titles per compilation, including misses, failed reads, and cache hits          |
 | `profile`                         | none                    | Optional timing sink set when creating the compiler                                      |
 | `cache.maxEntries` / `maxBytes`   | `500` / `16 MiB`        | Entry and byte bounded LRU                                                               |
 | `fetch.concurrency` / `batchSize` | `4` / `50`              | Concurrency cap and `getMany` batch size                                                 |
 
-The final parse and any fallback to the original page use the limits from `parseOptions` merged with the parser defaults. `maxDepth` applies to both syntax and semantic trees. Compilation fails if the original page also exceeds the limits. Dynamic template names are parsed after their dependencies expand, with the same syntax limits. Only the name itself counts toward `maxSourceLength`. The separate `budget.maxExpandedLength` limit accepts `0` for empty output only.
+The compiler merges `parseOptions` with the parser defaults. Each stage checks the same limits independently.
 
-Original parse failures, hard resource limits, cancellation, and incompatible parsers always fail, regardless of `failureMode`.
+- The built-in parser first checks the call structure of the page and each template. By default, a template that exceeds this limit keeps its original call. Ordinary links and other page markup count when parsing the expanded page. Custom parsers also check the full syntax tree when identifying calls.
+- If a template produces enough links for the whole page to exceed `maxSyntaxNodes`, the compiler tries the original page by default. The `maxDepth` limit applies to both syntax and semantic trees. With `failureMode: "throw"`, a failed final parse raises `FINAL_PARSE_FAILED`. Compilation fails if the original page also exceeds its limits.
+- The compiler checks dynamic template names after expanding their dependencies. Only the name counts toward `maxSourceLength`. The separate `budget.maxExpandedLength` limit applies to cumulative call output and final page length. A value of `0` allows only empty output.
+
+The compiler can batch requests for independent templates. Even if an earlier call uses up the expansion budget, requested titles count toward `budget.maxTemplates` and recorded template sources and mappings count toward the source graph limits.
+
+Compilation always fails if the compiler cannot identify calls in the input page, hits a hard resource limit, receives a cancellation, or encounters an incompatible parser.
 
 ## Template provider
 
@@ -145,7 +149,7 @@ interface WikitextCompilation {
 
 - `complete`: every supported and actually evaluated call finished.
 - `partial`: preserved calls, unresolved dependencies or visible supported-function errors.
-- `fallback`: the final semantic parse failed and the active snapshot uses the original LF source; `attemptedSourceId` points at the abandoned expanded source and attempted output spans are not rewritten.
+- `fallback`: the final syntax parse or semantic build failed and the active snapshot uses the original LF source; `attemptedSourceId` points at the abandoned expanded source and attempted output spans are not rewritten.
 
 `snapshot` contains the diagnostics and source graph. `stats` describes this compilation. `compiler.getStats()` returns cumulative statistics for the instance. If a template omits its own `revision`, its dependency version is derived from the provider snapshot revision and template content.
 
@@ -198,21 +202,12 @@ Exceeding any cap in this table except the diagnostic count stops compilation.
 
 ## Errors
 
-```ts
-import { WikitextExpandError } from "react-wikitext/expand";
-```
-
-`WikitextExpandError.code` is typed as `WikitextExpandErrorCode`; the full list and triggers are in [Errors and diagnostics](./errors.mdx#error-codes).
+The `WikitextExpandError` constructor accepts a `WikitextExpandErrorCode`. See the full list of codes and triggers in [Errors and diagnostics](./errors.mdx#error-codes).
 
 Errors share the `WikitextSourceSpan` location model with snapshot diagnostics; `location` points at the text source where the failure actually happened.
-
-## Realtime preview
-
-`/expand` only provides compilation. Realtime scheduling lives in [`/preview`](./preview.mdx) (`useWikitextPreview`), and Worker execution in [`/worker`](./worker.mdx).
 
 ## Related
 
 - [Template expansion](../guide/templates.mdx): provider usage and failure fallback.
 - [Realtime preview `/preview`](./preview.mdx): debouncing and cancellation.
 - [Worker `/worker`](./worker.mdx): run compilation inside a Worker.
-- [Errors and diagnostics](./errors.mdx): expansion error codes.

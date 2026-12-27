@@ -5,8 +5,6 @@ description: 了解 wikitext 清洗、图片授权、组件信任边界与宿主
 
 # 安全模型
 
-本页说明不可信 wikitext 如何经过清洗后成为 React 内容，以及应用在组件、插件、路由、媒体和快照传输中承担的责任。库会校验并清洗源码生成的 HAST；宿主提供的 React 组件仍属于可信代码。
-
 ## 库会保护哪些输出
 
 `react-wikitext` 不使用 `dangerouslySetInnerHTML`。源码先转换成 HAST，再经清洗和最终整理，最后创建 React 元素。危险标签和地址不会以可执行 DOM 的形式输出。
@@ -30,13 +28,7 @@ export default function Demo() {
 
 ### 清洗顺序固定
 
-```text
-wikitextPlugins → 语义 AST → HAST → rehypePlugins
-    → sanitize（hast-util-sanitize + wiki schema）
-    → finalize（链接、图片、引用 id、标题锚点和目录）→ React
-```
-
-插件在最终清洗之前运行，不能通过插入节点绕过清洗；`/unified` 处理器也由库在插件后追加最终整理阶段。准备阶段会克隆语义树，不修改原始解析快照。
+`wikitextPlugins` 和 `rehypePlugins` 均在清洗之前运行。通过 `/unified` 注册的插件也遵循相同顺序。
 
 源码 HTML 的属性按标签白名单过滤。事件属性、`srcdoc` 和源码 `id` 不会进入 DOM；`style` 仅保留有限的排版与外观声明。带协议的链接只允许 HTTP(S) 与 `mailto:`，图片只允许 HTTP(S)，相对图片地址默认关闭。校验前会解码实体并清除控制字符，以免编码字符绕过协议检查。
 
@@ -82,14 +74,6 @@ wiki 文件只有在 `resolveImage` 返回通过 URL 校验的资源后才会输
 - 内联样式只保留白名单声明，如颜色、字体、对齐、尺寸、边框和间距；`url()`、`expression()`、`var()`、`@import` 与 `!important` 等危险声明会整条丢弃并产生 `STYLE_DECLARATION_DROPPED` 诊断。
 - 严格 CSP 禁止内联样式时，这些样式不会生效，但不会执行脚本。宿主负责外部字体与样式的 CSP 规则。
 - 通过 `resolveImage` 加载远程图片时，`img-src` 需允许返回地址的域名。
-
-## 已知边界
-
-- 该安全模型保护 DOM 输出和 URL 处理，不阻止用户访问合法外链。
-- 目录、引用、分类等结构使用库生成的 id，不保留源码 `id`；同页挂载多个视图时应使用不同的实例前缀。
-- 自定义组件可以生成任意 React 输出，属于宿主的信任范围。
-- 升级本库或更换解析器后，应重新审查渲染和安全基线。
-- 库不审计最终页面，也不收集 CSP 报告；需要这些能力时由宿主接入。
 
 ## 检查清单
 

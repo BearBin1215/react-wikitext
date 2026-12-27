@@ -5,7 +5,7 @@ description: Inspect DOM output, placeholders, and fallbacks for common wikitext
 
 # Rendering Behavior
 
-This page explains how the default pipeline turns wikitext into DOM, including files, references, the table of contents, and HTML, as well as how unsupported structures degrade. `react-wikitext` does not infer semantics to imitate appearance; content that cannot be represented safely or correctly remains a placeholder or source card. For the status of each construct, see [Syntax support](./syntax-support.mdx).
+This page shows how the default view renders supported content and handles unsupported structures. For a list of individual constructs, see [Syntax support](./syntax-support.mdx).
 
 ## Combined preview
 
@@ -143,20 +143,6 @@ The library emits semantic structure, but it is not a complete accessibility lay
 - The library does not manage focus, provide skip links, or use live regions. The default `instance` strategy isolates anchors across views on the same page.
 - There is no screen-reader test suite or accessibility certification; verify against your target standard.
 
-## Stable limitations
-
-The table describes what the default view supports and which tasks the host handles.
-
-| Limitation                           | Explanation                                                                                                           |
-| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| Templates and Lua are not executed   | The default pipeline only uses placeholders; `/expand` supports pure wikitext templates and selected parser functions |
-| Images are not loaded by default     | A host resolver must authorize them                                                                                   |
-| Ambiguous nesting in wikitext tables | The table becomes a source card. Recognizable nested tables and nested HTML `<table>` elements render normally.       |
-| Limited table of contents            | No scroll synchronization or sticky behavior; collapsing is CSS-only                                                  |
-| Synchronous parse limits             | Dense 100 KB text can block the main thread; use a worker                                                             |
-| No editor SDK                        | No CodeMirror, editing transactions, bidirectional selection, or source rewriting                                     |
-| No virtualization                    | Large documents rely on host pagination or worker scheduling                                                          |
-
 ## Differences from MediaWiki
 
 The default pipeline uses MediaWiki 1.43 as a reference. These are the differences most likely to be noticed while reading:
@@ -167,7 +153,5 @@ The default pipeline uses MediaWiki 1.43 as a reference. These are the differenc
 - Interwiki and language links require a host resolver or preprocessing.
 - [Inline conversion protection](./syntax-support.mdx#text-and-blocks) is supported. Preprocess the source to convert between Simplified and Traditional Chinese, adapt regional terms, or select content by language variant.
 - Extension tags such as `gallery`, `math`, and `syntaxhighlight` use this library's structure or placeholders, which differs from the DOM of the corresponding MediaWiki extensions.
-
-See the stable limitations above for other capability boundaries.
 
 If output differs from the default behavior, start with [Troubleshooting](./troubleshooting.mdx).

@@ -4,18 +4,7 @@ import { Link } from "@rspress/core/theme-original";
 import type { Wikitext as DemoWikitext } from "react-wikitext";
 import "./home-example.css";
 
-type HomeExampleCopy = {
-  label: string;
-  lang: string;
-  sourceLabel: string;
-  previewLabel: string;
-  linkText: string;
-  linkHref: string;
-  errorText: string;
-  source: string;
-};
-
-const examples: Record<"zh" | "en", HomeExampleCopy> = {
+const examples = {
   zh: {
     label: "快速体验",
     lang: "zh-CN",
@@ -31,7 +20,7 @@ const examples: Record<"zh" | "en", HomeExampleCopy> = {
       "* 列表项",
       "* 另一项",
       "",
-      "> 引用块",
+      "<blockquote>引用块</blockquote>",
     ].join("\n"),
   },
   en: {
@@ -49,12 +38,12 @@ const examples: Record<"zh" | "en", HomeExampleCopy> = {
       "* First item",
       "* Second item",
       "",
-      "> Block quote",
+      "<blockquote>Block quote</blockquote>",
     ].join("\n"),
   },
-} as const;
+};
 
-/** 在线编辑时输入不可控，接管错误出口，避免一次解析失败把整页打崩。 */
+// 提供 onError 后，源码解析或准备失败时由组件显示内置错误提示。
 const ignoreParseError = (): void => undefined;
 
 export function HomeExample() {

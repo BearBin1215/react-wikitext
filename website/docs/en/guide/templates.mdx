@@ -101,7 +101,7 @@ Expansion supports the following pure wikitext functions.
 
 - Conditions and expressions: `#if`, `#ifeq`, `#switch`, `#iferror`, `#expr`, `#ifexpr`.
 - Strings and titles: `#len`, `#sub`, `#replace`, `#titleparts`, `#padleft`, `#padright`, `#lc`, `#uc`, `#lcfirst`, `#ucfirst`, `#trim`.
-- URLs and tags: `#urlencode`, `#urldecode`, `#tag`, `{{!}}`, and `{{=}}`.
+- URLs and tags: `urlencode`, `#urlencode`, `#urldecode`, `#tag`, `{{!}}`, and `{{=}}`.
 
 `#invoke`, Lua, `subst`, and functions that depend on site state or external runtime data, such as `#ifexist` and `#time`, are not evaluated.
 With the default `failureMode: "preserve"`, recognized calls that cannot be evaluated stay unchanged in expanded source and compilation has `partial` status. Recoverable fetch failures and expression errors also retain diagnostics. With `failureMode: "throw"`, recoverable failures throw.
@@ -114,15 +114,11 @@ With the default `failureMode: "preserve"`, recognized calls that cannot be eval
 - `#expr` and `#ifexpr` follow MediaWiki operator precedence. `div` aliases `/` and `%` is unsupported. An empty expression, a malformed number such as `1.2.3`, or a non-finite value during evaluation produces an `EXPRESSION_ERROR` diagnostic.
 - The `round` operator rounds midpoint values away from zero. For example, `2.5 round 0` returns `3`. Result formatting keeps at most 14 significant digits and rounds ties to even, so `12345678901234.5` formats as `12345678901234`. An effective decimal exponent below `-4` or at least `14` uses uppercase `E` notation.
 - `#ifexpr` evaluates the condition and then expands only the selected branch. Templates in the other branch are not fetched.
+- `{{urlencode:a b/c}}` uses `QUERY` by default and returns `a+b%2Fc`. Pass `PATH` as the second argument for `a%20b%2Fc` or `WIKI` for `a_b/c`. Unknown modes use `QUERY`. The library alias `#urlencode` keeps the behavior of `encodeURIComponent` when the mode is omitted.
+- With the built-in parser, `#titleparts` decodes character references, removes the fragment, and normalizes the title using the site configuration. With the default configuration, `{{#titleparts:foo_bar/baz#part|1}}` returns `Foo bar`. Invalid titles pass through unchanged. Custom parsers split the supplied text directly. Both paths split at most 25 parts, leaving any remaining slashes in the last part.
 - Template and function output retains implicit newlines. String lengths and slicing use Unicode code points; source offsets still use UTF-16.
 
-See [Expansion `/expand`](../api/expand.mdx) for function parameters, resource budgets, and error structures.
-
-Missing templates retain the call and a diagnostic by default. If the final expanded source cannot be parsed, the compiler returns the original parse snapshot with `fallback` status. By default, a local evaluation limit can leave a call intact. Exceeding hard limits such as page length or graph size fails compilation. Reaching the diagnostic cap only stops collection. Cancellation and incompatible parsers also stop compilation.
-
-Compilation handles calls in a deterministic order and does not fetch templates in unselected branches. Caches cover fetched results, template syntax programs, and page syntax compilation. See the [`/expand` API](../api/expand.mdx) for cache keys, batch sizes, concurrency, and source mapping.
-
-Include tags are filtered in transclusion mode without implementing a complete site-level nested-tag state machine. The compiler has no title-normalization option; the application must normalize table keys if needed. Categories, references, and the TOC in expanded source are still generated during normal preparation.
+By default, the compiler preserves missing template calls and records a diagnostic. It skips templates in unselected branches. If the expanded page fails to parse, the compiler tries the original page and returns `fallback` on success. See the [`/expand` API](../api/expand.mdx) for parse budgets, hard limits, and caching.
 
 ## Related
 

@@ -62,17 +62,17 @@ type WikitextWorkerResponse =
 ```
 
 - Only serializable data crosses the boundary; functions, compilers, providers and `AbortSignal` never enter `postMessage`.
-- The protocol does not forward provider requests: instantiate a remote provider inside the Worker; the host implements authentication, batching, and cancellation in `provider.getMany`.
-- Error payloads carry `code`, `name`, `message` and an optional `location`, matching main-thread errors.
+- Create remote providers inside the Worker. Handle authentication in the host and implement reads, batching, and cancellation through `get` and optional `getMany` on the snapshot returned by `open()`.
+- Error payloads include `name`, `message`, and optional `code` and `location`.
 - When sending protocol messages directly, use a new `id` for every compilation so that old replies cannot be mistaken for current ones. The `/preview` transport assigns IDs automatically.
 
 ## Cancellation
 
-Cancellation is cooperative: `cancel` stops that request's queueing and waiting at the next checkpoint; it never interrupts a running synchronous parser.
+Cancellation is cooperative. At the next checkpoint, `cancel` stops queueing and waiting for that request. It cannot interrupt a running synchronous parser.
 
 After cancellation, the handler skips preparation even if the compiler still returns a result. The function returned by `attachWikitextWorker` removes the listener, cancels pending requests and stops sending results. The host still owns the compiler and calls `compiler.dispose()` separately when needed.
 
-To hard-interrupt synchronous work, call `worker.terminate()` and rebuild the execution instance; its caches are discarded. The library does not interrupt a synchronous parser.
+To interrupt synchronous work immediately, call `worker.terminate()` and create a new Worker. This discards the original instance’s caches.
 
 ## Related
 

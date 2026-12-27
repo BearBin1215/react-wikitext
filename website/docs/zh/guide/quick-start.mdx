@@ -7,8 +7,6 @@ import { PackageManagerTabs } from "@rspress/core/theme";
 
 # 快速开始
 
-本页介绍安装、样式引入和首次渲染，示例使用根入口 `Wikitext` 组件。需要拆分解析与渲染阶段时，再阅读[基本用法](./usage.mdx)和[工作原理](./concepts.mdx)。
-
 ## 环境要求
 
 - React `>=18.2 <20`（peer dependency）；`react-dom` 可选，服务端渲染或 hydration 时安装。
@@ -20,15 +18,9 @@ import { PackageManagerTabs } from "@rspress/core/theme";
 
 <PackageManagerTabs command="install react-wikitext" />
 
-在应用入口中单独引入一次页面样式：
-
-```ts
-import "react-wikitext/styles.css";
-```
-
 ## 最小示例
 
-根入口的 `Wikitext` 组件一次完成解析、准备与渲染。引入样式文件并添加 `wikitext-theme` 即可启用主题：
+根入口的 `Wikitext` 组件一次完成解析、准备与渲染。在应用入口引入一次 `styles.css`，并添加 `wikitext-theme` 启用主题。
 
 ```tsx preview
 import { Wikitext } from "react-wikitext";
@@ -45,19 +37,13 @@ export default function Article() {
 }
 ```
 
-`Wikitext` 渲染出的根节点是 `div.wikitext-view`。`wikitext-theme` 显式启用库主题；在 MediaWiki 站点中复用宿主样式时可省略。`lang` 与 `dir` 会写入容器属性，用于排版与辅助技术。
-
-:::warning 警告
-`Wikitext` 与 `WikitextView` 只能在客户端组件中运行；根入口与 `/view` 的产物带有 `"use client"` 指令。服务端渲染链路见[服务端准备 + 客户端渲染](./server-rendering.mdx)。
-:::
+根节点为 `div.wikitext-view`。`lang` 与 `dir` 会写入容器属性。复用已有 MediaWiki 样式时可省略主题类与样式导入。使用 React Server Components 时，请在[客户端组件](./server-rendering.mdx)中使用 `Wikitext` 和 `WikitextView`。
 
 ## 默认渲染结果
 
-默认管线按以下规则展示内容：
-
 - 标题、段落、粗体、斜体、列表、定义列表、表格、代码块与参考文献正常渲染。
 - 页内片段可以直接跳转，跨页链接需要宿主提供地址，图片默认只显示占位；接入方式见[链接与图片](./links-and-images.mdx)。
-- 模板、解析器函数与文件尚未求值时显示明确的占位，不推断其结果。
+- 模板和解析器函数默认显示占位，可按需启用[模板展开](./templates.mdx)。
 - 同页标题达到 4 个时自动生成目录；分类汇总到文末底栏。
 - 未知结构降级为源码卡片，不会导致整页渲染失败。
 
