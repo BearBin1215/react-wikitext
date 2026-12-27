@@ -153,7 +153,10 @@ export function effectiveLines(
       start,
       end,
       firstContent: sourceOffset(spans, visible, start, end),
-      leadingSpace: text.startsWith(" "),
+      // 标题后续接的链接已占据行首，标签内的空格不能触发缩进预格式化。
+      leadingSpace:
+        text.startsWith(" ") &&
+        nodes[firstRangeEndingAfter(nodes, start)]?.type !== "link-continuation",
       blank: visible === text.length && /^[ \t]*$/u.test(text),
       table,
       listPrefix,

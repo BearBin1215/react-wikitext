@@ -34,9 +34,9 @@ When a view is inside an existing `.mw-parser-output` container, omit `wikitext-
 <Wikitext source={source} lang="en" />
 ```
 
-The library reuses semantic HTML and MediaWiki classes, but does not load site CSS modules. If mounting outside the article container, add the skin's required content classes to the host element. Host styles continue to control paragraphs, headings, lists, tables, images, references, the TOC, and categories. `components.css` styles template and file placeholders, galleries, extension source panels, unknown nodes, render errors, and structural helpers. Headings use `.mw-heading > h1`–`h6`; external links, references, the TOC, categories, and images use MediaWiki classes. Library-specific states retain `wikitext-*` classes.
+The host loads the site CSS. When mounting outside the article container, add the content classes required by the skin to the host element. Section headings use `.mw-heading > h1`–`h6`. External links, references, the TOC, categories, and images use MediaWiki classes. `components.css` styles template and file placeholders, galleries, extension source panels, unknown nodes, render errors, and structural helpers. Library-specific states use `wikitext-*` classes.
 
-The preview TOC is independent of the MediaWiki page TOC. The Vector 2022 sidebar does not automatically include preview headings. With skin styles alone, the TOC may have no visible toggle, and Minerva may hide it on narrow screens. If your application supplies separate navigation, disable the inline TOC with `prepareOptions={{ toc: false }}` or hide `.wikitext-toc`. On Minerva pages with scripts enabled, the preview TOC starts collapsed; other skins and standalone pages start expanded.
+The preview TOC is independent of the MediaWiki page TOC. The Vector 2022 sidebar does not automatically include preview headings. With skin styles alone, the TOC may have no visible toggle, and Minerva may hide it on narrow screens. The preview TOC starts collapsed on Minerva pages with scripts enabled. Other skins and standalone pages start expanded. If your application supplies separate navigation, disable the inline TOC with `prepareOptions={{ toc: false }}`. To hide only the preview TOC with CSS, target `.wikitext-view .toc`.
 
 Site scripts can also alter preview DOM. A gadget can listen for `wikipage.content` to mount a component, but should not rerun scripts that move or delete content while the React view remains in that region. For example, if Timeless moves a table, React may fail when it later removes that table.
 
@@ -139,7 +139,7 @@ prepared.headings.map((heading) => (
 
 For `instance`, set `idPrefix` explicitly or let React `useId` supply it. Inside view components, use `useWikitextIds().toHref()` to generate fragment links with the instance prefix.
 
-Anchors come from stripped heading text, normalize whitespace to `_`, and are limited to 1024 Unicode characters. Primary anchors follow HTML5 rules, with MediaWiki legacy anchors added when needed. Duplicate checks compare both anchors and ignore ASCII case, incrementing from `_2` on conflicts. Empty headings use `section-{n}`. `headings[].id` and TOC links use the primary anchor; the view maps fallback anchors, local fragments, and table `headers`. Literal `%HH` in headings becomes `%25HH` in links. Both semantic headings and source `h1`–`h6` participate.
+Anchors use the plain text of [section headings](./rendering.mdx#table-of-contents), with whitespace normalized to `_` and a limit of 1024 Unicode characters. Primary anchors follow HTML5 rules, with MediaWiki legacy anchors added when needed. Duplicate checks compare both anchors and ignore ASCII case, incrementing from `_2` on conflicts. Empty headings use `section-{n}`. `headings[].id` and TOC links use the primary anchor. The view maps fallback anchors, local fragments, and table `headers`. Literal `%HH` in headings becomes `%25HH` in links.
 
 ## Component overrides
 

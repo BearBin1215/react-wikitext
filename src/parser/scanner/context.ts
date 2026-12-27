@@ -48,6 +48,10 @@ export interface ScanContext {
   readonly callsOnly?: boolean;
   /** 外表首次定位内表时记录的结束位置，只在本次扫描内复用。 */
   tableEnds?: Map<number, number>;
+  /** 位于跨格标签内的内表继承标签终点，但仍独立切分单元格。 */
+  tableLabelEnds?: Map<number, number>;
+  /** 块边界确定后，分段扫描各自的标签，保留预处理时的原始括号配对。 */
+  linkParts?: Map<number, Token>;
   braces(start: number): 2 | 3 | undefined;
   /** 与起始标记配对的右边界，包含结束标记。 */
   close(start: number): number | undefined;

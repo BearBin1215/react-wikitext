@@ -144,49 +144,6 @@ function listMarkerOnLine(
   return -1;
 }
 
-function headingLine(
-  context: NormalizeContext,
-  children: readonly SyntaxRecord[],
-  line: PoemLine,
-  depth: number,
-  limit: number,
-): WikitextNode | undefined {
-  const raw = context.source.slice(line.start, line.end);
-  const match = /^(={1,6})[ \t]*(.+?)[ \t]*\1[ \t]*$/u.exec(raw);
-  if (!match) return undefined;
-
-  const title = match[2]!.trim();
-  const titleOffset = raw.indexOf(title, match[1]!.length);
-  const titleStart = line.start + titleOffset;
-  const titleEnd = titleStart + title.length;
-  const pieces: InlinePiece[] = [];
-  for (const child of children) {
-    if (child.range[1] <= titleStart) continue;
-    if (child.range[0] >= titleEnd) break;
-    if (child.type === "text") {
-      const start = Math.max(child.range[0], titleStart);
-      const end = Math.min(child.range[1], titleEnd);
-      if (start < end) {
-        pieces.push({
-          kind: "syntax",
-          syntax: child,
-          text: context.source.slice(start, end),
-          start,
-        });
-      }
-    } else if (child.range[0] >= titleStart && child.range[1] <= titleEnd) {
-      pieces.push({ kind: "syntax", syntax: child });
-    }
-  }
-  return {
-    type: "heading",
-    id: "",
-    level: match[1]!.length as 1 | 2 | 3 | 4 | 5 | 6,
-    children: normalizeInlinePieces(context, pieces, { depth, limit, quoteLinesEnd: false }),
-    ...nodeLocation(context, { origin: { range: [line.start, line.end] } }),
-  };
-}
-
 /**
  * 按 MediaWiki Poem 扩展的规则切分内部原文：
  * 去掉内容开头与结尾的一个换行，其余换行转成 `<br>`，
@@ -232,13 +189,7 @@ function indentedSpan(
   };
 }
 
-/**
- * Poem 内容先按 MediaWiki 的行规则恢复缩进与换行，再由内部语法节点构建行内和块级语义。
- * @param context 归一化上下文。
- * @param inner `ext-inner` 语法节点。
- * @param depth 当前块级深度。
- * @param limit 当前内容的源码上界。
- */
+/** 按 Poem 的行规则恢复缩进和换行，并保留正文中的块级结构。 */
 export function poemChildren(
   context: NormalizeContext,
   inner: SyntaxRecord,
@@ -269,15 +220,6 @@ export function poemChildren(
   for (const [lineIndex, line] of lines.entries()) {
     if (line.end <= consumedUntil) continue;
     while (index < children.length && children[index]!.range[1] <= line.start) index++;
-
-    if (lineIndex === lines.length - 1 && !line.br) {
-      // 诗末行才保留标题结构；更早的标题标记会随换行转成正文。
-      const heading = headingLine(context, children, line, depth, limit);
-      if (heading) {
-        pieces.push({ kind: "node", node: heading });
-        break;
-      }
-    }
 
     const markerIndex = listMarkerOnLine(children, line, index);
     const marker = markerIndex >= 0 ? children[markerIndex]! : undefined;

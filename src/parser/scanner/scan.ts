@@ -111,7 +111,12 @@ function scanRange(
   let i = start;
   while (i < end) {
     const char = source[i];
-    let token: Token | undefined;
+    const parts = ctx.linkParts;
+    let token = parts?.get(i);
+    if (parts && token && token.end <= end) {
+      parts.delete(i);
+      if (!parts.size) ctx.linkParts = undefined;
+    } else token = undefined;
     if (i === 0 && mode === "block") token = scanRedirect(ctx, i, end);
     if (blocks && !token) {
       if (lineStart && (char === "{" || char === ":" || char === " " || char === "\t")) {
@@ -122,8 +127,8 @@ function scanRange(
         table = undefined;
       } else if (table && i === table.indentStart && i < table.indentEnd) {
         token = node("dd", i, table.indentEnd, [text(source, i, table.indentEnd)]);
-      } else if (lineStart && !(char === "=" && mode === "poem")) {
-        token = scanBlock(ctx, i, end);
+      } else if (lineStart) {
+        token = scanBlock(ctx, i, end, mode);
       }
       if (char === "\n") pendingDefinitions = 0;
       if (!token && pendingDefinitions && char === ":") {

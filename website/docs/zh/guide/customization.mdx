@@ -34,9 +34,9 @@ import "react-wikitext/styles.css";
 <Wikitext source={source} lang="zh-CN" />
 ```
 
-库复用语义 HTML 和 MediaWiki 类名，但不会替宿主加载站点的 CSS 模块。若挂载位置不在正文容器内，可在宿主元素上添加皮肤要求的内容类。普通段落、标题、列表、表格、图片、引用、目录与分类继续由宿主样式控制；`components.css` 为模板和文件占位、画廊、扩展源码面板、未知节点、渲染错误及辅助结构提供样式。标题结构为 `.mw-heading > h1`–`h6`，外链、引用、目录、分类和图片复用 MediaWiki 类名；库专有状态保留 `wikitext-*` 类。
+宿主负责加载站点 CSS。视图位于正文容器外时，可在宿主元素上添加皮肤要求的内容类。章节标题采用 `.mw-heading > h1`–`h6` 结构，外链、引用、目录、分类和图片沿用 MediaWiki 类名。`components.css` 为模板和文件占位、画廊、扩展源码面板、未知节点、渲染错误及辅助结构提供样式。库专有状态使用 `wikitext-*` 类。
 
-预览中的目录与 MediaWiki 页面目录互相独立：Vector 2022 侧栏不会自动收录预览标题；沿用皮肤样式时，目录可能没有可见折叠控件，Minerva 也可能在窄屏隐藏目录。宿主提供独立导航后，可用 `prepareOptions={{ toc: false }}` 关闭正文目录，或只隐藏 `.wikitext-toc`。启用脚本的 Minerva 页面中，预览目录默认折叠，其他皮肤及独立页面默认展开。
+预览目录独立于站点目录，Vector 2022 侧栏不会自动收录预览标题。仅使用皮肤样式时，目录可能没有可见折叠控件，Minerva 也可能在窄屏隐藏目录。启用脚本的 Minerva 页面中，预览目录默认折叠，其他皮肤及独立页面默认展开。宿主提供独立导航时，可用 `prepareOptions={{ toc: false }}` 关闭正文目录。若只需隐藏预览目录，可使用选择器 `.wikitext-view .toc`。
 
 站点脚本也可能改写预览 DOM。小工具可以监听 `wikipage.content` 挂载组件，但不应在 React 视图仍位于该区域时再次运行会移动或删除内容的脚本；例如 Timeless 移动表格后，React 再删除表格可能失败。
 
@@ -139,7 +139,7 @@ prepared.headings.map((heading) => (
 
 采用 `instance` 策略时，可通过 `idPrefix` 指定实例前缀。省略时使用 React `useId`。在视图组件中调用 `useWikitextIds().toHref()` 即可生成带实例前缀的片段链接。
 
-锚点由去除标记后的标题文本生成，空白归一化为 `_`，最多保留 1024 个 Unicode 字符。主锚点遵循 HTML5 规则，需要时会附加 MediaWiki legacy 锚点；重复检查同时比较两者并忽略 ASCII 大小写，冲突时从 `_2` 开始递增。空标题使用 `section-{n}`。`headings[].id` 与目录链接使用主锚点，视图会映射备用锚点、页内链接和表格 `headers`；标题中的字面 `%HH` 在链接中编码为 `%25HH`。语义标题和源码中的 `h1`–`h6` 都参与锚点生成。
+[章节标题](./rendering.mdx#目录)的锚点由去除标记后的文本生成，空白归一化为 `_`，最多保留 1024 个 Unicode 字符。主锚点遵循 HTML5 规则，必要时附加 MediaWiki 旧式锚点。重复检查同时比较两者并忽略 ASCII 大小写，冲突时从 `_2` 开始递增。空标题使用 `section-{n}`。`headings[].id` 与目录链接使用主锚点。视图会映射备用锚点、页内链接和表格 `headers`。标题中的字面 `%HH` 在链接中编码为 `%25HH`。
 
 ## 组件覆盖
 

@@ -50,7 +50,7 @@
 ### 宿主自建导航
 
 - 仅需调整正文目录的生成阈值时，设置 `toc.minHeadings`。需要独立导航时，可用 `toc: false` 关闭内置目录，从[渲染快照](../../website/docs/zh/api/prepare.mdx#渲染快照)读取 `headings`。站点已有的侧栏不会自动收录新挂载的片段。
-- `headings` 保存清洗后的逻辑标题。外置目录应与视图约定唯一且稳定的 `idPrefix`，按[片段编码规则](../../src/hast/anchors.ts)生成链接。例如前缀为 `preview-` 时，标题 `%41` 对应 DOM id `preview-%41` 和链接 `#preview-%2541`。标题没有 `id` 时仅显示文字。视图内的自定义组件可通过[实例映射](../../src/react/view/context.ts)转换标识和片段地址。
+- `headings` 包含[章节标题](./rendering.md#标题与目录)。外置目录应与视图约定唯一且稳定的 `idPrefix`，按[片段编码规则](../../src/hast/anchors.ts)生成链接。例如前缀为 `preview-` 时，标题 `%41` 对应 DOM id `preview-%41` 和链接 `#preview-%2541`。标题没有 `id` 时仅显示文字。视图内的自定义组件可通过[实例映射](../../src/react/view/context.ts)转换标识和片段地址。
 - 仅凭 `headings` 无法区分作者使用了 `__NOTOC__`、标题数不足或宿主关闭了目录。外置导航的显示条件由宿主决定。涉及作者指令时，参见[兼容范围](./roadmap.md#mediawiki-兼容范围)。
 
 ## 区分站点配置与皮肤行为

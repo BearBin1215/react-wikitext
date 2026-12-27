@@ -1,9 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup, renderToString } from "react-dom/server";
 import { parseWikitext } from "../../../dist/parse.js";
-import { prepareWikitext } from "../../../dist/hast.js";
+import { prepareWikitext, serializeWikitextRenderSnapshot } from "../../../dist/hast.js";
+import { toPlainText } from "../../../dist/query.js";
 import { WikitextView } from "../../../dist/view.js";
+import { collectErrors } from "./errors.ts";
 
 const prefixes = ["one-", "two-"];
 
@@ -11,6 +13,52 @@ function renderViews(snapshot) {
   return prefixes
     .map((idPrefix) => renderToStaticMarkup(createElement(WikitextView, { snapshot, idPrefix })))
     .join("");
+}
+
+for (const bundler of ["vite", "webpack"]) {
+  test(
+    "@consumer " + bundler + " hydrates links across headings and table cells",
+    async ({ page }) => {
+      const errors = collectErrors(page);
+      const source =
+        "__TOC__\n=== [[A|Heading ===\nBody]]\n{|\n| [[B|Cell || https://example.org]]\n|}\n" +
+        "== Heading ==\n== Body ==\n== Cell ==";
+      const snapshot = prepareWikitext(parseWikitext(source), {
+        headingIdStrategy: "mediawiki",
+        resolveLink: (_, { node }) => ({ href: "#" + toPlainText(node) }),
+      });
+      expect(snapshot.headings.map((heading) => heading.id)).toEqual(["Heading", "Body", "Cell"]);
+      const html = renderToString(createElement(WikitextView, { snapshot }));
+      const url = "/view-" + bundler + "/";
+      await page.addInitScript((data) => {
+        globalThis.hydrationSnapshot = data;
+      }, serializeWikitextRenderSnapshot(snapshot));
+      await page.route(url, async (route) => {
+        const response = await route.fetch();
+        const body = (await response.text()).replace(
+          '<div id="root"></div>',
+          () => '<div id="root">' + html + "</div>",
+        );
+        await route.fulfill({ response, body });
+      });
+      await page.goto(url);
+      await page.waitForFunction(() => typeof globalThis.reusedServerNodes === "boolean");
+      expect(await page.evaluate(() => globalThis.reusedServerNodes)).toBe(true);
+
+      const heading = page.locator(".wikitext-view > h3");
+      await expect(heading).not.toHaveAttribute("id");
+      await expect(page.locator(".toc a")).toHaveCount(3);
+      await expect(page.locator("td")).toHaveText(["Cell", "https://example.org"]);
+      await expect(page.locator("td a")).toHaveText(["Cell"]);
+      await heading.locator("a").click();
+      await expect(page.locator(":target")).toHaveAttribute("id", "Heading");
+      await page.locator("h3 + p > a").click();
+      await expect(page.locator(":target")).toHaveAttribute("id", "Body");
+      await page.locator("td a").click();
+      await expect(page.locator(":target")).toHaveAttribute("id", "Cell");
+      expect(errors).toEqual([]);
+    },
+  );
 }
 
 test("@consumer heading links navigate to HTML5 and legacy anchors in separate instances", async ({

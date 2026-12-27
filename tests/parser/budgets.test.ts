@@ -66,6 +66,7 @@ describe("parse budgets", () => {
 
   it.each([
     ["table cells", scanTable, "{|\n|" + "data ||".repeat(100) + "end\n|}"],
+    ["a split link", scanTable, "{|\n| [[A|" + "data ||".repeat(100) + "end]]\n|}"],
     ["table rows", scanTable, "{|\n" + "|-\n".repeat(100) + "|}"],
     ["attributes across cells", scanTable, "{|\n| class=a | A || class=b | B\n|}"],
     ["file options", scanLink, "[[File:A.svg" + "|alt=logo".repeat(100) + "]]"],

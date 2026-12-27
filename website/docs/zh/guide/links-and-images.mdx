@@ -42,9 +42,9 @@ export function Article({ source }: { source: string }) {
 }
 ```
 
-对回调请求按 `kind` 分支：`internal` 表示 wiki 页面，`external` 和 `bareExternal` 表示源码中的外链。回调返回地址会再次校验；返回 `undefined` 保留默认行为，返回 `null` 关闭导航。返回值结构见 [`/hast` 解析回调](../api/prepare.mdx#解析回调)。
+回调请求的 `kind` 为 `internal` 时表示 wiki 页面，为 `external` 或 `bareExternal` 时表示源码中的外链。回调返回的地址会再次校验。返回 `undefined` 保留默认行为，返回 `null` 关闭导航。返回值结构见 [`/hast` 解析回调](../api/prepare.mdx#解析回调)。
 
-需要留意以下默认行为：
+### 页名与跳转目标
 
 - 自链接按[站点配置](../api/configs.mdx)与 `pageName` 比较，不调用 `resolveLink`。例如在 `Help:Foo` 页面上，`[[help:foo]]` 和 `[[帮助:foo]]` 均指向当前页，`[[帮助:foo%23X]]` 跳到本页片段 `#X`。特殊页仍走普通路由。配置 `capitalLinks: false` 后，`Demo` 和 `demo` 视为不同页面。
 - 普通内链的路由保留命名空间别名与相对写法。解析器已提供规范标题时，可从 `context.node.siteTitle?.name` 读取。重定向和图片 `link=` 指向站内页时也适用。
@@ -54,9 +54,14 @@ export function Article({ source }: { source: string }) {
 - 回调目标保留普通 URL 转义，但完整 HTML 实体会解码一次，包括 `%26amp%3B` 这样的写法。示例中的 `path` 保留已有转义，避免将 `A%20B` 重复编码为 `A%2520B`。
 - `[[A__NOTOC__B]]` 隐藏自动目录，`resolveLink` 收到 `AB`。若指定目录位置的 `__TOC__` 截断内链目标，或页名解码一次后仍含实体（如 `[[A%26unknown%3B]]`），则保留文字，不调用 `resolveLink`。
 - 移除注释或开关后出现的协议参与外链识别。例如 `[[http__NOTOC__s://example.org label]]` 向回调传入外链 `https://example.org`，外层方括号显示为文字。
-- 链接标签中嵌套另一个链接时，输出会在嵌套边界截断，避免生成非法的嵌套 `<a>`；脚注标记仍作为独立导航单元保留。
 
-外链默认不设置 `target`，并使用 `rel="nofollow"`。如需新窗口，设置 `policy.externalLinkTarget: "_blank"`；库会添加 `noopener noreferrer`。允许相对链接的默认值和策略合并规则见[准备 API](../api/prepare.mdx#安全策略)。
+外链默认不设置 `target`，并使用 `rel="nofollow"`。可通过 `policy.externalLinkTarget: "_blank"` 在新窗口打开外链，库会添加 `noopener noreferrer`。允许相对链接的默认值和策略合并规则见[准备 API](../api/prepare.mdx#安全策略)。
+
+### 链接标签与回调次数
+
+- 跨页内链的标签从标题延续到正文时，`resolveLink` 分别接收两个节点。例如，首行为 `== [[A|标题 ==`、下一行为 `正文]]` 时，两次请求的 `target` 均为 `A`。可通过 `context.node` 区分两段并分别指定地址。
+- 在 wiki 表格中，`| [[A|甲 || 乙]]` 分成两格。只有首格的 `甲` 触发 `resolveLink`，`乙` 保留为文字。
+- 标签中嵌套另一个链接时，输出会在嵌套边界截断，避免生成嵌套的 `<a>`。脚注标记仍可独立跳转。
 
 ## 为 wiki 文件配置图片地址
 

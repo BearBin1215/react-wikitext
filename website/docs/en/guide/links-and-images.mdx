@@ -42,9 +42,9 @@ export function Article({ source }: { source: string }) {
 }
 ```
 
-Branch on the request's `kind`: `internal` identifies wiki pages; `external` and `bareExternal` identify external links in the source. Returned URLs are validated again. Return `undefined` to keep the default behavior, or `null` to disable navigation. See [Resolvers in `/hast`](../api/prepare.mdx#resolvers) for return fields.
+The request’s `kind` is `internal` for wiki pages and `external` or `bareExternal` for external links. Returned URLs are validated. Return `undefined` to keep the default behavior or `null` to disable navigation. See [Resolvers in `/hast`](../api/prepare.mdx#resolvers) for return fields.
 
-The following defaults also apply:
+### Page names and destinations
 
 - Self-links match `pageName` using the [site configuration](../api/configs.mdx) and skip `resolveLink`. On `Help:Foo`, both `[[help:foo]]` and `[[帮助:foo]]` point to the current page, and `[[帮助:foo%23X]]` jumps to `#X`. Special pages still use normal routing. With `capitalLinks: false`, `Demo` and `demo` are distinct pages.
 - Routes for ordinary internal links preserve namespace aliases and relative spellings. Read `context.node.siteTitle?.name` for the canonical title when the parser provides one. This also applies to redirects and image `link=` options that target a wiki page.
@@ -54,9 +54,14 @@ The following defaults also apply:
 - Resolver targets retain ordinary URL escapes. Complete HTML entities decode once, including encoded forms such as `%26amp%3B`. In the example, `path` preserves existing escapes so `A%20B` stays `A%20B` instead of becoming `A%2520B`.
 - `[[A__NOTOC__B]]` hides the automatic table of contents and passes `AB` to `resolveLink`. An internal link stays as text without a resolver call if an active `__TOC__` breaks its target or its page name still contains an entity after one decoding pass, as in `[[A%26unknown%3B]]`.
 - If removing comments or switches reveals a supported protocol in double brackets, the resolver receives an external link. For example, `[[http__NOTOC__s://example.org label]]` passes `https://example.org` and displays the outer brackets as text.
-- A link label containing another link is split at the nested boundary to avoid invalid nested `<a>` elements. Reference markers remain separate navigation units.
 
-External links have no `target` by default and use `rel="nofollow"`. Set `policy.externalLinkTarget: "_blank"` to open them in a new window; the library adds `noopener noreferrer`. See the [prepare API](../api/prepare.mdx#security-policy) for relative-link defaults and policy merging.
+External links have no `target` by default and use `rel="nofollow"`. Set `policy.externalLinkTarget: "_blank"` to open them in a new window. The library then adds `noopener noreferrer`. See the [prepare API](../api/prepare.mdx#security-policy) for relative-link defaults and policy merging.
+
+### Link labels and resolver calls
+
+- When a link to another wiki page starts in a heading and continues into the body, `resolveLink` runs once for each node. With `== [[A|Heading ==` on one line and `Body]]` on the next, both requests have `A` as their `target`. Use `context.node` to distinguish the two parts and assign separate URLs.
+- In a wiki table, `| [[A|one || two]]` creates two cells. Only `one` triggers `resolveLink`. The second cell displays `two` as text.
+- A link label containing another link is split at the nested boundary to avoid nested `<a>` elements. Reference markers remain separate navigation units.
 
 ## Provide image URLs for wiki files
 

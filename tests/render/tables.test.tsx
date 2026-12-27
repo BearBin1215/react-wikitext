@@ -80,6 +80,23 @@ describe("tables", () => {
     expect(html).toContain("label");
   });
 
+  it("routes only surviving links when nested attributes absorb the closing brackets", () => {
+    const targets: string[] = [];
+    const html = render(
+      "{|\n| [[A|a || b\n{|\n| x]] | [[B|z]]\n|}\nc\n|}",
+      {},
+      {
+        resolveLink: ({ target }) => {
+          targets.push(target);
+          return { href: "/" + target };
+        },
+      },
+    );
+    expect(targets).toEqual(["B"]);
+    expect(html).toContain("<td>[[A|a</td>");
+    expect(html).toContain('href="/B"');
+  });
+
   it("keeps multiple cells on one line separate", () => {
     const html = render("{|\n|-\n| a || b || c\n|}");
     expect(html.match(/<td\b/gu)).toHaveLength(3);
@@ -188,8 +205,30 @@ describe("tables", () => {
     expect(html).toContain("<td>b</td>");
   });
 
-  it("degrades parser-flattened nested tables without inventing structure", () => {
-    const html = render("{|\n| a\n| {|\n| inner\n|}\n|}");
+  it.each([
+    ["[[A|a {| b]] || c", "a {| b</span></td><td>c"],
+    ["[[A|a || {| b]]", "a</span></td><td>b"],
+    ["[[A|a || class=x | {| b]]", 'a</span></td><td class="x">{| b'],
+  ])("keeps literal table markers in link labels in %j", (row, content) => {
+    const html = render("{|\n| " + row + "\n|}");
+    expect(html).toContain('title="A"');
+    expect(html).toContain(">" + content + "</td>");
+  });
+
+  it("keeps literal markers in a nested table from affecting either table", () => {
+    const html = render("{|\n| outer\n{|\n|-\n| class=x | a {| b || class=y | {|}\n|}\n|}");
+    expect(html.match(/<table /gu)).toHaveLength(2);
+    expect(html).toContain('class="x">a {| b</td><td class="y">{|}</td>');
+  });
+
+  it.each([
+    "{|\n| a\n| {|\n| inner\n|}\n|}",
+    "{|\n| {|<!-- |} -->\n| inner\n|}\n|}",
+    "{|\n|-\n| class=x | {|\n| inner\n|}\n|}",
+    "{|\n| a\n{|\n| inner\n|}",
+    "{|\n|-\n{|\n| inner",
+  ])("degrades flattened or unclosed nested tables in %j", (source) => {
+    const html = render(source);
     expect(html).toContain("Nested table not supported");
     expect(html).not.toContain("<table ");
     expect(html).toContain("| inner");

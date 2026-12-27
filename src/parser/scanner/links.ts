@@ -4,6 +4,7 @@ import type { ParserConfig } from "../../site/types";
 import { hasProtocol, scanExternal } from "./linkExternal";
 import { imageParameter } from "./linkFiles";
 import { title } from "./title";
+import { asciiTrimEndIndex } from "../../core/whitespace";
 
 const trails = new WeakMap<ParserConfig, Set<string>>();
 
@@ -30,6 +31,13 @@ function linkTrailEnd(ctx: ScanContext, start: number, limit: number): number {
     end += char.length;
   }
   return end;
+}
+
+/** 块边界只切普通链接。判断文件与分类时不构造选项或排序键。 */
+export function isEmbeddedLink(ctx: ScanContext, start: number, close: number): boolean {
+  const end = ctx.nextSeparator(start + 2, close - 2, "|") ?? close - 2;
+  const kind = title(ctx, start + 2, end, "link")?.kind;
+  return kind === "file" || kind === "category";
 }
 
 /** 文件和画廊按顶层竖线分隔全部参数，普通链接只有第一根竖线分隔目标与标签。 */
@@ -129,6 +137,13 @@ function internalLink(
       if (target.relative?.label) props.relativeLabel = target.relative.label;
     }
   }
+  if (kind === "link" && type === "link") {
+    const stop = linkTrailEnd(ctx, end, limit);
+    if (stop > end) {
+      children.push(node("link-trail", end, stop));
+      end = stop;
+    }
+  }
   return node(type, start, end, children, props);
 }
 
@@ -136,15 +151,35 @@ export function scanLink(ctx: ScanContext, start: number, end: number): Token | 
   if (!ctx.source.startsWith("[[", start)) return scanExternal(ctx, start, end);
   const close = ctx.close(start);
   if (close === undefined || close > end) return undefined;
-  const link = internalLink(ctx, start, close, "link", end);
-  if (link?.type === "link" && Array.isArray(link.children)) {
-    const stop = linkTrailEnd(ctx, link.end, end);
-    if (stop > link.end) {
-      link.children.push(node("link-trail", link.end, stop));
-      link.end = stop;
-    }
+  return internalLink(ctx, start, close, "link", end);
+}
+
+/** 只拆开已通过完整校验的正文内链。链接目标留在首段，标签各段独立占用自己的源码。 */
+export function splitLink(
+  ctx: ScanContext,
+  start: number,
+  limit: number,
+  stop: number,
+  resume?: number,
+) {
+  const link = scanLink(ctx, start, limit);
+  if (link?.type !== "link" || !Array.isArray(link.children)) return;
+  const [, label, trail] = link.children;
+  if (!label || label.start > stop || label.end < (resume ?? stop)) return;
+  const labelEnd = label.end;
+  const end = label.start + asciiTrimEndIndex(ctx.source.slice(label.start, stop));
+  const parts = (ctx.linkParts ??= new Map());
+  if (resume === undefined) link.props.labelEnd = labelEnd;
+  else {
+    link.props.resume = resume;
+    const rest = node("link-text", resume, labelEnd, content(resume, labelEnd, "link"));
+    parts.set(resume, node("link-continuation", resume, link.end, trail ? [rest, trail] : [rest]));
   }
-  return link;
+  link.end = label.end = end;
+  label.children = content(label.start, end, "link");
+  link.children.length = 2;
+  parts.set(link.start, link);
+  return labelEnd;
 }
 
 export function scanGalleryLine(ctx: ScanContext, start: number, end: number): Token {

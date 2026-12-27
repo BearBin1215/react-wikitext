@@ -9,7 +9,7 @@ import type {
 import type { WikitextRange } from "../../core/source/types";
 import type { SyntaxRecord } from "../../syntax/model";
 import { toPlainText } from "../../query/nodes";
-import type { NormalizeBlockOptions, NormalizeContext } from "./context";
+import type { LinkContinuation, NormalizeBlockOptions, NormalizeContext } from "./context";
 import { nodeLocation } from "./context";
 import {
   BLOCK_EXT_TAGS,
@@ -50,6 +50,7 @@ import {
 export { type InlinePiece, isTextSyntaxPiece, syntaxPiece } from "./quotes";
 
 interface InlineOptions {
+  readonly continuation?: LinkContinuation;
   /** 当前容器在块级树中的深度；容器内的块级回落从这里继续递增。 */
   readonly depth?: number;
   /** 当前容器内容的源码上界。 */
@@ -65,7 +66,7 @@ interface InlineOptions {
 
 type InlineBuilder = (
   nodes: readonly SyntaxRecord[],
-  options?: Pick<InlineOptions, "quoteLinesEnd">,
+  options?: Pick<InlineOptions, "quoteLinesEnd" | "continuation">,
 ) => WikitextNode[];
 
 function pieceText(piece: InlinePiece): string | undefined {
@@ -380,8 +381,8 @@ function appendExternal(state: InlineState, event: ExternalLabel) {
   setQuote(inner, initial, true);
   appendEvents(inner, events);
   while (inner.frames.length) closeTopFrame(inner);
-  const children = linkLabel(state, label, inner.root);
-  appendNode(state, externalLinkNode(state.context, syntax, children));
+  preserveEmptyLabel(state.context, label, inner.root);
+  appendNode(state, externalLinkNode(state.context, syntax, inner.root));
   setQuote(state, inner.quote, true);
   appendSwitches(state, syntax);
 }
@@ -440,37 +441,62 @@ export function hasVisibleContent(nodes: readonly WikitextNode[]): boolean {
   );
 }
 
-function linkLabel(
-  state: InlineState,
-  label: SyntaxRecord | undefined,
-  external?: WikitextNode[],
-): WikitextNode[] {
-  if (!label) return [];
-  const children = external ?? state.inline(label.children, { quoteLinesEnd: false });
-  // 防转换标记或跨外链的闭合格式可能不产生文字，显式空标签仍不占用自动序号。
+/** 防转换标记和跨外链的闭合格式可能不产生文字，保留空标签可避免补入页名或自动序号。 */
+function preserveEmptyLabel(
+  context: NormalizeContext,
+  label: SyntaxRecord,
+  children: WikitextNode[],
+): void {
   if (
     !hasVisibleContent(children) &&
-    (childOfType(label, "converter") || (external && childOfType(label, "quote")))
+    (childOfType(label, "converter") ||
+      (label.type === "ext-link-text" && childOfType(label, "quote")))
   ) {
-    children.unshift(makeText(state.context, "", label));
+    children.unshift(makeText(context, "", label));
   }
-  return children;
 }
 
 function linkNode(state: InlineState, syntax: SyntaxRecord): WikitextNode {
   const { context } = state;
   const targetNode = childOfType(syntax, "link-target");
   const textNode = childOfType(syntax, "link-text");
-  const label = linkLabel(state, textNode);
-  const { label: automatic, ...target } = readLinkTarget(
-    context,
-    syntax,
-    targetNode ?? syntax,
-    label.some((node) => node.type !== "comment") ? undefined : textNode ? "empty" : "default",
-  );
+  const resume = syntax.props.resume;
+  let continuation: LinkContinuation | undefined;
+  if (typeof resume === "number" && targetNode) {
+    continuation = {
+      target: readLinkTarget(context, syntax, targetNode),
+      formatting: [],
+      quote: "",
+    };
+    (context.continuedLinks ??= new Map()).set(resume, continuation);
+  } else if (syntax.type === "link-continuation") {
+    continuation = context.continuedLinks?.get(syntax.range[0]);
+    if (!continuation) return makeText(context, syntaxRaw(context, syntax), syntax);
+    context.continuedLinks!.delete(syntax.range[0]);
+  }
+  const label = textNode
+    ? state.inline(textNode.children, { quoteLinesEnd: false, continuation })
+    : [];
+  if (textNode && !continuation) preserveEmptyLabel(context, textNode, label);
+  const partial = continuation !== undefined || syntax.props.labelEnd !== undefined;
+  const { label: automatic, ...target } =
+    continuation?.target ??
+    readLinkTarget(
+      context,
+      syntax,
+      targetNode ?? syntax,
+      partial || label.some((node) => node.type !== "comment")
+        ? undefined
+        : textNode
+          ? "empty"
+          : "default",
+    );
   if (automatic) label.unshift(makeText(context, automatic, targetNode ?? syntax));
   const trail = childOfType(syntax, "link-trail");
   if (trail) label.push(makeText(context, syntaxRaw(context, trail), trail));
+  if (partial && !label.length && textNode) {
+    label.push(makeText(context, "", textNode));
+  }
   return {
     type: "link",
     id: "",
@@ -671,7 +697,6 @@ function extensionNode(state: InlineState, syntax: SyntaxRecord, name: string): 
     }
   }
   if (name === "poem" && inner) {
-    // Poem 扩展先把换行换成 `<br>` 再解析内部 wikitext，内容需要按行重建。
     children.push(...poemChildren(context, inner, state.depth, state.limit));
   }
   return {
@@ -706,6 +731,7 @@ function inlineConversion(state: InlineState, syntax: SyntaxRecord): WikitextNod
       // 页面视图隐藏 includeonly 整个 token；noinclude/onlyinclude 的标签不进入正文。
       return undefined;
     case "link":
+    case "link-continuation":
       return linkNode(state, syntax);
     case "ext-link":
       return externalLinkNode(context, syntax, []);
@@ -768,6 +794,13 @@ function appendSyntaxPiece(state: InlineState, piece: SyntaxPiece): void {
     return;
   }
   if (syntax.type === "html") return handleHtml(state, syntax);
+  if (syntax.type === "link-label") {
+    for (const child of state.inline(syntax.children, { quoteLinesEnd: false }))
+      appendNode(state, child);
+    const end = syntax.range[1];
+    if (state.context.literalLinkEnds?.has(end)) appendSourceText(state, "]]", syntax, end - 2);
+    return;
+  }
   const node = inlineConversion(state, syntax);
   if (node) appendNode(state, node);
   appendSwitches(state, syntax);
@@ -823,6 +856,7 @@ export function normalizeInlinePieces(
   const limit = options.limit ?? context.source.length;
   const quoteLinesEnd = options.quoteLinesEnd ?? true;
   const quoteLinesEndAfterBreak = options.quoteLinesEndAfterBreak ?? false;
+  const { continuation, formatting = continuation?.formatting } = options;
   const state: InlineState = {
     context,
     inline: (nodes, inlineOptions) =>
@@ -838,14 +872,16 @@ export function normalizeInlinePieces(
     quoteLinesEnd,
     quoteLinesEndAfterBreak,
     root: [],
-    frames: options.formatting?.map((format) => ({ ...format, kind: "html", children: [] })) ?? [],
+    frames: formatting?.map((format) => ({ ...format, kind: "html", children: [] })) ?? [],
     banned: [],
     quote: "",
   };
 
-  appendEvents(state, inlineEvents(context, pieces, quoteLinesEnd));
+  if (continuation) setQuote(state, continuation.quote, true);
+  appendEvents(state, inlineEvents(context, pieces, quoteLinesEnd, state.quote));
+  if (continuation) continuation.quote = state.quote;
   setQuote(state, "");
-  if (options.formatting) rememberParagraphFormats(options.formatting, state.frames);
+  if (formatting) rememberParagraphFormats(formatting, state.frames);
   while (state.frames.length > 0) {
     closeTopFrame(state);
   }

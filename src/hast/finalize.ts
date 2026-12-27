@@ -7,7 +7,7 @@ import type {
   WikitextResolvedPolicy,
 } from "../snapshots/render";
 import { INLINE_HTML_TAGS } from "../core/html";
-import { hasHastClass } from "../snapshots/hast";
+import { hasHastClass, hastNodeId } from "../snapshots/hast";
 import { isExternalHref, isRelativeHref } from "../core/url";
 import { headingAnchors } from "./anchors";
 import { renderData } from "./metadata";
@@ -48,9 +48,12 @@ function textContent(node: ElementContent | RootContent): string {
   return "";
 }
 
-function headingLevel(node: Element): number | undefined {
-  const match = /^h([1-6])$/u.exec(node.tagName);
-  return match ? Number(match[1]) : undefined;
+const HEADING_TAG = /^h([1-6])$/u;
+
+/** 跨行链接形成的标题保留原生级别，但不创建章节。 */
+function sectionLevel(node: Element): number | undefined {
+  const match = HEADING_TAG.exec(node.tagName);
+  return match && renderData(node).wikitextUnsectioned !== true ? Number(match[1]) : undefined;
 }
 
 /**
@@ -168,14 +171,14 @@ function splitBeforeLink(
   return undefined;
 }
 
-/** 目录逐层移出段落与行内包装。保留两侧的格式和来源，标题只生成一个锚点。 */
+/** 目录逐层移出段落与行内包装。保留两侧的格式和来源，避免拆分标题。 */
 function liftToc(node: Element, marker: Element): Element[] | undefined {
   const index = node.children.indexOf(marker);
   if (index < 0) return undefined;
   const tag = node.tagName;
   if (
     renderData(node).wikitextHeadingWrapper === true ||
-    headingLevel(node) !== undefined ||
+    HEADING_TAG.test(tag) ||
     ["table", "thead", "tbody", "tfoot", "tr", "ul", "ol", "dl"].includes(tag)
   ) {
     node.children.splice(index, 1);
@@ -566,11 +569,10 @@ function collectHeadings(root: Root, strategy: WikitextHeadingIdStrategy) {
     if (node.type !== "element") {
       return;
     }
-    const level = headingLevel(node);
+    const level = sectionLevel(node);
     if (level !== undefined) {
       const section = headings.length + 1;
-      const meta = (node.data as { wikitext?: { id?: string } } | undefined)?.wikitext;
-      const nodeId = meta?.id ?? `heading-${section}`;
+      const nodeId = hastNodeId(node) ?? `heading-${section}`;
       clearHeadingAnchors(node);
       const text = trimAscii(textContent(node));
       if (strategy === "none") {
@@ -645,7 +647,7 @@ function finalizeSections(
         result.push(node);
         continue;
       }
-      const level = headingLevel(node);
+      const level = sectionLevel(node);
       node.children = wrap(
         node.children,
         renderData(node).wikitextHeadingWrapper === true,

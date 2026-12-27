@@ -878,8 +878,13 @@ function convert(
       return paragraphElement(context, node, leadingBlank);
     case "text":
       return textNode(node.value, mark(node));
-    case "heading":
-      return element(`h${node.level}`, {}, convertChildren(context, node.children), node);
+    case "heading": {
+      const heading = element(`h${node.level}`, {}, convertChildren(context, node.children), node);
+      if (node.data?.wikitextUnsectioned === true) {
+        heading.data = { ...heading.data, wikitextUnsectioned: true };
+      }
+      return heading;
+    }
     case "strong":
       return element("b", {}, convertChildren(context, node.children), node);
     case "emphasis":

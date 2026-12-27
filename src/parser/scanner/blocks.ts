@@ -1,5 +1,6 @@
-import { content, node, text, type ScanContext, type Token } from "./context";
+import { content, node, text, type ScanContext, type ScanMode, type Token } from "./context";
 import { readBehaviorSwitch } from "./inline";
+import { isEmbeddedLink, splitLink } from "./links";
 
 /** 注释与页面模式下的嵌入控制标记不占可见宽度，源码仍保留完整区间。 */
 export function hiddenTagEnd(ctx: ScanContext, start: number, end: number): number | undefined {
@@ -12,7 +13,7 @@ export function hiddenTagEnd(ctx: ScanContext, start: number, end: number): numb
 }
 
 /** 标题末尾之外的空白、注释与行为开关属于尾部区间，不参与标题文字与锚点。 */
-function heading(ctx: ScanContext, start: number, end: number): Token | undefined {
+function heading(ctx: ScanContext, start: number, end: number, mode: ScanMode): Token | undefined {
   const { source } = ctx;
   let opening = start;
   while (opening < end && source[opening] === "=") opening++;
@@ -20,11 +21,14 @@ function heading(ctx: ScanContext, start: number, end: number): Token | undefine
   let closing = opening;
   let last = opening;
   let trailEnd = end;
+  let crossing: number | undefined;
   // 第一行之后只吸收完整的空白行，分隔正文的最后一个换行仍交由外层处理。
   let firstLine = true;
   while (cursor < end) {
     const char = source[cursor];
     if (char === "\n") {
+      // 诗文仅去掉最后一个换行，其余换行会在等号后插入 <br>，使标题失效。
+      if (mode === "poem" && cursor + 1 < end) return undefined;
       trailEnd = cursor++;
       firstLine = false;
       continue;
@@ -50,7 +54,20 @@ function heading(ctx: ScanContext, start: number, end: number): Token | undefine
     if (!firstLine) break;
     const close =
       char === "<" || char === "[" || char === "{" || char === "-" ? ctx.close(cursor) : undefined;
-    cursor = close !== undefined && close <= end ? (ctx.lineBreak(cursor) ?? close) : cursor + 1;
+    if (close === undefined || close > end) cursor++;
+    else {
+      const line = ctx.lineBreak(cursor);
+      if (
+        line !== undefined &&
+        char === "[" &&
+        source[cursor + 1] === "[" &&
+        !isEmbeddedLink(ctx, cursor, close)
+      ) {
+        // 跨行的双方括号不保护首行末尾的等号，内部调用和注释仍按各自的边界跳过。
+        crossing = cursor;
+        cursor += 2;
+      } else cursor = line ?? close;
+    }
     last = cursor;
     if (char === "=") closing = cursor;
   }
@@ -61,6 +78,7 @@ function heading(ctx: ScanContext, start: number, end: number): Token | undefine
   if (level < 1) return undefined;
   const from = start + level;
   const to = closing - level;
+  if (crossing !== undefined) splitLink(ctx, crossing, end, to, trailEnd + 1);
   return node(
     "heading",
     start,
@@ -87,10 +105,17 @@ export function* splitListPrefix(source: string, token: Token): Iterable<Token> 
 }
 
 /** 只在容器的有效行首调用。列表项的正文保留为同层标记，由归一化阶段组织层级。 */
-export function scanBlock(ctx: ScanContext, start: number, end: number): Token | undefined {
+export function scanBlock(
+  ctx: ScanContext,
+  start: number,
+  end: number,
+  mode: ScanMode,
+): Token | undefined {
   const { source } = ctx;
   const char = source[start];
-  if (char === "=" && !ctx.config.excludes?.includes("heading")) return heading(ctx, start, end);
+  if (char === "=" && !ctx.config.excludes?.includes("heading")) {
+    return heading(ctx, start, end, mode);
+  }
   if (char === "-" && start + 4 <= end && source.startsWith("----", start)) {
     if (ctx.config.excludes?.includes("hr")) return undefined;
     let stop = start + 4;

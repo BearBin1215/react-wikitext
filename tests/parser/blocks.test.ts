@@ -7,6 +7,24 @@ import { syntaxNodes } from "../helpers/syntax";
 
 const parser = createWikiparser();
 
+function trackNowikiVisits(source: string) {
+  const config = createMediaWikiConfig();
+  const pairs = createPairs({ source, config });
+  const anchor = source.indexOf("<nowiki>");
+  let visits = 0;
+  const context = {
+    source,
+    config,
+    ...pairs,
+    close(start: number) {
+      if (start === anchor) visits++;
+      return pairs.close(start);
+    },
+    requireNodes() {},
+  };
+  return { context, getVisits: () => visits };
+}
+
 describe("block syntax boundaries", () => {
   it("keeps hidden markup and complete blank lines in the heading trail", () => {
     const source = "<noinclude>== [[Title|H]] ==</noinclude>__NOTOC__\n<!--blank-->\nBody";
@@ -129,30 +147,30 @@ describe("block syntax boundaries", () => {
     expect(parts.find((part) => part.type === "link")?.range).toEqual([5, 5 + link.length]);
   });
 
+  it.each([true, false])(
+    "scans a long label once across repeated cell dividers (closed=%s)",
+    (closed) => {
+      const source =
+        "{|\n| [[A|a" + " || b".repeat(500) + "<nowiki>||</nowiki>" + (closed ? "]]" : "") + "\n|}";
+      const { context, getVisits } = trackNowikiVisits(source);
+      const table = scanTable(context, 0, source.length);
+      expect(table.children).toHaveLength(504);
+      // 行扫描访问一次，只有完整的链接还需校验整段标签。
+      expect(getVisits()).toBe(closed ? 2 : 1);
+    },
+  );
+
   it.each([true, false])("visits the deepest table body at most twice (closed=%s)", (closed) => {
-    const config = createMediaWikiConfig();
     const opening = "{|\n|\n";
     const depth = 100;
     const source =
       opening.repeat(depth) + "x<nowiki>\n|}\n</nowiki>" + (closed ? "\n|}".repeat(depth) : "");
-    const pairs = createPairs({ source, config });
-    const anchor = source.indexOf("<nowiki>");
-    let visits = 0;
-    const ctx = {
-      source,
-      config,
-      ...pairs,
-      close(start: number) {
-        if (start === anchor) visits++;
-        return pairs.close(start);
-      },
-      requireNodes() {},
-    };
+    const { context, getVisits } = trackNowikiVisits(source);
     for (let level = 0; level < depth; level++) {
       const end = closed ? source.length - 3 * level : source.length;
-      expect(scanTable(ctx, opening.length * level, end).end).toBe(end);
+      expect(scanTable(context, opening.length * level, end).end).toBe(end);
     }
-    expect(visits).toBeLessThanOrEqual(2);
+    expect(getVisits()).toBeLessThanOrEqual(2);
   });
 
   it.each(["{{T|* first\n* second}}", "{|\n|* first\n* second\n|}"])(

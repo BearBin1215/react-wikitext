@@ -55,7 +55,7 @@ interface FileSizeValue {
 
 /**
  * 单个尺寸参数值的解析：`200`、`200px`、`200x100px`、`x100px`（px 可省略）；
- * 本地化后缀与 `mediawiki.json` 的 img_width 别名保持一致。
+ * 本地化后缀与默认站点配置 `MEDIAWIKI_CONFIG.img` 的 `width` 别名保持一致。
  */
 const FILE_SIZE_VALUE = /^(\d*)(?:x(\d*))?(?:\s*(?:px|像素|ピクセル))?$/u;
 

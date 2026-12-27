@@ -8,6 +8,7 @@ interface RenderData {
   readonly wikitextReferenceLink?: boolean;
   readonly wikitextReferenceBacklink?: boolean;
   readonly wikitextHeadingWrapper?: boolean;
+  readonly wikitextUnsectioned?: boolean;
   readonly wikitextToc?: TocData;
 }
 

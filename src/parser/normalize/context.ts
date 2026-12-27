@@ -1,11 +1,19 @@
 import type { WikitextDiagnostic } from "../../core/diagnostic";
 import type { WikitextNode, WikitextOrigin } from "../../ast/model";
-import type { WikitextRange } from "../../core/source/types";
+import type { WikitextRange, WikitextSourceId } from "../../core/source/types";
 import type { SyntaxRecord } from "../../syntax/model";
 import type { PositionIndex } from "../../core/source/position";
 import { WikitextParseError } from "../../core/errors";
-import type { WikitextSourceId } from "../../core/source/types";
 import type { HtmlBoundaries } from "./html-pairing";
+import type { ParagraphFormat } from "./inline";
+import type { readLinkTarget } from "./links";
+import type { QuoteState } from "./quotes";
+
+export interface LinkContinuation {
+  readonly target: ReturnType<typeof readLinkTarget>;
+  readonly formatting: ParagraphFormat[];
+  quote: QuoteState;
+}
 
 /** 块级归一化选项；只有容器需要覆盖默认行为时传入。 */
 export interface NormalizeBlockOptions {
@@ -55,6 +63,10 @@ export interface NormalizeContext {
   readonly countReconstructedFormat: () => void;
   /** 各作用域的首个显式目录标记，其所在行按块级结构处理。 */
   readonly explicitTocs: WeakSet<SyntaxRecord>;
+  /** 标题内的链接与下一段各自归一化，只传递目标和仍生效的格式。 */
+  continuedLinks?: Map<number, LinkContinuation>;
+  /** 跨格链接被显式目录切断后，闭括号须在末格按原文输出。 */
+  literalLinkEnds?: Set<number>;
   /** 归一化阶段产生的诊断；由解析器工厂收集进快照。 */
   readonly diagnostics: WikitextDiagnostic[];
   /** 把当前容器内的源码节点按块级规则归一化。 */

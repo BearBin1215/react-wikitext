@@ -111,7 +111,7 @@ function afterRun(before: QuoteState, width: Width, next?: Width): QuoteState {
 }
 
 /** 粗斜体标记均为奇数时，只把优先级最高的首组三连撇号改成字面撇号和斜体。 */
-function resolveLine(runs: Run[]) {
+function resolveLine(runs: Run[], state: QuoteState = "") {
   let bold = false;
   let italic = false;
   let candidate: Run | undefined;
@@ -121,7 +121,6 @@ function resolveLine(runs: Run[]) {
     if (run.width === 3 && (!candidate || candidate.priority < run.priority)) candidate = run;
   }
   if (bold && italic && candidate) candidate.width = 2;
-  let state: QuoteState = "";
   for (const [index, run] of runs.entries()) {
     let trim = run.width;
     for (let i = run.parts.length - 1; i >= 0 && trim; i--) {
@@ -152,6 +151,7 @@ export function inlineEvents(
   context: NormalizeContext,
   pieces: readonly InlinePiece[],
   quoteLinesEnd: boolean,
+  initial: QuoteState,
 ): readonly InlineEvent[] {
   if (
     !pieces.some(
@@ -281,6 +281,6 @@ export function inlineEvents(
   const events: InlineEvent[] = [];
   for (const piece of pieces) visit(events, piece);
   flush(events);
-  resolveLine(runs);
+  resolveLine(runs, initial);
   return events;
 }

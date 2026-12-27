@@ -181,7 +181,7 @@ export function sourceProperties(
   });
 }
 
-/** 嵌套表格总是显示块级降级提示，其他未知节点按原文位置选择块级或行内展示。 */
+/** 无法解析的嵌套表格使用块级提示，其他未知节点按原文位置选择块级或行内展示。 */
 export function unknownElement(
   context: BuildContext,
   node: WikitextNode,

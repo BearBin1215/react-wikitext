@@ -72,7 +72,7 @@ function unwrapLink(source: string, link: SyntaxRecord, toc: SyntaxRecord): Synt
 /** 只替换被目录切断的链接及其祖先，保留原语法树。后续目录标记不再影响链接结构。 */
 function firstToc(
   nodes: readonly SyntaxRecord[],
-  source: string,
+  context: NormalizeContext,
 ): { toc: SyntaxRecord; nodes?: SyntaxRecord[] } | undefined {
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i]!;
@@ -90,10 +90,15 @@ function firstToc(
       continue;
     const toc = switchTarget(node)?.children.find(isToc);
     if (toc) {
-      const split = nodes.slice(0, i).concat(unwrapLink(source, node, toc), nodes.slice(i + 1));
+      if (typeof node.props.labelEnd === "number") {
+        (context.literalLinkEnds ??= new Set()).add(node.props.labelEnd + 2);
+      }
+      const split = nodes
+        .slice(0, i)
+        .concat(unwrapLink(context.source, node, toc), nodes.slice(i + 1));
       return { toc, nodes: split };
     }
-    const found = firstToc(node.children, source);
+    const found = firstToc(node.children, context);
     if (!found) continue;
     if (!found.nodes) return found;
     const copy = nodes.slice();
@@ -108,7 +113,7 @@ export function tocChildren(
   context: NormalizeContext,
   node: SyntaxRecord,
 ): readonly SyntaxRecord[] {
-  const match = firstToc(node.children, context.source);
+  const match = firstToc(node.children, context);
   if (!match) return node.children;
   context.explicitTocs.add(match.toc);
   return match.nodes ?? node.children;

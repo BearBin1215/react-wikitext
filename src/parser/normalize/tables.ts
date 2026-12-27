@@ -2,7 +2,7 @@ import type { WikitextNode } from "../../ast/model";
 import type { SyntaxRecord } from "../../syntax/model";
 import type { NormalizeBlockBuilder, NormalizeContext } from "./context";
 import { nodeLocation } from "./context";
-import { childOfType, syntaxAttributes } from "./fields";
+import { childOfType, syntaxAttributes, syntaxText } from "./fields";
 
 function buildCell(
   context: NormalizeContext,
@@ -49,28 +49,27 @@ function buildRow(
   };
 }
 
-/** 注释与扩展标签内的 `{|`/`|}` 不是表格语法，统计前要跳过这些区间。 */
-function hasUnclosedNestedTable(context: NormalizeContext, node: SyntaxRecord): boolean {
-  let opens = 0;
-  let closes = 0;
-  let cursor = node.range[0];
-  const countUntil = (end: number): void => {
-    if (end <= cursor) return;
-    const text = context.source.slice(cursor, end);
-    opens += text.match(/\{\|/gu)?.length ?? 0;
-    closes += text.match(/\|\}/gu)?.length ?? 0;
+/** 只检查本表的直属单元格和行间正文。内表由各自的归一化过程检查。 */
+function hasUnclosedNestedTable(source: string, table: SyntaxRecord): boolean {
+  const unclosed = table.children.at(-1)?.type !== "table-syntax";
+  const check = (part: SyntaxRecord): boolean => {
+    if (part.type === "table-inter") return unclosed && !!childOfType(part, "table");
+    if (part.type !== "td") return false;
+    const inner = childOfType(part, "td-inner");
+    if (unclosed && childOfType(inner, "table")) return true;
+
+    // 同行内表只检查单元格开头的原文，排除从上一格延续的链接标签。
+    const first = inner?.children[0];
+    if (first?.type === "link-label") return false;
+    let text = first?.type === "text" ? syntaxText(first) : "";
+    // `| {|` 的竖线会被当作属性分隔符，左花括号留在属性区间。
+    const attrs = childOfType(part, "table-attrs");
+    if (attrs && /^[ \t]*\{$/u.test(source.slice(...attrs.range))) text = "{|" + text;
+    return /^[ \t]*\{\|/u.test(text) && !text.includes("|}");
   };
-  const visit = (parent: SyntaxRecord): void => {
-    for (const child of parent.children) {
-      if (child.type === "comment" || child.type === "ext") {
-        countUntil(child.range[0]);
-        cursor = child.range[1];
-      } else if (child.children.length) visit(child);
-    }
-  };
-  visit(node);
-  countUntil(node.range[1]);
-  return opens > 1 && closes < opens;
+  return table.children.some((part) =>
+    part.type === "tr" ? part.children.some(check) : check(part),
+  );
 }
 
 export function normalizeTable(
@@ -79,7 +78,7 @@ export function normalizeTable(
   buildBlocks: NormalizeBlockBuilder,
   depth: number,
 ): WikitextNode {
-  if (hasUnclosedNestedTable(context, node)) {
+  if (hasUnclosedNestedTable(context.source, node)) {
     const { origin } = nodeLocation(context, { syntax: node });
     context.diagnostics.push({
       code: "NESTED_TABLE_UNSUPPORTED",

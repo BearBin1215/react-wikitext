@@ -56,12 +56,18 @@ function paragraphNode(children: WikitextNode[]): WikitextNode {
 function headingNode(context: NormalizeContext, node: SyntaxRecord): WikitextNode {
   const title = childOfType(node, "heading-title");
   const pieces = trimInlinePieces(context, title?.children.map(syntaxPiece) ?? []);
+  // 页内片段与已知自链接仍形成普通章节。被首个目录标记切断的目标已还原为文字。
+  const split = title?.children.some(
+    ({ type, props }) =>
+      type === "link" && props.resume !== undefined && !props.self && props.name !== "",
+  );
   const rawLevel = typeof node.props.level === "number" ? node.props.level : 2;
   const level = Math.min(Math.max(Math.round(rawLevel), 1), 6) as 1 | 2 | 3 | 4 | 5 | 6;
   return {
     type: "heading",
     id: "",
     level,
+    ...(split ? { data: { wikitextUnsectioned: true } } : {}),
     children: normalizeInlinePieces(context, pieces),
     ...nodeLocation(context, { syntax: node }),
   };

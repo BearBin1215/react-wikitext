@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { flattenNodes, type WikitextExtension } from "react-wikitext/ast";
+import { flattenNodes, getSourceText, type WikitextExtension } from "react-wikitext/ast";
+import { createMediaWikiConfig } from "react-wikitext/configs";
 import { parse } from "../helpers/parse";
+import { syntaxNodes } from "../helpers/syntax";
 
 function extension(source: string): WikitextExtension {
   const node = flattenNodes(parse(source).ast).find((item) => item.type === "extension");
@@ -38,6 +40,30 @@ describe("extension identity", () => {
 
   it("keeps poem block-level when it shares a line with text", () => {
     expect(extension("before <poem>x</poem> after").block).toBe(true);
+  });
+
+  it("keeps only the final poem heading and its syntax range before a trailing newline", () => {
+    const title = "== [[A|H]] == <!--hidden\nline-->";
+    const parsed = parse("<poem>== text ==\n<!--lead-->" + title + "\n</poem>");
+    const syntax = syntaxNodes(parsed.syntax!).filter((node) => node.type === "heading");
+    expect(syntax).toHaveLength(1);
+    const headings = flattenNodes(parsed.ast).filter((node) => node.type === "heading");
+    expect(headings).toMatchObject([
+      { level: 2, origin: { syntaxId: syntax[0]!.id }, children: [{ type: "link", target: "A" }] },
+    ]);
+    expect(getSourceText(parsed, headings[0]!)).toBe(title);
+  });
+
+  it("keeps the heading markers visible on a nonterminal poem line or with headings disabled", () => {
+    const config = createMediaWikiConfig({ excludes: ["heading"] });
+    for (const parsed of [
+      parse("<poem>== H ==\n\n</poem>"),
+      parse("<poem>== H ==</poem>", { config }),
+    ]) {
+      expect(flattenNodes(parsed.ast)).toContainEqual(
+        expect.objectContaining({ type: "text", value: "== H ==" }),
+      );
+    }
   });
 
   it("keeps dedicated inline tags inline even on their own line", () => {
