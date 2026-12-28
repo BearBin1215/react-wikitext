@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { flattenNodes, type WikitextRoot } from "react-wikitext/ast";
+import type { WikitextFile, WikitextRoot } from "react-wikitext/ast";
 import { prepareWikitext } from "react-wikitext/hast";
+import { flattenNodes, getFileParameters } from "react-wikitext/query";
 import { decodeLinkTarget } from "@/core/url";
 import { WikitextView } from "react-wikitext/view";
 import fixtures from "../fixtures/mediawiki/cases.json";
@@ -21,6 +22,23 @@ function paragraphAndHeadingText(root: ParentNode): string[] {
 
 function preformattedText(root: ParentNode): string[] {
   return Array.from(root.querySelectorAll("pre"), (node) => node.textContent);
+}
+
+function contentLinks(root: ParentNode) {
+  const links = root.querySelectorAll("a[href]:not(.reference a, .mw-cite-backlink a)");
+  return Array.from(links, (link) => {
+    const label = normalizeText(link.textContent);
+    const href = link.getAttribute("href")!;
+    const url = new URL(href, "https://example.invalid");
+    // 站点红链指向编辑页，测试宿主通过 /wiki/ 路由到同一个页名。
+    if (link.classList.contains("new")) {
+      return { label, page: url.searchParams.get("title")?.replaceAll("_", " ") };
+    }
+    if (href.startsWith("/wiki/")) {
+      return { label, page: decodeURIComponent(href.slice("/wiki/".length)).replaceAll("_", " ") };
+    }
+    return { label, url: url.href };
+  });
 }
 
 function referenceNavigation(root: ParentNode): (string | null)[][] {
@@ -52,11 +70,18 @@ function headingTargets(root: ParentNode) {
 // Vector 2022 在没有章节时也保留显式目录标记。此时只比较标记两侧的段落。
 function checkToc(view: Element, site: ParentNode) {
   const marker = site.querySelector('meta[property="mw:PageProp/toc"]');
-  if (!marker) return;
-  const expected = headingTargets(site);
-  expect(headingTargets(view)).toEqual(expected);
   const tocs = view.querySelectorAll(".toc");
+  const expected = marker ? headingTargets(site) : [];
   expect(tocs).toHaveLength(expected.length ? 1 : 0);
+  if (!marker) return;
+  expect(headingTargets(view)).toEqual(expected);
+  // 站点可能为标记单独生成一个无文字的外链。核对续段目标后只保留标记，避免引入空焦点。
+  const wrapper = marker.parentElement;
+  if (wrapper?.matches("a.external.text[href]") && wrapper.childNodes.length === 1) {
+    const next = wrapper.nextElementSibling?.querySelector("a.external.text[href]");
+    expect(next?.getAttribute("href")).toBe(wrapper.getAttribute("href"));
+    wrapper.replaceWith(marker);
+  }
   const toc = tocs[0];
   if (!toc) return marker.remove();
   const links = Array.from(toc.querySelectorAll("a"), (link) =>
@@ -74,31 +99,47 @@ function checkTargets(ast: WikitextRoot, expected: Evidence) {
     );
     expect(new Set(pages)).toEqual(new Set(expected.links));
   }
-  if (expected.images) {
-    const files = nodes.flatMap((node) => (node.type === "file" ? [node.name] : []));
-    expect(new Set(files)).toEqual(new Set(expected.images));
-  }
   if (expected.categories) {
+    const marker = '<meta property="mw:PageProp/toc" />';
     const categories = nodes
       .filter((node) => node.type === "category")
       .map((node) => ({
         category: node.target.replace(/^Category:/u, ""),
         sortkey: node.sortKey ?? "",
+        hiddenToc: !!node.hiddenToc,
       }));
-    expect(categories).toEqual(expected.categories);
+    expect(categories).toEqual(
+      expected.categories.map(({ category, sortkey }) => ({
+        category,
+        sortkey: sortkey.replace(marker, ""),
+        hiddenToc: sortkey.includes(marker),
+      })),
+    );
   }
+  if (!expected.images) return [];
+  const files = nodes.filter((node) => node.type === "file");
+  expect(new Set(files.map((file) => file.name))).toEqual(new Set(expected.images));
+  return files;
 }
 
 // 缺失媒体的站点错误提示与库的未授权占位文案各自独立，比较文件身份、说明页及外围结构。
-function checkMissingFile(view: Element, site: ParentNode, file: string) {
-  const broken = site.querySelector("a:has(.mw-broken-media)");
-  const placeholder = view.querySelector(".wikitext-file--placeholder a.mw-file-description");
-  expect(broken?.getAttribute("href")).toBe("/w/index.php/File:" + file);
-  expect(placeholder?.getAttribute("href")).toBe("/wiki/" + encodeURIComponent("File:" + file));
-  expect(placeholder?.textContent).toContain(file);
+function checkMissingFiles(view: Element, site: ParentNode, files: readonly WikitextFile[]) {
+  const broken = site.querySelectorAll("a:has(.mw-broken-media)");
+  const placeholders = view.querySelectorAll(".wikitext-file--placeholder a.mw-file-description");
+  expect(broken).toHaveLength(files.length);
+  expect(placeholders).toHaveLength(files.length);
   expect(view.querySelector("img")).toBeNull();
-  broken?.remove();
-  placeholder?.remove();
+  for (const [i, file] of files.entries()) {
+    const { name, alt } = getFileParameters(file);
+    const link = broken[i]!;
+    const placeholder = placeholders[i]!;
+    expect(link.getAttribute("href")).toBe("/w/index.php/File:" + name);
+    expect(link.textContent).toBe(alt ?? "File:" + name.replaceAll("_", " "));
+    expect(placeholder.getAttribute("href")).toBe("/wiki/" + encodeURIComponent("File:" + name));
+    expect(placeholder.textContent).toContain(name);
+    link.remove();
+    placeholder.remove();
+  }
 }
 
 checkSuites(fixtures, htmlFixtures.cases);
@@ -124,7 +165,7 @@ describe.each([
       expect(compilation.snapshot.source).toBe(evidence.expanded);
     }
     const parsed = compilation?.snapshot ?? parse(source, options);
-    if (fields) checkTargets(parsed.ast, evidence);
+    const files = fields ? checkTargets(parsed.ast, evidence) : [];
 
     const { container } = render(
       <WikitextView snapshot={prepareWikitext(parsed, MEDIAWIKI_COMPARE_OPTIONS)} />,
@@ -139,15 +180,14 @@ describe.each([
       );
       footer!.remove();
     }
-    if (id === "file-missing") checkMissingFile(view, expected.content, evidence.images![0]!);
+    if (files.length) checkMissingFiles(view, expected.content, files);
     checkToc(view, expected.content);
     view.normalize();
+    expect(contentLinks(view)).toEqual(contentLinks(expected.content));
     expect(structure(view)).toEqual(structure(expected.content));
     expect(paragraphAndHeadingText(view)).toEqual(paragraphAndHeadingText(expected.content));
     expect(preformattedText(view)).toEqual(preformattedText(expected.content));
     expect(referenceNavigation(view)).toEqual(referenceNavigation(expected.content));
-    if (id.startsWith("heading")) {
-      expect(headingAnchorIds(view)).toEqual(headingAnchorIds(expected.content));
-    }
+    expect(headingAnchorIds(view)).toEqual(headingAnchorIds(expected.content));
   });
 });

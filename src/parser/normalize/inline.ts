@@ -8,7 +8,6 @@ import type {
 } from "../../ast/model";
 import type { WikitextRange } from "../../core/source/types";
 import type { SyntaxRecord } from "../../syntax/model";
-import { toPlainText } from "../../query/nodes";
 import type { LinkContinuation, NormalizeBlockOptions, NormalizeContext } from "./context";
 import { nodeLocation } from "./context";
 import {
@@ -28,7 +27,7 @@ import {
   titleName,
   unqualifiedName,
 } from "./fields";
-import { readFileData, galleryCaption } from "./files";
+import { buildFile, galleryCaption } from "./files";
 import { needsBlockNormalization } from "./block-policy";
 import { fieldName } from "../../lexical/template";
 import { readLinkTarget } from "./links";
@@ -513,28 +512,16 @@ function linkNode(state: InlineState, syntax: SyntaxRecord): WikitextNode {
 function externalLinkNode(
   context: NormalizeContext,
   syntax: SyntaxRecord,
-  children: WikitextNode[],
+  children?: WikitextNode[],
 ): WikitextNode {
-  const urlNode = childOfType(syntax, "ext-link-url");
-  const target = syntaxTextDecoded(urlNode ?? syntax).trim();
+  const target = syntaxTextDecoded(childOfType(syntax, "ext-link-url") ?? syntax).trim();
+  const bare = syntax.type === "free-ext-link";
   return {
     type: "link",
     id: "",
-    kind: "external",
+    kind: bare ? "bareExternal" : "external",
     target,
-    children,
-    ...nodeLocation(context, { syntax }),
-  };
-}
-
-function freeExternalLinkNode(context: NormalizeContext, syntax: SyntaxRecord): WikitextNode {
-  const target = syntaxTextDecoded(syntax).trim();
-  return {
-    type: "link",
-    id: "",
-    kind: "bareExternal",
-    target,
-    children: [makeText(context, target, syntax)],
+    children: bare ? [makeText(context, target, syntax)] : (children ?? []),
     ...nodeLocation(context, { syntax }),
   };
 }
@@ -609,21 +596,7 @@ function argumentNode(state: InlineState, syntax: SyntaxRecord): WikitextNode {
 }
 
 function fileNode(state: InlineState, syntax: SyntaxRecord): WikitextFile {
-  const { context } = state;
-  const data = readFileData(context, syntax, (nodes) =>
-    state.inline(nodes).map(toPlainText).join("").trim(),
-  );
-  return {
-    type: "file",
-    id: "",
-    name: data.name,
-    ...(data.siteTitle ? { siteTitle: data.siteTitle } : {}),
-    parameters: data.parameters,
-    captionKind: data.captionKind,
-    attributes: syntaxAttributes(syntax),
-    children: containerChildren(state, data.captionNodes),
-    ...nodeLocation(context, { syntax }),
-  };
+  return buildFile(state.context, syntax, state.inline, (nodes) => containerChildren(state, nodes));
 }
 
 function referenceNode(state: InlineState, syntax: SyntaxRecord): WikitextReference {
@@ -734,9 +707,8 @@ function inlineConversion(state: InlineState, syntax: SyntaxRecord): WikitextNod
     case "link-continuation":
       return linkNode(state, syntax);
     case "ext-link":
-      return externalLinkNode(context, syntax, []);
     case "free-ext-link":
-      return freeExternalLinkNode(context, syntax);
+      return externalLinkNode(context, syntax);
     case "template":
       return templateNode(state, syntax);
     case "magic-word":
@@ -758,12 +730,14 @@ function inlineConversion(state: InlineState, syntax: SyntaxRecord): WikitextNod
     }
     case "category": {
       const target = titleName(context, syntax);
-      const sortKey = syntaxTextDecoded(childOfType(syntax, "link-text")).trim();
+      const key = childOfType(syntax, "link-text");
+      const sortKey = syntaxTextDecoded(key).trim();
       return {
         type: "category",
         id: "",
         target,
         ...(sortKey ? { sortKey } : {}),
+        ...(key && context.explicitTocs.has(key) && { hiddenToc: true }),
         ...nodeLocation(context, { syntax }),
       };
     }

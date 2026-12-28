@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  createWikitextParser,
   flattenNodes,
   getSourceText,
   restoreWikitextSnapshot,
@@ -136,9 +137,9 @@ describe("internal links and titles", () => {
       expect(links.map((n) => getSourceText(restored, n))).toEqual(["[[C__NOTOC__D%23x]]"]);
       expect(links[0]).toMatchObject({ target: "CD%23x", page: "CD", fragment: "x" });
       const visible = nodes.filter(
-        (n) => n.type === "text" && n.origin!.end <= source.indexOf(" "),
+        (n) => n.type === "text" && n.origin!.end <= links[0]!.origin!.start,
       );
-      expect(visible.map((n) => getSourceText(restored, n)).join("")).toBe("[[AB|label]]");
+      expect(visible.map((n) => getSourceText(restored, n))).toEqual(["[[A", "B|label]] "]);
     },
   );
 
@@ -283,6 +284,7 @@ describe("external links", () => {
     ["http__NOTOC__s://a__NO<!--x-->TOC__b.org<!--x-->.", ["https://ab.org"]],
     ["https://a<!--x-->b.org/__UNKNOWN__%20&amp;!", ["https://ab.org/__UNKNOWN__%20&"]],
     ["__TOC__ https://a__TOC__b.org", ["https://ab.org"]],
+    ["https://a<!--__TOC__-->b__TOC__https://c.org", ["https://ab", "https://c.org"]],
   ] as const)("routes complete visible addresses in %s", (source, expected) => {
     const targets: string[] = [];
     prepareWikitext(parse(source, { retainSyntax: false }), {
@@ -297,9 +299,13 @@ describe("external links", () => {
   it("keeps a valid bare URL before the first explicit TOC in source coordinates", () => {
     const source = "🍵 https://a__NOTOC__b.__TOC__c.example";
     const parsed = parse(source);
-    const bare = parsed.syntax!.children[1]!;
-    expect(source.slice(...bare.range)).toBe("https://a__NOTOC__b.__TOC__c.example");
-    expect(bare.children[0]!.props.tocPrefixEnd).toBe(source.indexOf("."));
+    expect(childrenOf(parsed.syntax!, source)).toEqual([
+      ["text", "🍵 "],
+      ["free-ext-link", "https://a__NOTOC__b"],
+      ["text", "."],
+      ["double-underscore", "__TOC__"],
+      ["text", "c.example"],
+    ]);
     const restored = restoreWikitextSnapshot(serializeWikitextSnapshot(parsed));
     const nodes = flattenNodes(restored.ast);
     const links = nodes.filter((n) => n.type === "link");
@@ -307,6 +313,39 @@ describe("external links", () => {
     expect(getSourceText(restored, links[0]!)).toBe("https://a__NOTOC__b");
     const switches = nodes.filter((n) => n.type === "behaviorSwitch");
     expect(switches.map((n) => getSourceText(restored, n))).toEqual(["__NOTOC__", "__TOC__"]);
+  });
+
+  it("accepts an adapter that marks the URL prefix inside a single field", () => {
+    const source = "https://a.__TOC__b";
+    const syntax = parse(source).syntax!;
+    const [url, ...rest] = syntax.children;
+    const parser = createWikitextParser({
+      name: "prefix",
+      version: "1",
+      parse: () => ({
+        ...syntax,
+        children: [
+          {
+            ...syntax,
+            id: "link",
+            type: "free-ext-link",
+            children: [
+              {
+                ...syntax,
+                id: "url",
+                type: "ext-link-url",
+                props: { tocPrefixEnd: source.indexOf(".") },
+                children: [...url!.children, ...rest],
+              },
+            ],
+          },
+        ],
+      }),
+    });
+    const parsed = parser.parse(source);
+    const links = flattenNodes(parsed.ast).filter((node) => node.type === "link");
+    expect(links).toMatchObject([{ kind: "bareExternal", target: "https://a" }]);
+    expect(getSourceText(parsed, links[0]!)).toBe("https://a");
   });
 
   it("pairs IPv6 brackets and link labels inside a file caption", () => {

@@ -1,5 +1,8 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
+  flattenNodes,
   getSourceText,
   restoreWikitextSnapshot,
   serializeWikitextSnapshot,
@@ -7,6 +10,7 @@ import {
 } from "react-wikitext/ast";
 import { prepareWikitext, type WikitextLinkRequest } from "react-wikitext/hast";
 import { createMediaWikiConfig } from "react-wikitext/configs";
+import { WikitextView } from "react-wikitext/view";
 import { compileWikitext } from "../helpers/expand";
 import {
   MEDIAWIKI_COMPARE_OPTIONS,
@@ -238,6 +242,7 @@ describe("behavior switches in internal link targets", () => {
 
   it.each([
     ["[[A__TOC__B]]", "[[A", "B]]"],
+    ["[[A__TOC__''B'']]", "[[A", "<i>B</i>]]"],
     ["[[A#X__TOC__Y|go]]", "[[A#X", "Y|go]]"],
     ["[[A__TO<!--x-->C__B|''label'']]", "[[A", "B|<i>label</i>]]"],
     ["[[File:A__TOC__B.png|thumb|caption]]", "[[File:A", "B.png|thumb|caption]]"],
@@ -247,6 +252,89 @@ describe("behavior switches in internal link targets", () => {
     expect(requests).toEqual([]);
     expect(container.querySelector("p + .toc + p")?.innerHTML).toBe(after);
     expect(container.querySelector("p")?.innerHTML).toBe(before);
+  });
+
+  it.each([
+    "<!--__TOC__-->",
+    "<nowiki>__TOC__</nowiki>",
+    '<span title="__TOC__">text</span>',
+    "<includeonly>__TOC__</includeonly>",
+    "{{T|__TOC__}}",
+    "{{{T|__TOC__}}}",
+  ])("keeps the first page boundary after %s", (prefix) => {
+    const { requests, container } = renderRoutes(
+      prefix + "[[A__TOC__https://example.org]]\n== H ==",
+    );
+    expect(requests).toEqual([{ kind: "bareExternal", target: "https://example.org" }]);
+    expect(container.querySelector(".toc + p > a")?.textContent).toBe("https://example.org");
+  });
+
+  it.each([
+    ['{| title="__TOC__"\n| [[A__TOC__https://e.org]]\n|}', "https://e.org"],
+    ['{|\n|\n{| title="__TOC__"\n| z\n|}\n|}\n[[A__TOC__https://e.org]]', "https://e.org"],
+    ['{|\n|\n{|\n| title="__TOC__" | z\n|}\n|}\n[[A__TOC__https://e.org]]', "https://e.org"],
+    ["{{#unknown:__TOC__}} [[A__TOC__B]]", "AB"],
+    ["[[A{{#unknown:__TOC__}}<span>]] [[C__TOC__D]]", "CD"],
+  ])("uses the first active switch in %s", (source, target) => {
+    const { requests, container } = renderRoutes(source + "\n== H ==");
+    expect(requests.map((request) => request.target)).toEqual([target]);
+    expect(container.querySelectorAll(".toc")).toHaveLength(1);
+    if (source.startsWith("{|"))
+      expect(container.querySelector('[title="__TOC__"]')).not.toBeNull();
+  });
+
+  it.each([
+    "[[X{{#unknown:__TOC__}}Y]]",
+    "== [[X{{#unknown:__TOC__}}Y]] ==",
+    "{|\n| [[X{{#unknown:__TOC__}}Y]]\n|}",
+  ])("resolves protected targets inside %s before reading the next link", (prefix) => {
+    const { requests, container } = renderRoutes(prefix + "\n[[A__TOC__https://e.org]]\n== H ==");
+    expect(requests.map(({ kind, target }) => [kind, target])).toEqual([
+      ["internal", "X{{#unknown:__TOC__}}Y"],
+      ["bareExternal", "https://e.org"],
+    ]);
+    expect(container.querySelector(".toc + p > a")?.textContent).toBe("https://e.org");
+  });
+
+  it.each([
+    "[[Category:A|x__TOC__y]]",
+    "[[File:Example.png|alt=x__TOC__y]]",
+    "[[File:Example.png|alt=[[X|x__TOC__y]]]]",
+    "[[File:Example.png|alt=x__TOC__y|thumb|__TOC__]]",
+  ])("reserves the hidden TOC in %s across snapshot restoration", (prefix) => {
+    const source = prefix + " [[C__TOC__D]]" + headings;
+    const parsed = parse(source, { retainSyntax: false });
+    const restored = restoreWikitextSnapshot(serializeWikitextSnapshot(parsed));
+    const owner = flattenNodes(restored.ast).find(
+      (n) => n.type === "category" || n.type === "file",
+    );
+    expect(owner).toMatchObject({ hiddenToc: true });
+    if (owner?.type === "category") expect(owner.sortKey).toBe("xy");
+    else expect(owner?.parameters[0]?.value).toBe("xy");
+    const targets: string[] = [];
+    const prepared = prepareWikitext(restored, {
+      resolveLink({ target }) {
+        targets.push(target);
+        return { href: "/route" };
+      },
+    });
+    expect(targets.filter((target) => target === "CD")).toHaveLength(1);
+    expect(prepared.headings).toHaveLength(4);
+    expect(renderToStaticMarkup(createElement(WikitextView, { snapshot: prepared }))).not.toContain(
+      'class="toc"',
+    );
+  });
+
+  it.each([
+    ["x__TOC__y|link=A[B", "link=A[B", true],
+    ["link=A[B|x__TOC__y", "xy", undefined],
+    ["caption=x__TOC__y|link=A[B", "xy", undefined],
+    ["caption=first|x__TOC__y", "first", true],
+  ] as const)("only renders the selected file caption in %s", (options, caption, hidden) => {
+    const parsed = parse("[[File:Example.png|thumb|" + options + "]]");
+    const file = flattenNodes(parsed.ast).find((node) => node.type === "file")!;
+    expect(file.children.map(toPlainText).join("")).toBe(caption);
+    expect(file.hiddenToc).toBe(hidden);
   });
 
   it.each([
@@ -380,6 +468,37 @@ describe("external links wrapped in literal brackets", () => {
     const { container, requests } = renderRoutes("[[htt__TOC__ps://example.org]]\n== H ==");
     expect(requests).toEqual([]);
     expect(container.querySelector("p + .toc + p")?.textContent).toBe("ps://example.org]]");
+  });
+
+  it("routes only the URL prefix and keeps the rest of the label clickable", () => {
+    const { requests, container } = renderRoutes("[[https://exa__TOC__mple.org label]]\n== H ==");
+    expect(requests).toEqual([{ kind: "external", target: "https://exa" }]);
+    expect(container.querySelector("p")?.textContent).toBe("[");
+    const right = container.querySelector(".toc + p")!;
+    expect(right.textContent).toBe("mple.org label]");
+    expect(right.querySelector('a[href="/route"]')?.textContent).toBe("mple.org label");
+  });
+
+  it("routes bare URLs independently when a template forms the boundary", async () => {
+    const source = "https://a__TOC__https://b.org\n== H ==";
+    const { snapshot, status } = await compileWikitext("https://a__T{{T}}org\n== H ==", {
+      templates: { "Template:T": "OC__https://b." },
+    });
+    expect(status).toBe("complete");
+    expect(snapshot.source).toBe(source);
+    for (const parsed of [snapshot, parse(source)]) {
+      const routes: unknown[] = [];
+      prepareWikitext(parsed, {
+        resolveLink(request, { document, node }) {
+          routes.push([request.kind, request.target, getSourceText(document, node)]);
+          return null;
+        },
+      });
+      expect(routes).toEqual([
+        ["bareExternal", "https://a", "https://a"],
+        ["bareExternal", "https://b.org", "https://b.org"],
+      ]);
+    }
   });
 
   it.each(["https://example.org", "//example.org"])(

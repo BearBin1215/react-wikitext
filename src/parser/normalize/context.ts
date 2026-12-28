@@ -61,7 +61,7 @@ export interface NormalizeContext {
   readonly maxDepth: number;
   /** 跨段重建的格式节点数可能随段数和嵌套深度相乘，在构建期间就要检查预算。 */
   readonly countReconstructedFormat: () => void;
-  /** 各作用域的首个显式目录标记，其所在行按块级结构处理。 */
+  /** 各作用域的首个显式目录标记及包含它的链接标签、文件参数。 */
   readonly explicitTocs: WeakSet<SyntaxRecord>;
   /** 标题内的链接与下一段各自归一化，只传递目标和仍生效的格式。 */
   continuedLinks?: Map<number, LinkContinuation>;

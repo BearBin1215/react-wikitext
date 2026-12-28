@@ -1,13 +1,16 @@
 import { FILE_KEY_VALUE_KEYS, isBlockFileOption, parseFileSize } from "../../ast/file-options";
 import type {
+  WikitextFile,
   WikitextFileCaptionKind,
   WikitextFileParameter,
+  WikitextNode,
   WikitextSiteTitle,
 } from "../../ast/model";
+import { toPlainText } from "../../query/nodes";
 import type { SyntaxRecord } from "../../syntax/model";
 import { fileLinkRequest } from "../../core/title";
 import { nodeLocation, type NormalizeContext } from "./context";
-import { syntaxRaw, textSlice, titleName, unqualifiedName } from "./fields";
+import { syntaxAttributes, syntaxRaw, textSlice, titleName, unqualifiedName } from "./fields";
 import { decodeRawText } from "./text";
 
 /** 普通文件还接受带空白的显式键值。画廊只接受扫描器识别出的站点选项。 */
@@ -92,23 +95,31 @@ function wholeField(context: NormalizeContext, field: SyntaxRecord) {
   return nodes;
 }
 
-export function readFileData(
+type BuildChildren = (nodes: readonly SyntaxRecord[]) => WikitextNode[];
+
+export function buildFile(
   context: NormalizeContext,
   file: SyntaxRecord,
-  plainText: (nodes: readonly SyntaxRecord[]) => string,
-) {
+  inline: BuildChildren,
+  buildCaption: BuildChildren,
+): WikitextFile {
   const parameters: WikitextFileParameter[] = [];
   const gallery = file.type === "gallery-image";
   let siteTitle: WikitextSiteTitle | undefined;
+  // 只切分最终采用的说明。无效选项充当说明时保留整个字段。
+  let caption: SyntaxRecord | undefined;
   let captionKind: WikitextFileCaptionKind = "none";
-  let captionNodes: readonly SyntaxRecord[] = [];
+  let captionPrefix: number | undefined;
+  let toc: SyntaxRecord | undefined;
   for (const field of file.children) {
     if (field.type !== "image-parameter") continue;
+    if (context.explicitTocs.has(field)) toc = field;
     const { name, explicit, prefix, raw } = fileOption(field, syntaxRaw(context, field), gallery);
     if (name === "caption") {
       if (explicit || captionKind !== "explicit") {
+        caption = field;
         captionKind = explicit ? "explicit" : "unnamed";
-        captionNodes = valueNodes(context, field, prefix);
+        captionPrefix = prefix;
       }
       continue;
     }
@@ -121,7 +132,7 @@ export function readFileData(
           ? textSlice(context.source, part, ...part.range)
           : part,
       );
-      value = plainText(nodes);
+      value = inline(nodes).map(toPlainText).join("").trim();
     } else value = decodeRawText(raw).trim();
     const link = name === "link" ? fileLinkRequest(value) : undefined;
     const page = link?.kind === "internal" ? link.page : undefined;
@@ -131,8 +142,9 @@ export function readFileData(
       (name === "link" && (link === undefined || (page && context.normalizeTitle && !title)))
     ) {
       if (!gallery && captionKind !== "explicit") {
+        caption = field;
         captionKind = "unnamed";
-        captionNodes = wholeField(context, field);
+        captionPrefix = undefined;
       }
       continue;
     }
@@ -140,10 +152,21 @@ export function readFileData(
     parameters.push({ name, value, explicit, ...nodeLocation(context, { syntax: field }) });
   }
   return {
+    type: "file",
+    id: "",
     name: unqualifiedName(file, titleName(context, file)),
-    siteTitle,
+    ...(siteTitle && { siteTitle }),
     parameters,
     captionKind,
-    captionNodes,
+    ...(toc && toc !== caption && { hiddenToc: true }),
+    attributes: syntaxAttributes(file),
+    children: caption
+      ? buildCaption(
+          captionPrefix === undefined
+            ? wholeField(context, caption)
+            : valueNodes(context, caption, captionPrefix),
+        )
+      : [],
+    ...nodeLocation(context, { syntax: file }),
   };
 }

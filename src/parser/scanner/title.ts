@@ -8,7 +8,10 @@ import { readBehaviorSwitch } from "./inline";
 import { hasProtocol } from "./linkExternal";
 
 type LinkKind = "link" | "category" | "file" | "gallery-image" | "redirect-target" | "template";
-type TitleContext = Pick<ScanContext, "config" | "pageName" | "source" | "close" | "braces">;
+type TitleContext = Pick<
+  ScanContext,
+  "config" | "pageName" | "source" | "close" | "braces" | "toc"
+>;
 
 /** 只校验可见的静态标题。注释不占宽度，调用和转换规则内部的标记不属于外层标题。 */
 function titleParts(ctx: TitleContext, start: number, end: number, kind: LinkKind) {
@@ -35,6 +38,15 @@ function titleParts(ctx: TitleContext, start: number, end: number, kind: LinkKin
       if (kind === "link" && source[i] === "_") {
         const control = readBehaviorSwitch(ctx, i, end);
         if (control) {
+          // 更早的候选可能在目标内受保护的调用中，只有直接出现的开关能切断标题。
+          const offset = ctx.toc?.offset;
+          if (
+            offset !== undefined &&
+            offset >= start &&
+            offset <= i &&
+            control.name.toLowerCase() === "toc"
+          )
+            return undefined;
           hasSwitch = true;
           literal += compose(source.slice(from, i));
           from = control.end;

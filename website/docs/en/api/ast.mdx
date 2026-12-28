@@ -66,7 +66,7 @@ After the augmentation, register a matching converter during preparation; otherw
 | `lineBreak`                                                   | — (generated from blank-line runs; no origin)                                                                 |
 | `preformatted`                                                | `children` (preformatted text from leading spaces; keeps newlines and indentation)                            |
 | `link`                                                        | `kind: "internal" \| "external" \| "bareExternal"`, `target`, optional `page` / `fragment`, `children`        |
-| `file`                                                        | `name`, `parameters`, `captionKind`, `attributes`, optional `block`, `children`                               |
+| `file`                                                        | `name`, `parameters`, `captionKind`, `attributes`, `children`, optional `block` / `hiddenToc`                 |
 | `list`                                                        | `ordered`, `children`                                                                                         |
 | `listItem`                                                    | `children`                                                                                                    |
 | `definitionList` / `definitionTerm` / `definitionDescription` | `children`                                                                                                    |
@@ -78,7 +78,7 @@ After the augmentation, register a matching converter during preparation; otherw
 | `argument`                                                    | `name`, `children` (default value)                                                                            |
 | `extension`                                                   | `name`, `attributes`, `selfClosing`, `block`, optional `raw`, `children`                                      |
 | `reference`                                                   | optional `name` / `group`, `attributes`, optional `raw`, `children`                                           |
-| `category`                                                    | `target`, optional `sortKey`                                                                                  |
+| `category`                                                    | `target`, optional `sortKey` / `hiddenToc`                                                                    |
 | `behaviorSwitch`                                              | `name`                                                                                                        |
 | `redirect`                                                    | `target`, optional `page` / `fragment`                                                                        |
 | `htmlElement`                                                 | `tag`, `attributes`, `selfClosing`, `block`, optional `blocked`, `children`                                   |
@@ -87,6 +87,8 @@ After the augmentation, register a matching converter during preparation; otherw
 | `unknown`                                                     | `parserType`, `value`, `block`, optional `reason`                                                             |
 
 `link`, `redirect`, and `file` nodes may include `siteTitle` (`WikitextSiteTitle`). Its `page` matches the page sent to the router. Its `name` is the display title with the canonical namespace and no fragment. Internal links can also set `self` to indicate a link to the current page. Files use the effective `link=` target. Plugins that change the page should remove or update `siteTitle`. The renderer ignores it when the page no longer matches.
+
+On a `category` or `file` node, `hiddenToc: true` means the first `__TOC__` in its scope occurs in a category sort key or a file option that is not displayed. It reserves the TOC position, so later markers in that scope cannot move it.
 
 Extension tags use `extension` nodes. The `raw` field holds the decoded text inside the tag. For `<references>`, `children` contains the `reference` definitions inside the list.
 

@@ -100,7 +100,7 @@ File nodes render as a placeholder by default:
 - With at least one section heading, `__TOC__` sets the TOC position and `__FORCETOC__` in the page body bypasses the minimum heading count. Both take precedence over `__NOTOC__`.
 - `A__TOC__B__TOC__C` renders as paragraph `A`, the TOC, then paragraph `BC`. The TOC sits outside paragraphs and inline formatting, preserving the formatting on both sides. The paragraphs stay separate even with TOCs disabled or no section headings.
 - The page body, each `<poem>`, and each `<ref>` recognize their own first `__TOC__`. The page displays at most one TOC, giving priority to the first marker rendered in a poem or footnote. `__NOTOC__` in footnotes appended automatically at the end of the page does not affect the automatic TOC.
-- If the first marker is in a hidden inline image caption, no TOC appears in the body. A visible thumbnail caption can display the TOC.
+- If the first marker is in a category sort key, an image’s `alt=` option, or a hidden inline image caption, no TOC appears in the body. A visible thumbnail caption can display the TOC.
 - The table includes levels, numbers, text, and links to HTML5 primary anchors. See the [anchor rules](./customization.mdx#heading-anchors). With `headingIdStrategy: "none"` the TOC contains text only.
 - The TOC follows the inline structure used by MediaWiki 1.43. The full theme uses CSS and a checkbox for folding. It provides no scroll synchronization, collapse script, or sticky behavior. When embedding a view, check [how skin styles affect TOC controls](./customization.mdx#using-a-mediawiki-sites-styles).
 

@@ -316,6 +316,12 @@ if (selected && query.isNodeType(selected, "consumerCallout")) {
   void tone;
 }
 const semanticNodes: readonly WikitextNode[] = flattenNodes(document.ast);
+for (const node of semanticNodes) {
+  if (node.type === "category" || node.type === "file") {
+    const hidden: true | undefined = node.hiddenToc;
+    void hidden;
+  }
+}
 const link = semanticNodes.find((node) => isNodeType(node, "link"));
 if (link) {
   void toPlainText(link);

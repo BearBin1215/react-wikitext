@@ -37,7 +37,9 @@ For [dynamic names or link targets](../api/ast.mdx#reading-dynamic-names-and-lin
 
 To preserve nested expressions in internal links and redirects, emit them as direct children of `link-target` with type `template`, `magic-word`, `arg`, `converter`, or `unparsed-call`. You can also mark expressions in the page name using ranges in `nameParts`. If the adapter emits only plain text, a `#` inside an expression can split the target.
 
-Emit active behavior switches as direct `double-underscore` children of `link-target` for internal links or `ext-link-url` for external links. Set `props.name` to the canonical name, such as `notoc`. Keep the same spelling as literal text in redirect targets. If a bare URL is already valid before `__TOC__`, set `ext-link-url.props.tocPrefixEnd` to its exclusive end offset in the normalized source, excluding trailing punctuation.
+Emit active behavior switches as direct `double-underscore` children of `link-target` for internal links or `ext-link-url` for external links. Set `props.name` to the canonical name, such as `notoc`. Keep the same spelling as literal text in redirect targets.
+
+When the first active `__TOC__` breaks a target, emit separate content nodes on either side to preserve formatting and independent links. If your adapter emits a single bare link containing the marker, you can set `ext-link-url.props.tocPrefixEnd` to the exclusive end offset of the valid URL prefix in the normalized source, excluding trailing punctuation.
 
 For sites with case-sensitive initial letters, set `props.capitalLinks` to `false` on the syntax root. By default, self-link comparisons use the literal page name and this first-letter rule. If your adapter resolves namespace aliases or relative titles, set `props.siteTitle` to `true` on `link` or `redirect-target` and supply the canonical title without the fragment in `props.name`. On `link`, `props.self` can specify whether the link points to the current page. Emit any link suffix as a separate `link-trail` child and include it in the parent range.
 

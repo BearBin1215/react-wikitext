@@ -1,4 +1,5 @@
 import type { SyntaxRecord } from "../../syntax/model";
+import { inheritsToc } from "../tocScope";
 import type { NormalizeContext } from "./context";
 import { childOfType, textSlice } from "./fields";
 
@@ -8,8 +9,7 @@ export function switchTarget(node: SyntaxRecord): SyntaxRecord | undefined {
   if (!external && node.type !== "link" && node.type !== "file" && node.type !== "category")
     return undefined;
   const type = external ? "ext-link-url" : "link-target";
-  const first = node.children[0];
-  const target = first?.type === type ? first : childOfType(node, type);
+  const target = childOfType(node, type);
   if (target?.children.length === 1 && target.children[0]!.type === "text") return undefined;
   return target;
 }
@@ -22,7 +22,7 @@ function isToc(node: SyntaxRecord): boolean {
   );
 }
 
-/** 裸链接的有效前缀由语法层按协议和标点确定，终点必须落在可见文本中。 */
+/** 适配器可交付包含目录标记的完整地址，并用 tocPrefixEnd 指定可点击部分。 */
 function splitBare(source: string, link: SyntaxRecord, toc: SyntaxRecord) {
   const field = link.children[0]!;
   const end = field.props.tocPrefixEnd;
@@ -69,41 +69,35 @@ function unwrapLink(source: string, link: SyntaxRecord, toc: SyntaxRecord): Synt
   return output;
 }
 
-/** 只替换被目录切断的链接及其祖先，保留原语法树。后续目录标记不再影响链接结构。 */
+/** 内置扫描器已按目录位置切开目标。适配器仍可交付完整链接，只复制需要拆分的祖先路径。 */
 function firstToc(
   nodes: readonly SyntaxRecord[],
   context: NormalizeContext,
-): { toc: SyntaxRecord; nodes?: SyntaxRecord[] } | undefined {
+): readonly SyntaxRecord[] | undefined {
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i]!;
-    if (isToc(node)) return { toc: node };
-    if (
-      !node.children.length ||
-      node.type === "template" ||
-      node.type === "magic-word" ||
-      node.type === "arg" ||
-      node.type === "redirect" ||
-      node.type === "link-target" ||
-      node.type === "ext-link-url" ||
-      node.type === "ext"
-    )
-      continue;
+    if (isToc(node)) {
+      context.explicitTocs.add(node);
+      return nodes;
+    }
+    if (!node.children.length || !inheritsToc(node.type)) continue;
     const toc = switchTarget(node)?.children.find(isToc);
     if (toc) {
+      context.explicitTocs.add(toc);
       if (typeof node.props.labelEnd === "number") {
         (context.literalLinkEnds ??= new Set()).add(node.props.labelEnd + 2);
       }
-      const split = nodes
-        .slice(0, i)
-        .concat(unwrapLink(context.source, node, toc), nodes.slice(i + 1));
-      return { toc, nodes: split };
+      return nodes.slice(0, i).concat(unwrapLink(context.source, node, toc), nodes.slice(i + 1));
     }
-    const found = firstToc(node.children, context);
-    if (!found) continue;
-    if (!found.nodes) return found;
+    const children = firstToc(node.children, context);
+    if (!children) continue;
+    const field = children === node.children ? node : { ...node, children };
+    if (field.type === "image-parameter" || field.type === "link-text")
+      context.explicitTocs.add(field);
+    if (field === node) return nodes;
     const copy = nodes.slice();
-    copy[i] = { ...node, children: found.nodes };
-    return { toc: found.toc, nodes: copy };
+    copy[i] = field;
+    return copy;
   }
   return undefined;
 }
@@ -113,8 +107,5 @@ export function tocChildren(
   context: NormalizeContext,
   node: SyntaxRecord,
 ): readonly SyntaxRecord[] {
-  const match = firstToc(node.children, context);
-  if (!match) return node.children;
-  context.explicitTocs.add(match.toc);
-  return match.nodes ?? node.children;
+  return firstToc(node.children, context) ?? node.children;
 }

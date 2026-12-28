@@ -2,12 +2,9 @@ import type { ParserConfig } from "../../site/types";
 import { content, node, text, type ScanContext, type Token } from "./context";
 import { readBehaviorSwitch } from "./inline";
 
-type UrlContext = Pick<ScanContext, "source" | "config" | "close">;
+type UrlContext = Pick<ScanContext, "source" | "config" | "close" | "toc">;
 
-interface BareControls {
-  hidden?: [number, number][];
-  toc?: number;
-}
+type BareControls = [number, number][];
 
 /** 注释和开关不占地址字符。裸链接需按可见文字裁剪末尾标点，保留对应的源码区间。 */
 function skipControls(ctx: UrlContext, cursor: number, end: number, bare?: BareControls): number {
@@ -15,15 +12,12 @@ function skipControls(ctx: UrlContext, cursor: number, end: number, bare?: BareC
   while (cursor < end) {
     const char = ctx.source[cursor];
     let next: number | undefined;
-    if (char === "_") {
-      const control = readBehaviorSwitch(ctx, cursor, end);
-      if (bare && control?.name.toLowerCase() === "toc") bare.toc ??= cursor;
-      next = control?.end;
-    } else if (char === "<" && ctx.source.startsWith("<!--", cursor)) next = ctx.close(cursor);
+    if (char === "_") next = readBehaviorSwitch(ctx, cursor, end)?.end;
+    else if (char === "<" && ctx.source.startsWith("<!--", cursor)) next = ctx.close(cursor);
     if (next === undefined || next > end) break;
     cursor = next;
   }
-  if (bare && start < cursor) (bare.hidden ??= []).push([start, cursor]);
+  if (bare && start < cursor) bare.push([start, cursor]);
   return cursor;
 }
 
@@ -98,8 +92,8 @@ function trimPunctuation(source: string, start: number, end: number): number {
   return end;
 }
 
-function trimBare(source: string, start: number, end: number, hidden: BareControls["hidden"]) {
-  if (!hidden) return trimPunctuation(source, start, end);
+function trimBare(source: string, start: number, end: number, hidden: BareControls) {
+  if (!hidden.length) return trimPunctuation(source, start, end);
   let visible = "";
   let cursor = start;
   for (const [from, to] of hidden) {
@@ -118,6 +112,8 @@ function trimBare(source: string, start: number, end: number, hidden: BareContro
 }
 
 function address(ctx: UrlContext, begin: number, end: number, bracket: boolean) {
+  if (ctx.toc && ctx.toc.offset >= begin) end = Math.min(end, ctx.toc.offset);
+  if (bracket) begin = skipControls(ctx, begin, end);
   if (begin >= end) return undefined;
   const { source } = ctx;
   const initial = source[begin]!;
@@ -130,34 +126,26 @@ function address(ctx: UrlContext, begin: number, end: number, bracket: boolean) 
     let bare: BareControls | undefined;
     for (let i = 1; i < protocol.length; i++) {
       if (source[cursor] === "_" || source[cursor] === "<") {
-        cursor = skipControls(ctx, cursor, end, bracket ? undefined : (bare ??= {}));
+        cursor = skipControls(ctx, cursor, end, bracket ? undefined : (bare ??= []));
       }
       if (cursor >= end || source[cursor]!.toLowerCase() !== protocol[i]) continue prefix;
       cursor++;
     }
-    if (!bracket) bare ??= {};
+    if (!bracket) bare ??= [];
     cursor = skipControls(ctx, cursor, end, bare);
     const stop = urlEnd(ctx, cursor, end, bare);
     if (stop <= cursor) continue;
     if (!bare) return { stop };
-    const trimmed = trimBare(ctx.source, cursor, stop, bare.hidden);
+    const trimmed = trimBare(source, cursor, stop, bare);
     if (trimmed <= cursor) continue;
-    const prefix =
-      bare.toc !== undefined && bare.toc > cursor && bare.toc < trimmed
-        ? trimBare(ctx.source, cursor, bare.toc, bare.hidden)
-        : cursor;
-    return {
-      stop: trimmed,
-      hidden: bare.hidden !== undefined && bare.hidden[0]![0] < trimmed,
-      tocPrefixEnd: prefix > cursor ? prefix : undefined,
-    };
+    return { stop: trimmed, hidden: bare.length > 0 && bare[0]![0] < trimmed };
   }
   return undefined;
 }
 
 /** 外链配对与语法扫描共用 URL 边界，避免把 IPv6 地址中的 ] 当作标签结束。 */
 export function bracketUrlEnd(ctx: UrlContext, start: number, end: number): number | undefined {
-  return address(ctx, skipControls(ctx, start + 1, end), end, true)?.stop;
+  return address(ctx, start + 1, end, true)?.stop;
 }
 
 export function scanExternal(ctx: ScanContext, start: number, end: number): Token | undefined {
@@ -170,10 +158,9 @@ export function scanExternal(ctx: ScanContext, start: number, end: number): Toke
     }
     const url = address(ctx, start, end, false);
     if (!url) return undefined;
-    const { stop, hidden, tocPrefixEnd } = url;
+    const { stop, hidden } = url;
     if (!hidden) return node("free-ext-link", start, stop, [text(source, start, stop)]);
     const field = node("ext-link-url", start, stop, content(start, stop, "link-target-switches"));
-    if (tocPrefixEnd !== undefined) field.props.tocPrefixEnd = tocPrefixEnd;
     return node("free-ext-link", start, stop, [field]);
   }
   const after = ctx.close(start);

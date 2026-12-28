@@ -66,6 +66,12 @@ export function validateSemanticTree(
     const node = frame.nodes[frame.index++];
     if (!isRecord(node) || typeof node.type !== "string") invalid("Invalid semantic node.");
     if (
+      (node.type === "category" || node.type === "file") &&
+      node.hiddenToc !== undefined &&
+      node.hiddenToc !== true
+    )
+      invalid("Invalid hidden TOC marker.");
+    if (
       (node.type === "link" || node.type === "redirect" || node.type === "file") &&
       node.siteTitle !== undefined
     ) {

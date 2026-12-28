@@ -99,6 +99,8 @@ describe("parse budgets", () => {
     ["{{T|{{U|}}}}", 14],
     ["<ref></ref>", 5],
     ["{|\n| A || B\n|-\n| C\n|}", 29],
+    ['{| title="__TOC__"\n| [[A__TOC__B]]\n|}', 23],
+    ['{| title="__TOC__"\n| [[A__TOC__https://e.org]]\n|}', 25],
     ["<gallery>\nA.png|alt=Text\nB.png\n</gallery>", 14],
     ['<span title="Caption" hidden>', 16],
     ["[[File:A.pdf|page 3|upright|thumb]]", 8],

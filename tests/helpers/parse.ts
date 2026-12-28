@@ -33,10 +33,11 @@ export function prepare(source: string, options: WikitextPrepareOptions = {}) {
 /** 测试默认使用 MediaWiki 裸锚点，避免每次断言都依赖自动实例前缀。 */
 const TEST_PREPARE_OPTIONS: WikitextPrepareOptions = { headingIdStrategy: "mediawiki" };
 
-/** 与 MediaWiki 输出对照时使用的准备选项：裸锚点加固定链接解析。 */
+/** 空站点的红链只指向目标页，外链和页内片段沿用默认地址。 */
 export const MEDIAWIKI_COMPARE_OPTIONS: WikitextPrepareOptions = {
   ...TEST_PREPARE_OPTIONS,
-  resolveLink: ({ target }) => ({ href: "/wiki/" + encodeURIComponent(target) }),
+  resolveLink: ({ kind, page }) =>
+    kind === "internal" && page ? { href: "/wiki/" + encodeURIComponent(page) } : undefined,
 };
 
 export function renderView(

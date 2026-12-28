@@ -42,6 +42,8 @@ describe("compact syntax records", () => {
       (row) => row.depth === 300 || (row.depth === 400 && row.innerChars === 10_000),
     ),
     { name: "deep-keys", source: "{{T|a ".repeat(200) + "x ".repeat(1000) + " =b}}".repeat(200) },
+    { name: "toc-links", source: "[[A__TOC__https://example.org]] [[C__TOC__D]]\n== H ==" },
+    { name: "hidden-toc", source: "[[File:A.png|alt=x__TOC__y]] [[C__TOC__D]]\n== H ==" },
     {
       name: "deep-link-targets",
       source: "[[A {{T|".repeat(100) + "x ".repeat(5000) + "}} ]]".repeat(100),

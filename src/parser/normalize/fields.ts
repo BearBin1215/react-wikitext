@@ -7,7 +7,7 @@ export function syntaxAttributes(node: SyntaxRecord): readonly WikitextAttribute
   return node.attributes.map(({ name, value }) => ({ name, value }));
 }
 
-/** 拼接可见文字。链接目标中的行为开关由页面单独处理，不属于目标。 */
+/** 拼接可见文字。注释与行为开关不属于路由目标或分类排序键。 */
 export function syntaxText(node: SyntaxRecord | undefined): string {
   if (!node) {
     return "";
@@ -15,10 +15,9 @@ export function syntaxText(node: SyntaxRecord | undefined): string {
   if (node.type === "text") {
     return typeof node.props.data === "string" ? node.props.data : "";
   }
-  const target = node.type === "link-target" || node.type === "ext-link-url";
   let value = "";
   for (const child of node.children) {
-    if (child.type === "comment" || (target && child.type === "double-underscore")) continue;
+    if (child.type === "comment" || child.type === "double-underscore") continue;
     value += syntaxText(child);
   }
   return value;

@@ -27,7 +27,7 @@ export type ScanMode =
   | "poem";
 
 /** 子区间由遍历器在进入对应节点时扫描，避免递归进入嵌套容器。 */
-interface PendingRange {
+export interface PendingRange {
   start: number;
   end: number;
   mode: ScanMode;
@@ -52,6 +52,8 @@ export interface ScanContext {
   tableLabelEnds?: Map<number, number>;
   /** 块边界确定后，分段扫描各自的标签，保留预处理时的原始括号配对。 */
   linkParts?: Map<number, Token>;
+  /** 当前正文作用域中的目录候选。跳过未产出正文开关的范围后继续查找。 */
+  toc?: { offset: number; end: number };
   braces(start: number): 2 | 3 | undefined;
   /** 与起始标记配对的右边界，包含结束标记。 */
   close(start: number): number | undefined;

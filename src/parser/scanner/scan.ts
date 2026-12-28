@@ -5,8 +5,17 @@ import type { WikitextPosition } from "../../core/source/types";
 import type { PositionIndex } from "../../core/source/position";
 import type { ParserConfig } from "../../site/types";
 import type { ScanInput } from "../factory";
+import { inheritsToc } from "../tocScope";
 import { scanBlock, splitListPrefix } from "./blocks";
-import { content, node, text, type ScanContext, type ScanMode, type Token } from "./context";
+import {
+  content,
+  node,
+  text,
+  type PendingRange,
+  type ScanContext,
+  type ScanMode,
+  type Token,
+} from "./context";
 import { converter, quote, readBehaviorSwitch } from "./inline";
 import { scanLink, scanRedirect } from "./links";
 import { createPairs } from "./pairs";
@@ -15,6 +24,22 @@ import { hidden, scanTag } from "./tags";
 import { scanTemplate } from "./templates";
 
 const BARE_START = /(?<![\p{L}\p{N}_])/uy;
+
+/** 预读开关时跳过标签及注释，避免把网址内部的注释当作地址终点。 */
+function nextToc(ctx: ScanContext, start: number, end: number) {
+  const { source } = ctx;
+  for (let i = start; i < end; i++) {
+    if (source[i] === "<") {
+      const stop = ctx.close(i);
+      if (stop !== undefined && stop <= end) i = stop - 1;
+    } else if (source[i] === "_") {
+      const control = readBehaviorSwitch(ctx, i, end);
+      if (control?.name.toLowerCase() === "toc") return i;
+      if (control) i = control.end - 1;
+    }
+  }
+  return Infinity;
+}
 
 function marker(
   ctx: ScanContext,
@@ -91,22 +116,31 @@ function scanDefinitions(
   if (!ctx.callsOnly && pending < end) emit(hidden(source, pending, end));
 }
 
-/** 各容器在同一坐标系中限定自己的行首、行内语法和结束位置。 */
+interface ScanRange extends PendingRange {
+  pendingDefinitions?: number;
+  table?: TableOpening;
+  lineStart?: boolean;
+  previousEnd?: number;
+}
+
+/** 在完整标记之后暂停，恢复时无需保留已交付的文本或重新检查行首。 */
 function scanRange(
   ctx: ScanContext,
-  start: number,
-  end: number,
-  mode: ScanMode,
+  range: ScanRange,
   emit: (token: Token) => void,
-) {
+): ScanRange | void {
+  const { start, end, mode } = range;
   if (mode === "references") return scanDefinitions(ctx, start, end, emit);
   const { source } = ctx;
+  if (ctx.toc && ctx.toc.offset < start) ctx.toc.offset = nextToc(ctx, start, ctx.toc.end);
   const blocks = mode === "block" || mode === "cell" || mode === "template" || mode === "poem";
-  let pendingDefinitions = 0;
-  let table: TableOpening | undefined;
-  let lineStart = mode === "block" || mode === "poem";
   // 注释及行为开关两侧的文字相邻，裸链接的词首边界取前一个可见字符。
-  let previousEnd = start;
+  let {
+    pendingDefinitions = 0,
+    table,
+    lineStart = mode === "block" || mode === "poem",
+    previousEnd = start,
+  } = range;
   let plain = start;
   let i = start;
   while (i < end) {
@@ -142,7 +176,12 @@ function scanRange(
       previousEnd = ++i;
       continue;
     }
-    if (token.type !== "comment" && token.type !== "double-underscore") previousEnd = token.end;
+    if (token.type === "double-underscore") {
+      if (ctx.toc?.offset === i) {
+        ctx.toc.offset = Infinity;
+        previousEnd = 0;
+      }
+    } else if (token.type !== "comment") previousEnd = token.end;
     lineStart =
       source[token.end - 1] === "\n" ||
       (lineStart &&
@@ -159,6 +198,9 @@ function scanRange(
       }
     } else emit(token);
     plain = i = token.end;
+    // 候选在当前标记内。先处理子树，再跳过属性等未产生正文开关的区间。
+    if (i < end && ctx.toc && ctx.toc.offset < i)
+      return { start: i, end, mode, pendingDefinitions, table, lineStart, previousEnd };
   }
   if (plain < end) emit(text(source, plain, end));
 }
@@ -248,7 +290,12 @@ function scanRecords(
   );
   if (!callsOnly && config.capitalLinks === false) root.props.capitalLinks = false;
   let nextId = 0;
-  const stack = [{ token: root, depth: 0, output: roots }];
+  type Frame = {
+    depth: number;
+    output: SyntaxRecord[];
+    toc?: ScanContext["toc"];
+  } & ({ token: Token } | { resume: ScanRange });
+  const stack: Frame[] = [{ token: root, depth: 0, output: roots }];
   // 标记一经接收即为其固定字段和待扫描区间预留预算，包括尚未压栈的同层标记。
   const pendingCost = callsOnly ? 0 : 1;
   let remaining = maxNodes - minimumNodes(root, pendingCost);
@@ -263,8 +310,36 @@ function scanRecords(
       if (minimum > remaining) tooComplex("node count", maxNodes);
     },
   };
+  const tokens: Token[] = [];
+  const emit = (child: Token) => {
+    const count = minimumNodes(child, pendingCost);
+    ctx.requireNodes(count);
+    remaining -= count;
+    tokens.push(child);
+  };
+  function enqueue(fields: Token[], depth: number, output: SyntaxRecord[]) {
+    for (let i = fields.length - 1; i >= 0; i--) {
+      stack.push({ token: fields[i]!, depth: depth + 1, output, toc: ctx.toc });
+    }
+  }
+  function read(range: ScanRange, depth: number, output: SyntaxRecord[]) {
+    tokens.length = 0;
+    if (callsOnly) scanCallRange(ctx, range.start, range.end, emit);
+    else {
+      const resume = scanRange(ctx, range, emit);
+      if (resume) stack.push({ resume, depth, output, toc: ctx.toc });
+    }
+    enqueue(tokens, depth, output);
+  }
   while (stack.length) {
-    const { token, depth, output } = stack.pop()!;
+    const frame = stack.pop()!;
+    const { depth, output, toc } = frame;
+    ctx.toc = toc;
+    if ("resume" in frame) {
+      read(frame.resume, depth, output);
+      continue;
+    }
+    const { token } = frame;
     if (depth > maxDepth) tooComplex("nesting depth", maxDepth);
     const range = [token.start, token.end] as const;
     const children: SyntaxRecord[] = [];
@@ -280,24 +355,21 @@ function scanRecords(
     if (positions) record.position = positions.position(range);
     if (token.nameParts) record.nameParts = token.nameParts;
     output.push(record);
-    let fields = token.children;
-    if (!Array.isArray(fields)) {
-      const { start, end, mode } = fields;
-      const tokens: Token[] = [];
+    if (ctx.toc && !inheritsToc(token.type)) ctx.toc = undefined;
+    const fields = token.children;
+    if (Array.isArray(fields)) enqueue(fields, depth, children);
+    else {
+      const { start, end } = fields;
+      if (
+        !callsOnly &&
+        (token === root ||
+          (token.type === "ext-inner" &&
+            (token.props.name === "poem" || token.props.name === "ref")))
+      )
+        ctx.toc = /_(?:_|<!--)/u.test(source.slice(start, end)) ? { offset: -1, end } : undefined;
       // 以本区间实际接收的子项替换预留额度。已构造的固定字段出入栈时不再扣减。
       remaining += pendingCost;
-      const emit = (child: Token) => {
-        const count = minimumNodes(child, pendingCost);
-        ctx.requireNodes(count);
-        remaining -= count;
-        tokens.push(child);
-      };
-      if (callsOnly) scanCallRange(ctx, start, end, emit);
-      else scanRange(ctx, start, end, mode, emit);
-      fields = tokens;
-    }
-    for (let i = fields.length - 1; i >= 0; i--) {
-      stack.push({ token: fields[i]!, depth: depth + 1, output: children });
+      read(fields, depth, children);
     }
   }
   return roots[0] as SyntaxRootRecord;

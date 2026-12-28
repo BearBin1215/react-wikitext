@@ -66,7 +66,7 @@ declare module "react-wikitext/ast" {
 | `lineBreak`                                                   | —（由空行规则生成，无来源）                                                                        |
 | `preformatted`                                                | `children`（行首空格生成的预格式化，保留换行与缩进）                                               |
 | `link`                                                        | `kind: "internal" \| "external" \| "bareExternal"`、`target`、可选 `page` / `fragment`、`children` |
-| `file`                                                        | `name`、`parameters`、`captionKind`、`attributes`、可选 `block`、`children`                        |
+| `file`                                                        | `name`、`parameters`、`captionKind`、`attributes`、`children`、可选 `block` / `hiddenToc`          |
 | `list`                                                        | `ordered`、`children`                                                                              |
 | `listItem`                                                    | `children`                                                                                         |
 | `definitionList` / `definitionTerm` / `definitionDescription` | `children`                                                                                         |
@@ -78,7 +78,7 @@ declare module "react-wikitext/ast" {
 | `argument`                                                    | `name`、`children`（默认值）                                                                       |
 | `extension`                                                   | `name`、`attributes`、`selfClosing`、`block`、可选 `raw`、`children`                               |
 | `reference`                                                   | 可选 `name` / `group`、`attributes`、可选 `raw`、`children`                                        |
-| `category`                                                    | `target`、可选 `sortKey`                                                                           |
+| `category`                                                    | `target`、可选 `sortKey` / `hiddenToc`                                                             |
 | `behaviorSwitch`                                              | `name`                                                                                             |
 | `redirect`                                                    | `target`、可选 `page` / `fragment`                                                                 |
 | `htmlElement`                                                 | `tag`、`attributes`、`selfClosing`、`block`、可选 `blocked`、`children`                            |
@@ -87,6 +87,8 @@ declare module "react-wikitext/ast" {
 | `unknown`                                                     | `parserType`、`value`、`block`、可选 `reason`                                                      |
 
 `link`、`redirect` 和 `file` 节点可带有 `siteTitle`（`WikitextSiteTitle`）。`page` 保存对应路由的页名，`name` 是含规范命名空间、不含片段的显示标题。内链还可用 `self` 标明是否指向当前页。文件节点记录生效的 `link=` 目标。插件改写目标页名时应移除或更新 `siteTitle`，页名不匹配时原有数据会被忽略。
+
+`category` 或 `file` 上的 `hiddenToc: true` 表示所在作用域的首个 `__TOC__` 位于分类排序键或未显示的文件选项中。它会占用目录位置，后续标记无法在同一作用域内重新指定位置。
 
 扩展标签使用 `extension` 节点，其 `raw` 保存标签内部的解码文本。`<references>` 的 `children` 包含标签内的 `reference` 定义。
 

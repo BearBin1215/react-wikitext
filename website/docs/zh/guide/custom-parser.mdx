@@ -37,7 +37,9 @@ adapter 负责将源码转换为源码语法树；源码归一化、预算合并
 
 要保留内链和重定向目标中的嵌套表达式，请将它们作为 `link-target` 的直接子节点输出，类型为 `template`、`magic-word`、`arg`、`converter` 或 `unparsed-call`。页名中的表达式也可用 `nameParts` 的区间标出。只输出普通文本时，表达式内部的 `#` 也会被视为片段分隔符。
 
-若链接目标含有生效的行为开关，请将其作为内链 `link-target` 或外链 `ext-link-url` 的直接子节点输出，类型为 `double-underscore`，`props.name` 填入规范名（如 `notoc`）。重定向目标中的同形文字按原文保留。裸外链在 `__TOC__` 前已有完整地址时，可用 `ext-link-url.props.tocPrefixEnd` 标明有效地址在归一化源码中的结束偏移量，不含尾部标点。
+若链接目标含有生效的行为开关，请将其作为内链 `link-target` 或外链 `ext-link-url` 的直接子节点输出，类型为 `double-underscore`，`props.name` 填入规范名（如 `notoc`）。重定向目标中的同形文字按原文保留。
+
+首个有效 `__TOC__` 截断目标时，请分别输出标记两侧的正文节点，以保留格式和独立链接。若适配器将含有标记的裸网址作为完整链接输出，可用 `ext-link-url.props.tocPrefixEnd` 指定标记前有效地址在归一化源码中的结束偏移量，不含尾部标点。
 
 站点的标题首字母区分大小写时，可在语法树根节点设置 `props.capitalLinks: false`。默认按字面页名和首字母规则判断自链接。若适配器已解析命名空间别名或相对页名，可在 `link` 或 `redirect-target` 上设置 `props.siteTitle: true`，并在 `props.name` 提供不含片段的规范标题。`link` 还可以用 `props.self` 指定是否指向当前页。链接后缀使用独立的 `link-trail` 子节点，并计入父节点范围。
 

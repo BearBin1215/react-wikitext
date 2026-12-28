@@ -132,6 +132,8 @@ export interface WikitextFile extends WikitextParentBase<"file"> {
   readonly siteTitle?: WikitextSiteTitle;
   /** 说明文字的来源；对应说明子树与参数的划分方式。 */
   readonly captionKind: WikitextFileCaptionKind;
+  /** 首个显式目录标记位于未显示的文件选项中。 */
+  readonly hiddenToc?: true;
   /** 文件标签上解析出的 HTML 属性。 */
   readonly attributes: readonly WikitextAttribute[];
   /** 独占一行时使用块级展示。 */
@@ -239,6 +241,8 @@ export interface WikitextReference extends WikitextParentBase<"reference"> {
 export interface WikitextCategory extends WikitextNodeBase<"category"> {
   readonly target: string;
   readonly sortKey?: string;
+  /** 首个显式目录标记位于分类排序键中。 */
+  readonly hiddenToc?: true;
 }
 
 /** 行为开关，例如双下划线魔术字。 */

@@ -21,11 +21,18 @@ for (const bundler of ["vite", "webpack"]) {
     async ({ page }) => {
       const errors = collectErrors(page);
       const source =
-        "__TOC__\n=== [[A|Heading ===\nBody]]\n{|\n| [[B|Cell || https://example.org]]\n|}\n" +
+        "https://a__TOC__https://b.org\n=== [[A|Heading ===\nBody]]\n{|\n| [[B|Cell || https://example.org]]\n|}\n" +
         "== Heading ==\n== Body ==\n== Cell ==";
       const snapshot = prepareWikitext(parseWikitext(source), {
         headingIdStrategy: "mediawiki",
-        resolveLink: (_, { node }) => ({ href: "#" + toPlainText(node) }),
+        resolveLink: ({ target }, { node }) => ({
+          href:
+            target === "https://a"
+              ? "#Heading"
+              : target === "https://b.org"
+                ? "#Body"
+                : "#" + toPlainText(node),
+        }),
       });
       expect(snapshot.headings.map((heading) => heading.id)).toEqual(["Heading", "Body", "Cell"]);
       const html = renderToString(createElement(WikitextView, { snapshot }));
@@ -48,6 +55,12 @@ for (const bundler of ["vite", "webpack"]) {
       const heading = page.locator(".wikitext-view > h3");
       await expect(heading).not.toHaveAttribute("id");
       await expect(page.locator(".toc a")).toHaveCount(3);
+      const left = page.getByRole("link", { name: "https://a", exact: true });
+      const right = page.getByRole("link", { name: "https://b.org", exact: true });
+      await left.click();
+      await expect(page.locator(":target")).toHaveAttribute("id", "Heading");
+      await right.click();
+      await expect(page.locator(":target")).toHaveAttribute("id", "Body");
       await expect(page.locator("td")).toHaveText(["Cell", "https://example.org"]);
       await expect(page.locator("td a")).toHaveText(["Cell"]);
       await heading.locator("a").click();

@@ -4,6 +4,7 @@ import {
   SYNTAX_SCHEMA_VERSION,
   WikitextError,
   findNodeById,
+  flattenNodes,
   restoreWikitextSnapshot,
   serializeWikitextSnapshot,
 } from "react-wikitext/ast";
@@ -39,6 +40,21 @@ describe("document serialization", () => {
     expect(serialized.syntaxSchemaVersion).toBeUndefined();
     expect(restoreWikitextSnapshot(serialized).syntax).toBeUndefined();
   });
+
+  it.each(["[[Category:A|__TOC__]]", "[[File:A.png|alt=__TOC__]]"])(
+    "checks the optional hidden TOC marker in %s",
+    (source) => {
+      const snapshot = serializeWikitextSnapshot(parseWikitext(source));
+      const owner = flattenNodes(snapshot.ast).find(
+        (n) => n.type === "category" || n.type === "file",
+      )!;
+      expect(owner.hiddenToc).toBe(true);
+      Object.assign(owner, { hiddenToc: "true" });
+      expect(restoreError(snapshot).code).toBe("INVALID_DOCUMENT");
+      Reflect.deleteProperty(owner, "hiddenToc");
+      expect(restoreWikitextSnapshot(snapshot).ast).toEqual(snapshot.ast);
+    },
+  );
 
   it.each([true, false])("round-trips deeply nested HTML with retainSyntax=%s", (retainSyntax) => {
     const source = "<span>".repeat(900) + "x" + "</span>".repeat(900);
