@@ -14,7 +14,7 @@ description: 在服务端准备 wikitext 快照，并在客户端恢复和渲染
 | 客户端渲染源码   | 发送源码               | 根入口、解析器和 React | 文档较小、源码需要客户端交互   |
 | 服务端准备后渲染 | 解析、准备并序列化快照 | `/view` 与恢复函数     | 文档稳定或需要减少浏览器工作量 |
 
-服务端准备会把解析工作留在服务端；客户端收到的是含语义树、HAST 和来源数据的快照，因此其体积明显大于纯 HTML。较长内容应按页或按块传输，并将快照大小纳入预算。
+渲染快照包含语义树、HAST 和来源数据。评估首屏代价时，分别测量脚本、HTML 和快照的传输量及恢复耗时。跨章节的目录和引用需要整篇准备，直接拆分源码可能改变导航。
 
 ## 在服务端准备并传输快照
 
@@ -22,7 +22,7 @@ description: 在服务端准备 wikitext 快照，并在客户端恢复和渲染
 
 服务端解析源码，准备渲染快照并序列化为普通数据。客户端恢复快照后交给 `WikitextView` 渲染。
 
-```tsx
+```ts
 // lib/wikitext.ts
 import { createWikiparser } from "react-wikitext/parse";
 import { prepareWikitext, serializeWikitextRenderSnapshot } from "react-wikitext/hast";
@@ -50,13 +50,15 @@ export function Article({ payload }: { payload: unknown }) {
 }
 ```
 
-恢复会校验结构版本、根节点、HAST 结构和节点预算，并重新执行最终清洗。它适用于可信服务端或可信缓存生成的快照；不要把第三方 HAST 或任意用户数据直接交给视图。
+只恢复可信服务或缓存提供的快照。恢复失败时按[缓存失效规则](../project/status.mdx#结构版本)重新生成。
 
 ## 接入 Next.js App Router
 
-根入口与 `/view` 使用 React Context 和 Hook，只能从客户端组件使用。当前构建还会为根入口、`/view`、`/preview`、`/worker` 和 `/devtools` 产物添加 `"use client"` 指令；React Server Components 工程中，应将这些入口的导入放在客户端模块内。`/parse` 和 `/hast` 不加载 React，可以在服务端准备快照。
+在服务端模块中使用 `/parse` 与 `/hast` 准备快照，在客户端组件中导入 `WikitextView`。各子路径适用的环境见[入口总览](../api/index.mdx#入口与加载边界)。
 
 Server Component 传给客户端组件的属性会发送到浏览器。以下示例通过 `Article` 的 `payload` 属性传输完整快照，只适用于读者有权读取全部相关源码的页面。
+
+示例用 `@/` 指向项目根目录。请将 `@/lib/wiki` 替换为应用的数据模块，其中的 `loadPageSource(title: string): Promise<string>` 负责检查当前读者的权限并读取页面源码。
 
 ```tsx
 // app/wiki/[title]/page.tsx
@@ -75,13 +77,18 @@ export default async function Page({ params }: { params: Promise<{ title: string
 
 ## 在 Vite 或其他 SSR 框架中使用
 
-普通 SSR 沿用同一数据流：服务端发送序列化快照，客户端恢复相同快照。将 JSON 内嵌到 `<script>` 前先转义 `<`，防止 `</script>` 结束脚本元素：
+普通 SSR 也可通过 HTML 传递 `preparePayload` 的结果。用 `application/json` 保存数据，并转义 `<`，防止源码中的 `</script>` 提前结束元素。
 
 ```ts
-const payload = serializeWikitextRenderSnapshot(prepareWikitext(document));
-const serialized = JSON.stringify(payload).replace(/</gu, "\\u003c");
-const html = template.replace("__WIKITEXT__", serialized);
+import type { SerializedWikitextRenderSnapshot } from "react-wikitext/hast";
+
+export function snapshotScript(payload: SerializedWikitextRenderSnapshot) {
+  const json = JSON.stringify(payload).replace(/</gu, "\\u003c");
+  return `<script type="application/json" id="wiki-data">${json}</script>`;
+}
 ```
+
+在浏览器中读取 `document.getElementById("wiki-data")` 的 `textContent`，用 `JSON.parse` 还原数据，再传给 `Article`。若使用模板替换插入脚本，请用 `template.replace("__WIKITEXT__", () => snapshotScript(payload))`，避免源码中的 `$&` 等字符被当作替换指令。
 
 若需要搜索引擎直接读取正文，可以在服务端渲染 `WikitextView`。需要客户端 hydration 时，服务端和客户端必须使用同一份快照和相同的树结构。React 18/19 中使用 `renderToString` 生成带 hydration 标记的 HTML；`renderToStaticMarkup` 不带标记，只适合不需要客户端接管的静态输出。本库不硬依赖 `react-dom`，服务端渲染或 hydration 需要宿主自行安装与 React 同范围的版本。
 

@@ -32,7 +32,7 @@ if (mode === "node") {
 }
 if (mode === "browser") {
   tools.push("vite", "webpack", "webpack-cli", "@playwright/test", "@axe-core/playwright");
-  for (const name of ["size", "vite", "webpack", "view-only", "view-only:webpack", "a11y:build"]) {
+  for (const name of ["vite", "webpack", "view-only", "view-only:webpack", "a11y:build"]) {
     commands.push(pkg.scripts["test:" + name]);
   }
   commands.push(

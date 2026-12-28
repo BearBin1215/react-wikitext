@@ -16,9 +16,9 @@
 | 调整正文主题、专有界面或调试面板样式 | [样式归属](./rendering.md#样式归属) | [无障碍与键盘操作](../../tests/consumer/browser/a11y.spec.ts) |
 | 区分正文与皮肤差异，排查嵌入站点后的目录和表格问题 | [MediaWiki 皮肤与正文兼容性](./mediawiki-skins.md) | [站点预览小工具](../../tests/consumer/mediawiki-preview/README.md) |
 | 排查预览显示旧页面、Worker 消息错配或选中状态丢失 | [预览与验收台](./preview.md) | [预览调度用例](../../tests/preview/) |
-| 复现已确认的站点渲染偏差，查找修复验收条件 | [待对齐的 MediaWiki 渲染差异](./mediawiki-differences.md) | [站点录制环境](../../tests/fixtures/mediawiki/README.md)与文中的对照输入 |
-| 判断与站点的差异是否需要修正 | [MediaWiki 兼容范围](./roadmap.md#mediawiki-兼容范围) | [语法支持矩阵](../../website/docs/zh/guide/syntax-support.mdx) |
-| 选择验证方法或解释性能变化 | [验证方法](./verification.md) | [提交前检查](../../CONTRIBUTING.md#提交前检查) |
+| 复现已确认的站点渲染偏差，查找修复验收条件 | [MediaWiki 兼容范围与已知差异](./mediawiki-differences.md) | [站点录制环境](../../tests/fixtures/mediawiki/README.md)与文中的对照输入 |
+| 判断与站点的差异是否需要修正 | [MediaWiki 兼容范围](./mediawiki-differences.md#mediawiki-兼容范围) | [语法支持矩阵](../../website/docs/zh/guide/syntax-support.mdx)中的默认输出 |
+| 选择对照依据、复现异常或分析性能 | [验证方法](./verification.md) | [提交前检查](../../CONTRIBUTING.md#提交前检查)与[按需测量入口体积](./verification.md#按需测量入口体积) |
 | 调整包入口、兼容范围或发布版本 | [构建与发布](./release.md) | [产物消费测试](../../tests/consumer/) |
 
 ## 维护文档

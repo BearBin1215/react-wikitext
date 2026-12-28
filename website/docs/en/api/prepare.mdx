@@ -7,42 +7,20 @@ description: Semantic tree plugins, resolvers, security policy, heading anchors,
 
 `/hast` loads neither the parser nor React. It turns a parse snapshot into a sanitized render snapshot.
 
-```ts
-import {
-  prepareWikitext,
-  prepareWikitextAsync,
-  DEFAULT_PREPARE_POLICY,
-  DEFAULT_WIKITEXT_LABELS,
-  sanitizeHref,
-  sanitizeImageUrl,
-  sanitizedAttributesToProps,
-  serializeWikitextRenderSnapshot,
-  restoreWikitextRenderSnapshot,
-} from "react-wikitext/hast";
-```
-
 ## Basic usage
 
 ```ts
-const prepared = prepareWikitext(document, {
-  resolveLink: (request) => {
-    if (request.kind !== "internal") return undefined;
-    if (request.page === undefined && request.fragment !== undefined) return undefined;
-    const page = (request.page ?? request.target).replace(/^:/u, "");
-    const path = encodeURIComponent(page).replace(/%25(?=[0-9a-f]{2})/giu, "%");
-    const fragment = request.fragment ? `#${request.fragment}` : "";
-    return { href: `/wiki/${path}${fragment}` };
-  },
-  headingIdStrategy: "instance",
+import { parseWikitext } from "react-wikitext/parse";
+import { prepareWikitext } from "react-wikitext/hast";
+
+const parsed = parseWikitext("== Example ==\n[[Help]]");
+const prepared = prepareWikitext(parsed, {
+  toc: { minHeadings: 1 },
   labels: { toc: "Contents" },
 });
 ```
 
-```ts
-const prepared = await prepareWikitextAsync(document, {
-  rehypePlugins: [asyncPlugin],
-});
-```
+See [Links and images](../guide/links-and-images.mdx) to configure routing and media URLs. For async plugins, use [`prepareWikitextAsync`](../guide/usage.mdx#async-plugins).
 
 `prepareWikitext` accepts only a parse snapshot; passing a render snapshot throws `WikitextPrepareError("INVALID_DOCUMENT")` before any work starts.
 
@@ -91,14 +69,16 @@ interface WikitextTocOptions {
 | `handlers`          | HAST converters for custom semantic nodes                        |
 | `profile`           | Stage timing sink (`WikitextStageSink`); omitted means no timing |
 
-Plugin lists are structured arrays. Elements can be plugin functions or `[plugin, options]` tuples and run in order. The signature follows unified's `(tree, file)`, where `file` is a VFile.
+Register plugin factories or `[plugin, options]` tuples in execution order. Each factory receives options and returns a `(tree, file)` transformer. `wikitextPlugins` operate on the semantic tree and `rehypePlugins` on HAST. The `file` argument is a VFile.
 
 - The synchronous API throws `WikitextPrepareError` with `ASYNC_PLUGIN_IN_SYNC_PATH` when it sees an async plugin.
 - The async API supports async plugins; preparation must finish before React renders.
-- The prepared working tree still has fixed budgets: 50,000 nodes and depth 1,000. These cannot be changed through parse options.
 - Semantic plugins must provide a distinct node object for each position in the tree. Return an independent mutable copy when replacing the tree. Keep the `ast` of an existing snapshot read-only. Use `structuredClone(node)` to copy a subtree. An `origin` must refer to a valid span in the current source graph. Generated nodes can omit it. Shared nodes, cycles, and invalid origins raise `WikitextPrepareError` with code `PREPARE_FAILED` at the `wikitext` stage.
 - Preparation reassigns node IDs after semantic plugins run. Rebuild any saved `flattenNodes` results or ID indexes from the render snapshot’s `ast`.
-- A handler returning `undefined` falls back to the built-in rule; `null` explicitly drops the node.
+
+### Size limits
+
+The semantic working tree and the final HAST each allow up to 50,000 nodes and a depth of 1,000. Parse options cannot raise these limits. Table padding can add nodes. If the tree still exceeds the limit after omitting padding, preparation fails. Restoration also checks tree size. See [Serialization](./ast.mdx#serialization).
 
 ## Resolvers
 
@@ -167,7 +147,7 @@ interface WikitextResolvedImage {
 }
 ```
 
-- `null` and `undefined` both keep the placeholder; returning an object authorizes the resource. `resolveLink` and `resolveImage` share one nullability rule: `undefined` means no opinion and falls back to built-in behavior; `null` means explicitly nothing.
+- A `null` or `undefined` result from `resolveImage` keeps the placeholder. The view displays the image only when the returned resource has a valid `src`.
 - `src` allows only `http:` / `https:`; relative images are disabled by default.
 - Dimensions are clamped to 1–4096 and the final `<img>` always has `loading="lazy"`.
 - `context.document` is the original parse snapshot. `context.node` is the `file` node in the current working tree, `context.ast`.
@@ -207,17 +187,30 @@ Defaults:
 }
 ```
 
-- Shallow-merged with defaults.
-- Array fields are replaced wholesale; spread `DEFAULT_PREPARE_POLICY` to keep the defaults.
-- `class` is filtered by the `[A-Za-z0-9_-]` safe character set; there is no policy option to widen or narrow it.
-- `DEFAULT_PREPARE_POLICY` is frozen.
-- Invalid fields (policy field types, labels field types, `headingIdStrategy` values, `handlers` structure) throw `WikitextPrepareError("PREPARE_FAILED")` before any work starts.
-- The final HAST and restored snapshots share the same fixed budget (50,000 nodes, depth 1,000). Prepare fails when it is exceeded, so every snapshot the library produces can be restored.
+`policy` overrides fields in the read-only `DEFAULT_PREPARE_POLICY` exported by `/hast`. Arrays replace the entire default list. To block an additional tag, use `stripTags: [...DEFAULT_PREPARE_POLICY.stripTags, "video"]`. The `class` filter always enforces `[A-Za-z0-9_-]`.
+
+Invalid `policy`, `labels`, `handlers`, or `headingIdStrategy` values raise `WikitextPrepareError` with code `PREPARE_FAILED` before preparation starts.
 
 ## Labels and headings
 
-- `labels` are shallow-merged with defaults during preparation and written to `meta.labels`.
-- Default fields and reference error placeholders are listed in the [customization guide](../guide/customization.mdx#labels). Restoring an older render snapshot fills missing reference label fields with defaults.
+Preparation merges `labels` with `DEFAULT_WIKITEXT_LABELS` from `/hast` and stores the result in `meta.labels`. Reference errors substitute `{name}`, `{group}`, `{tag}`, and `{parameter}` as plain text. Compatible older snapshots use defaults for missing reference labels.
+
+| Field                                                | Default                                                                                               |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `templateNotExpanded` / `parserFunctionNotEvaluated` | `Template not expanded` / `Parser function not evaluated`                                             |
+| `filePlaceholder`                                    | `File`                                                                                                |
+| `reference` / `referenceError`                       | `Reference` / `Cite error`                                                                            |
+| `referenceMissingContent`                            | `No text was provided for reference "{name}".`                                                        |
+| `referenceDuplicateDefinition`                       | `Reference "{name}" is defined more than once with different content.`                                |
+| `referenceInvalidParameter`                          | `Invalid {tag} parameter: {parameter}.`                                                               |
+| `referenceEmpty` / `referenceNested`                 | `An unnamed reference must have content.` / `Nested <ref> or <references> tags are not allowed here.` |
+| `referenceGroupMismatch`                             | `Reference "{name}" belongs to a different group: "{group}".`                                         |
+| `referenceListUnused`                                | `Reference "{name}" is defined in the list but was not used before it.`                               |
+| `toc` / `tocHide` / `tocShow` / `tocToggle`          | `Contents` / `hide` / `show` / `Toggle table of contents`                                             |
+| `categories` / `unknownNode` / `redirectTo`          | `Categories` / `Unsupported node` / `Redirect to`                                                     |
+| `blockedLink` / `blockedHtml` / `renderFailed`       | `Blocked link` / `Blocked HTML` / `Render failed`                                                     |
+| `nestedTableUnsupported` / `pageDoesNotExist`        | `Nested table not supported` / `(page does not exist)`                                                |
+
 - `headingIdStrategy` controls how logical anchors map to DOM IDs. `headings` stores `nodeId`, `level`, `text`, and optional `id` for each [section heading](../guide/rendering.mdx#table-of-contents).
 - Anchor generation rules are in the [customization guide](../guide/customization.mdx#heading-anchors).
 
@@ -242,7 +235,7 @@ interface WikitextRenderSnapshot {
 
 ## handlers
 
-`handlers` convert custom semantic nodes to HAST; the full flow is in the [customization guide](../guide/customization.mdx#custom-semantic-nodes).
+`handlers` convert semantic nodes to HAST. See the [customization guide](../guide/customization.mdx#custom-semantic-nodes).
 
 ```ts
 type WikitextHastHandler<Node extends WikitextNode = WikitextNode> = (
@@ -265,7 +258,7 @@ Built-in keys infer their concrete node type from `WikitextNodeMap`; custom node
 - Resolvers, handlers, read-only `authorizedImages`, and `diagnostics`.
 - `reportDiagnostic`, `convert`, and `convertChildren`.
 
-Handlers take precedence over built-in conversion, so registering a built-in type such as `heading` overrides the default. Results still go through rehype plugins and final sanitization; final link/image attributes, image authorization, and the table of contents are decided by the finalize stage.
+A handler runs before built-in conversion. Return `undefined` to use the built-in rule or `null` to omit the node. Returned HAST still passes through rehype plugins and sanitization. Link, image authorization, and TOC policies apply to the final output.
 
 ## URL and attribute utilities
 

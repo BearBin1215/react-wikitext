@@ -119,11 +119,11 @@ interface WikitextParsedSnapshot {
 
 ## 自定义适配器
 
-接入其他解析器时从 [`/ast`](./ast.mdx) 导入 `createWikitextParser`。该入口无需加载内置解析器或 React。适配器形状、语法树要求与完整示例见[自定义解析器](../guide/custom-parser.mdx)；源码归一化、预算、校验、语义 AST、诊断与 `meta` 由工厂处理。
+从 [`/ast`](./ast.mdx) 导入 `createWikitextParser` 即可使用自定义适配器，无需加载内置解析器或 React。输入格式与完整示例见[自定义解析器](../guide/custom-parser.mdx)。
 
 `parser.extensionTags` 是供模板展开使用的可选只读标签名列表。内置解析器在创建时从 `config.ext` 读取并固定该列表。
 
-手写 `WikitextParser` 还需实现 `resolveOptions()`；由 `createWikitextParser` 创建的对象自动提供。
+直接实现 `WikitextParser` 时须提供 `resolveOptions()`。通过工厂创建的实例已包含该方法。
 
 ## 错误
 
@@ -147,6 +147,5 @@ class WikitextParseError extends WikitextError {
 ## 相关
 
 - 解析结果的查询、序列化与 AST 节点类型见 [`/ast`](./ast.mdx)。
-- 完整的 adapter 接入流程与语法树格式见[自定义解析器](../guide/custom-parser.mdx)。
 - 配置常量见 [`/configs`](./configs.mdx)。
-- 需要缓存，或需要避免阻塞主线程时，把解析放到 Worker 中执行，序列化后传回主线程。
+- [性能与预算](../guide/performance.mdx)说明缓存失效条件及如何在 Worker 中解析。

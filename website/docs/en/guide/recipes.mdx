@@ -5,8 +5,6 @@ description: Reusable examples for theme switching, template cards, a separate T
 
 # Integration Recipes
 
-These examples combine library features for existing applications: follow the host's theme, display unexpanded templates as cards, build a sidebar TOC from a render snapshot, and report render and prepare errors separately. For routes and media, see [Links and images](./links-and-images.mdx); for template evaluation, see [Template expansion](./templates.mdx).
-
 ## Follow the host theme
 
 Set `data-wikitext-theme="dark"` on an ancestor of the view to enable the built-in dark theme. To customize the colors, see [Styles](./customization.mdx#styles).
@@ -26,7 +24,7 @@ export function Article({ source, theme }: { source: string; theme: "light" | "d
 
 ## Template card
 
-A semantic component can change the appearance of an unexpanded template. `WikitextFragment` renders parameter nodes from the same view snapshot. It must receive the original node objects from the current document and run inside the `WikitextView` context.
+The component shows the template name inline and a parameter list for a block template. For example, when `{{Echo|[[A|Note]]}}` occupies its own line, `WikitextFragment` reuses the prepared `<li>` elements and preserves the link in the argument.
 
 ```tsx
 import { Wikitext } from "react-wikitext";
@@ -34,10 +32,16 @@ import { WikitextFragment, type WikitextTemplateComponentProps } from "react-wik
 import "react-wikitext/styles.css";
 
 function TemplateCard({ displayName, node }: WikitextTemplateComponentProps) {
+  if (!node.block) return <span className="template-name">{displayName}</span>;
+
   return (
     <aside className="template-card">
       <strong>{displayName}</strong>
-      <WikitextFragment nodes={node.children} mode="block" />
+      {node.children.length > 0 && (
+        <ul>
+          <WikitextFragment nodes={node.children} />
+        </ul>
+      )}
     </aside>
   );
 }
@@ -58,10 +62,10 @@ Use [`/expand`](./templates.mdx) when you need evaluated template results. Compo
 
 ## Build a sidebar TOC from a render snapshot
 
-Preparation writes headings into the render snapshot. Use `headings` to build application navigation with the same anchor strategy as the view:
+Setting `toc: false` hides the inline TOC and keeps `headings` in the render snapshot. This sidebar lists all sections. The application decides when to display it. The sidebar sits outside the view, so both use the same instance prefix.
 
 ```tsx
-import { useMemo } from "react";
+import { useId, useMemo } from "react";
 import { createWikiparser } from "react-wikitext/parse";
 import { prepareWikitext } from "react-wikitext/hast";
 import { WikitextView } from "react-wikitext/view";
@@ -70,10 +74,8 @@ import "react-wikitext/styles.css";
 const parser = createWikiparser();
 
 export function Article({ source }: { source: string }) {
-  const prepared = useMemo(
-    () => prepareWikitext(parser.parse(source), { headingIdStrategy: "mediawiki", toc: false }),
-    [source],
-  );
+  const prefix = "article-" + useId().replace(/[^A-Za-z0-9_-]/gu, "") + "-";
+  const prepared = useMemo(() => prepareWikitext(parser.parse(source), { toc: false }), [source]);
 
   return (
     <div className="article-layout">
@@ -81,56 +83,50 @@ export function Article({ source }: { source: string }) {
         <ol>
           {prepared.headings.map((heading) => (
             <li key={heading.nodeId} data-level={heading.level}>
-              {heading.id ? <a href={`#${heading.id}`}>{heading.text}</a> : heading.text}
+              {heading.id ? (
+                <a href={"#" + encodeURIComponent(prefix + heading.id)}>{heading.text}</a>
+              ) : (
+                heading.text
+              )}
             </li>
           ))}
         </ol>
       </nav>
-      <WikitextView className="wikitext-theme" snapshot={prepared} lang="en" />
+      <WikitextView className="wikitext-theme" snapshot={prepared} idPrefix={prefix} lang="en" />
     </div>
   );
 }
 ```
 
-- `mediawiki` uses bare anchors and suits a single view. Use the default `instance` strategy for multiple views to avoid id conflicts.
-- With `instance`, generate fragment links through `useWikitextIds().toHref()` to match the view's prefix.
-- The example sets `toc: false` to disable the inline table of contents. Omit that option to keep both.
+The example uses the default `instance` strategy. `heading.id` excludes the prefix. Encode the fragment after adding the prefix so a literal `%41` in a heading does not become `A` in the browser. See [`idPrefix`](../api/view.mdx#wikitextview) for allowed characters and length.
 
 ## Report render and prepare errors separately
 
-The view reports individual top-level block failures through `onRenderError`. Parse and prepare failures happen before view rendering and must be caught at the call site:
+Catch preparation errors at the call site. During client rendering, `onRenderError` reports failures for individual top-level blocks.
 
 ```tsx
 import type { WikitextParsedSnapshot } from "react-wikitext/ast";
-import type { WikitextPrepareOptions } from "react-wikitext/hast";
 import { prepareWikitext, WikitextPrepareError } from "react-wikitext/hast";
 import { WikitextView } from "react-wikitext/view";
 
-function renderPrepared(document: WikitextParsedSnapshot, prepareOptions: WikitextPrepareOptions) {
+export function renderArticle(parsed: WikitextParsedSnapshot) {
   try {
+    const snapshot = prepareWikitext(parsed);
     return (
       <WikitextView
-        className="wikitext-theme"
-        snapshot={prepareWikitext(document, prepareOptions)}
+        snapshot={snapshot}
+        onRenderError={(error, { node }) => {
+          console.error("render", node.id, node.type, error.message);
+        }}
       />
     );
   } catch (error) {
     if (error instanceof WikitextPrepareError) {
-      report(error.code, error.stage, error.cause);
+      console.error(error.code, error.stage);
     }
     throw error;
   }
 }
-```
-
-```tsx
-<Wikitext
-  className="wikitext-theme"
-  source={source}
-  onRenderError={(error, { node }) => {
-    report("render", error, { nodeId: node.id, nodeType: node.type });
-  }}
-/>
 ```
 
 `labels.renderFailed` controls the block-failure placeholder title. See [Errors and diagnostics](../api/errors.mdx) for error classes, stages, and diagnostic fields.

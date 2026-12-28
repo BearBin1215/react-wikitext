@@ -14,7 +14,7 @@ import { WikitextView } from "react-wikitext/view";
 源码到快照的解析与准备方式见 [React 组件](./react.mdx) 和 [`/hast`](./prepare.mdx)。
 
 :::warning 警告
-视图组件只能在客户端组件中运行；`/view` 的产物顶部带有 `"use client"` 指令。完整边界与 SSR 用法见[服务端与框架](../guide/server-rendering.mdx)。
+在使用 React Server Components 的框架中，请从客户端组件引入 `/view`。传统 SSR 可在服务端直接渲染 `WikitextView`，详见[服务端与框架](../guide/server-rendering.mdx)。
 :::
 
 ## WikitextView
@@ -48,9 +48,14 @@ import { WikitextView } from "react-wikitext/view";
 ## WikitextFragment
 
 ```tsx
-import { WikitextFragment } from "react-wikitext/view";
+import { getTemplateParameters } from "react-wikitext/query";
+import { WikitextFragment, type WikitextTemplateComponentProps } from "react-wikitext/view";
 
-<WikitextFragment nodes={node.children} mode="block" />;
+export function TemplatePreview({ node, displayName }: WikitextTemplateComponentProps) {
+  const [first] = getTemplateParameters(node);
+  if (!node.block || !first) return <span>{displayName}</span>;
+  return <WikitextFragment nodes={first.node.children} mode="block" />;
+}
 ```
 
 | 属性        | 说明                           |
@@ -61,7 +66,7 @@ import { WikitextFragment } from "react-wikitext/view";
 
 - 必须在 `<WikitextView>` 的 Context 内使用，否则抛错。
 - `nodes` 必须是当前视图渲染文档中的**同一批节点对象**；仅 id 相同并不够。
-- 只渲染能在准备结果 HAST 索引中找到的节点，适合模板参数、文件说明与 `ref` 内容。
+- 仅渲染已有 HAST 的节点。上例用 `first.node.children` 显示块级模板的第一个参数值。行内模板默认只准备占位内容，因此回退到模板名。
 - inline 模式无 `className` 时不额外包裹 DOM；有 `className` 时使用 `<span>`；block 模式使用 `wikitext-fragment` 容器。
 - 同一视图内重复渲染同一节点会产生重复内容与重复标题 id。
 
@@ -133,9 +138,7 @@ interface WikitextSemanticComponentProps<Node extends WikitextNode> {
 
 画廊外层可由 `semanticComponents.extension` 接管，`name` 为 `"gallery"`。`semanticComponents.file` 替换单个文件条目的外层结构。只需替换图片时使用 `components.img`。保留传入的 `children` 可继续展示默认的图片或占位及图注。
 
-### 自定义模板卡片
-
-完整示例见[样式与组件定制](../guide/customization.mdx#语义组件)与[常用配方](../guide/recipes.mdx#模板卡片)。
+如需显示未展开模板的参数，请参阅[模板卡片](../guide/recipes.mdx#模板卡片)。
 
 ### 自定义链接
 

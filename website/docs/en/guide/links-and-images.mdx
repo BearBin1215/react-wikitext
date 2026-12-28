@@ -5,7 +5,7 @@ description: Connect wiki links to application routes and provide validated medi
 
 # Links and Images
 
-This page shows how to map internal wiki links to your application routes and supply image URLs for file nodes. The parser identifies content; your application decides routes, CDN addresses, and whether resources exist.
+Use `resolveLink` for page routes and `resolveImage` for authorized image URLs. The library validates the returned addresses.
 
 ## Map wiki links to application routes
 
@@ -136,11 +136,11 @@ Gallery images have no link by default. Only an authorized image with a usable `
 
 The following rules apply to `[[File:…]]`.
 
-- An explicit `caption=` takes precedence over an unnamed caption. Block files (thumbnails, framed files, or files with horizontal alignment) use `figure` and `figcaption`. Inline files use `span` and hide the caption, while still using it for `alt` and `title`.
+- An explicit `caption=` takes precedence over an unnamed caption. Inline files hide the caption but can use it for `alt` and `title`.
 - For authorized images, an empty `link=` disables navigation. URLs and protocol-relative addresses are external links. Valid internal titles go to `resolveLink`. Without `link=`, the image links to its description page only when the resolver supplies a URL for `File:{name}`. File placeholders also use the description page URL.
 - Links and template placeholders inside captions render recursively. `class=` adds classes; title text uses MediaWiki-style normalization.
 
-See [Files and images](./rendering.mdx#files-and-images) for file parameters and media DOM rules, and [Component overrides](./customization.mdx#component-overrides) to replace link or file components.
+See [Files and images](./rendering.mdx#files-and-images) for the rendered file structure, and [Component overrides](./customization.mdx#component-overrides) to replace link or file components.
 
 ## Related APIs and trust boundaries
 

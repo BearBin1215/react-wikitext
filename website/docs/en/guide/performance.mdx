@@ -21,31 +21,29 @@ The default pipeline parses and prepares synchronously. Measure parsing, prepara
 
 - [Parse options](../api/parse.mdx#parse-options) limit normalized source length, node counts, and depth for syntax and semantic trees. Check effective values with `parser.resolveOptions(options)`. Oversized source raises `SOURCE_TOO_LONG`. Oversized trees raise `SOURCE_TOO_COMPLEX`.
 - [Template expansion](../api/expand.mdx#options) separately limits evaluation depth, invocations, templates, and expanded length. Call recognition and final parsing each apply the parse limits independently.
-- Preparation allows 50,000 nodes and 1,000 levels each for the semantic working tree and HAST. Exceeding either limit fails preparation even if you raise the parse budgets. Table filler cells have [separate fallback rules](./rendering.mdx#syntax-output).
+- [Preparation limits](../api/prepare.mdx#size-limits) are independent of parse options. Wide tables may [omit filler cells](./rendering.mdx#tables) to stay within the limit.
 
 ## Avoid repeated parsing and preparation
 
-- Keep `parseOptions` and `prepareOptions` outside the root component, or stabilize their references with `useMemo`. Inline `parseOptions` makes `Wikitext` parse on every render; inline `prepareOptions` at least repeats preparation.
-- Reuse a parser after creating it. Create a new parser when the site configuration changes. The shared default parser is created lazily on the first parse.
-- Reuse the render snapshot when only components or styles change.
-- Use `/view` for clients that only display snapshots, keeping the parser out of the client bundle.
+Define static `parseOptions` and `prepareOptions` outside the component or keep their references stable with `useMemo`. `Wikitext` parses again when the source, parser, or `parseOptions` changes. A change to `prepareOptions` alone can reuse the parse result. A change to components or styles alone can reuse the render snapshot.
 
 ## Caching
 
-Cache keys must cover the inputs that affect output:
+Isolate caches by source read permissions. Include the package version and [applicable schema versions](../api/ast.mdx#version-constants) in every key, along with the inputs for each stage.
 
-| Cached result   | Key must include                                                                                  |
-| --------------- | ------------------------------------------------------------------------------------------------- |
-| Parse snapshot  | Source, `parser.key`, and the result of `parser.resolveOptions(options)`                          |
-| Render snapshot | Parse snapshot key, resolvers, plugins, `policy`, `labels`, heading strategy, `toc`, and handlers |
+| Cached result                 | Inputs affecting the result                                                                                                                              |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Parse snapshot                | Source or a unique key for its revision, `parser.key`, and the result of `parser.resolveOptions(options)`                                                |
+| Parse snapshot with expansion | Parse inputs, page identity and revision, template source and revision, expansion options, and resource limits                                           |
+| Render snapshot               | Corresponding parse snapshot key, resolvers and authorization data, plugins and their order, `handlers`, `policy`, `labels`, heading strategy, and `toc` |
 
-The built-in parser’s `key` includes its name, version, and a site configuration identifier. If a custom parser recognizes different syntax depending on its configuration, pass a stable identifier for that configuration and parser version to `createWikitextParser(adapter, { key })`.
+The built-in parser key includes its name, version, and site configuration identifier. For a custom parser, distinguish versions and configurations with `createWikitextParser(adapter, { key })`. Assign stable versions to plugins, callbacks, and their data. When image permissions change, prepare a new snapshot even if the callback reference stays the same.
 
-Include the package version and [applicable schema versions](../project/status.mdx#schema-versions) in every key. Assign stable version identifiers to callbacks, plugins, and template data. Avoid serializing functions. Isolate caches by read permissions and restore only [trusted snapshots](./security.mdx#serialized-snapshots).
+The [compiler cache](../api/expand.mdx#caching-and-scheduling) reuses template source and compiled programs. An application caching entire snapshots must also check the template versions and permissions before reusing a result. Restore only [trusted snapshots](./security.mdx#serialized-snapshots).
 
 ## Move CPU-intensive work to a Worker
 
-The library does not create Workers. `/worker` provides a handler and message protocol; the host owns the thread, bundling, and script URL. Parse snapshots are plain data and can be structured-cloned back to the main thread:
+This example runs only parsing in a Worker. Messages carry source text or a serialized parse snapshot. To schedule editor previews, cancel requests, and receive render snapshots, use the [preview API](../api/preview.mdx) and [Worker protocol](../api/worker.mdx).
 
 ```ts
 // worker.ts
@@ -63,11 +61,14 @@ self.onmessage = (event: MessageEvent<string>) => {
 import { restoreWikitextSnapshot } from "react-wikitext/ast";
 import { prepareWikitext } from "react-wikitext/hast";
 
-const document = restoreWikitextSnapshot(payload);
-const prepared = prepareWikitext(document);
+const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+worker.onmessage = ({ data }) => {
+  const parsed = restoreWikitextSnapshot(data);
+  console.log(prepareWikitext(parsed).headings);
+  worker.terminate();
+};
+worker.postMessage("== Example ==");
 ```
-
-Preparation can also run in the Worker and return a render snapshot; React rendering stays on the main thread. Restoration validates structural versions, so a cache entry's presence alone does not establish cross-version compatibility. Cache parse snapshots to avoid repeated work for the same source.
 
 ## Reduce browser dependencies
 
@@ -87,7 +88,7 @@ See [Entry points](../api/index.mdx#public-subpaths) for React and parser depend
 
 ## Handle long documents
 
-- Dense source around 100 KB may block the main thread. Consider parsing in a Worker or splitting requests by page.
+- Measure parsing, preparation, snapshot transfer, and rendering on the target device. Inputs of equal length can contain very different numbers of cells, links, or template calls. Move parsing or preparation to a Worker if it delays input.
 - The library provides no virtual list; the host handles pagination, collapsing, or segmented rendering.
 - Error boundaries isolate failed blocks but do not reduce the total rendering cost.
 - The table of contents, references, and categories are document-level structures and require preparation of the whole document.

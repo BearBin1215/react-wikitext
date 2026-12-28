@@ -8,7 +8,7 @@ description: 在客户端将 wikitext 源码直接渲染为 React 内容，并�
 根入口的 `Wikitext` 适合在客户端直接渲染 wikitext 源码，并提供解析、准备和渲染失败回调。若宿主已准备好渲染快照，可使用不加载解析器的 [`/view`](./view.mdx)。
 
 :::warning 警告
-组件只能在客户端组件中运行；根入口的产物顶部带有 `"use client"` 指令。完整边界与 SSR 用法见[服务端与框架](../guide/server-rendering.mdx)。
+在使用 React Server Components 的框架中，请从客户端组件引入根入口。若希望将解析保留在服务端，请参阅[服务端与框架](../guide/server-rendering.mdx)。
 :::
 
 ## Wikitext
@@ -17,7 +17,7 @@ description: 在客户端将 wikitext 源码直接渲染为 React 内容，并�
 import { Wikitext } from "react-wikitext";
 import "react-wikitext/styles.css";
 
-<Wikitext className="wikitext-theme" source={source} lang="zh-CN" />;
+<Wikitext className="wikitext-theme" source="== 示例 ==" lang="zh-CN" />;
 ```
 
 源码组件在内部完成解析、准备与渲染，只支持同步管线。
@@ -51,7 +51,7 @@ interface WikitextProps extends Omit<WikitextViewProps, "snapshot"> {
 
 ### 行为
 
-- 解析与准备分别用 `useMemo` 缓存，依赖为 `[parser, source, parseOptions]` 与 `[parsed, prepareOptions]`；只改 `prepareOptions` 会复用上一次的解析结果。
+- 仅更改 `prepareOptions` 时，组件可以复用上次解析的结果。频繁渲染时，请保持解析器和选项对象的引用稳定，详见[性能与预算](../guide/performance.mdx)。
 - 每次渲染传入新的选项对象会导致对应阶段重新执行；请固定引用。
 - 插件与解析回调必须是纯函数；异步插件会抛 `ASYNC_PLUGIN_IN_SYNC_PATH`。
 - `parseWikitext` 在首次解析时创建共享解析器。不需要解析器时使用 `/view`。

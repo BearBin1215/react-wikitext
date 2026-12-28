@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { gzipSync } from "node:zlib";
 
 const pages = ["index.html", "components.html", "layers.html", "parse.html", "worker.html"];
 
@@ -20,19 +19,12 @@ export function checkBuild(dist, bundler, expectedPages = pages) {
     `${bundler} did not bundle the stylesheet entry`,
   );
 
-  let jsBytes = 0;
-  let gzipBytes = 0;
   for (const file of jsAssets) {
-    const content = readFileSync(new URL(file, assets));
     assert.doesNotMatch(
-      content.toString("utf8"),
+      readFileSync(new URL(file, assets), "utf8"),
       /from\s+["']react["']|require\(["']react["']\)/u,
       `${bundler} left React unbundled in ${file}`,
     );
-    jsBytes += content.length;
-    gzipBytes += gzipSync(content).length;
   }
-  const report = { bundler, pages: expectedPages, jsAssets, cssAssets, jsBytes, gzipBytes };
-  console.log(JSON.stringify(report, null, 2));
-  return report;
+  return { jsAssets, cssAssets };
 }

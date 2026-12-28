@@ -21,31 +21,29 @@ description: 按解析、准备和视图渲染阶段设置预算、缓存和线�
 
 - [解析选项](../api/parse.mdx#解析选项)限制归一化后的源码长度、语法树与语义树的节点数和深度。用 `parser.resolveOptions(options)` 查看生效值。源码过长会抛出 `SOURCE_TOO_LONG`，树超限会抛出 `SOURCE_TOO_COMPLEX`。
 - [模板展开](../api/expand.mdx#编译选项)另行限制求值深度、调用次数、模板数量和展开长度。调用识别与最终正文分别检查解析预算。
-- 准备阶段对语义工作树与 HAST 分别设置 50,000 个节点、1,000 层的固定上限。即使提高解析预算，超出这些限制仍会导致准备失败。表格的空填充格有[单独的降级规则](./rendering.mdx#语法输出)。
+- [准备阶段的规模限制](../api/prepare.mdx#规模限制)独立于解析选项。宽表可能触发[省略补位单元格](./rendering.mdx#表格)的降级行为。
 
 ## 避免重复解析和准备
 
-- 在根组件中把 `parseOptions` 和 `prepareOptions` 放在组件外，或用 `useMemo` 固定引用。内联 `parseOptions` 会使 `Wikitext` 每次渲染重新解析；内联 `prepareOptions` 至少会使其重新准备。
-- parser 创建后复用；更换站点配置时再创建新的 parser。默认共享 parser 在首次解析时懒创建。
-- 只调整组件或样式时，复用渲染快照，不必重新准备。
-- 若客户端只展示快照，使用 `/view` 可避免将解析器打入客户端 bundle。
+将固定的 `parseOptions` 和 `prepareOptions` 定义在组件外，或用 `useMemo` 保持引用稳定。`Wikitext` 在源码、解析器或 `parseOptions` 变化时重新解析。只改变 `prepareOptions` 时可复用解析结果。只调整组件或样式时可复用渲染快照。
 
 ## 缓存
 
-缓存键需要覆盖影响结果的输入：
+按源码读取权限隔离缓存。每个键都应包含包版本和[适用的结构版本](../api/ast.mdx#版本常量)，并按阶段包含以下输入。
 
-| 缓存内容 | 键至少包含                                                              |
-| -------- | ----------------------------------------------------------------------- |
-| 解析快照 | 源码、`parser.key` 和 `parser.resolveOptions(options)` 的结果           |
-| 渲染快照 | 解析快照键、回调、插件、`policy`、`labels`、标题策略、`toc` 和 handlers |
+| 缓存内容             | 影响结果的输入                                                                                   |
+| -------------------- | ------------------------------------------------------------------------------------------------ |
+| 解析快照             | 源码或唯一标识该版源码的键、`parser.key`、`parser.resolveOptions(options)` 的结果                |
+| 启用展开后的解析快照 | 解析输入、页面标识和版本、模板来源及版本、展开选项与资源限制                                     |
+| 渲染快照             | 对应的解析快照键、回调及其授权数据、插件与顺序、`handlers`、`policy`、`labels`、标题策略与 `toc` |
 
-内置解析器的 `key` 包含解析器名称、版本和站点配置标识。自定义解析器若依据其他配置改变语法识别结果，请在 `createWikitextParser(adapter, { key })` 中传入区分这些配置和版本的稳定标识。
+内置解析器的 `key` 包含名称、版本和站点配置标识。自定义解析器可通过 `createWikitextParser(adapter, { key })` 区分配置和版本。为插件、回调及其依赖的数据分配稳定的版本标识。即使函数引用未变，图片授权变化后也应重新准备。
 
-所有缓存键均应包含包版本和[对应的结构版本](../project/status.mdx#结构版本)。为回调、插件和模板数据指定稳定的版本标识，避免直接序列化函数。按读取权限隔离缓存，仅恢复[可信来源的快照](./security.mdx#序列化快照)。
+[编译器内部缓存](../api/expand.mdx#缓存与调度)可复用模板源码和编译程序。应用缓存整份快照时，须另行确认所用的模板版本和权限仍然有效，并只恢复[可信来源的快照](./security.mdx#序列化快照)。
 
 ## 把 CPU 密集型工作移到 Worker
 
-库不会创建 Worker；`/worker` 提供 handler 和消息协议，线程、构建方式及脚本 URL 由宿主负责。解析快照是普通数据，可以结构化克隆传回主线程：
+以下示例仅在 Worker 中解析，消息内容为源码或序列化的解析快照。若需调度编辑器预览、取消任务并返回渲染快照，请使用[预览接口](../api/preview.mdx)与 [Worker 协议](../api/worker.mdx)。
 
 ```ts
 // worker.ts
@@ -63,15 +61,18 @@ self.onmessage = (event: MessageEvent<string>) => {
 import { restoreWikitextSnapshot } from "react-wikitext/ast";
 import { prepareWikitext } from "react-wikitext/hast";
 
-const document = restoreWikitextSnapshot(payload);
-const prepared = prepareWikitext(document);
+const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+worker.onmessage = ({ data }) => {
+  const parsed = restoreWikitextSnapshot(data);
+  console.log(prepareWikitext(parsed).headings);
+  worker.terminate();
+};
+worker.postMessage("== Example ==");
 ```
-
-准备阶段也可以放在 Worker，并传回渲染快照；React 渲染仍须在主线程。恢复函数会校验结构版本，不应仅凭缓存条目存在就接受跨版本快照。重复发送相同源码时，缓存解析快照可减少重复计算。
 
 ## 缩小浏览器加载范围
 
-若只展示服务端或构建阶段生成的快照，可以动态加载 `/view` 和 `/hast`，而不加载 parser：
+若只展示服务端或构建阶段生成的快照，可以动态加载 `/view` 和 `/hast`，无需加载解析器：
 
 ```tsx
 async function loadViewer() {
@@ -87,7 +88,7 @@ async function loadViewer() {
 
 ## 处理长文档
 
-- 约 100 KB 的高密度源码可能阻塞主线程；可优先放到 Worker 解析，或按页面拆分请求。
+- 在目标设备上分别测量解析、准备、快照传输和渲染耗时。相同长度的源码可能包含数量悬殊的表格单元格、链接或模板调用。若解析或准备影响输入响应，可将相应阶段移至 Worker。
 - 库不提供虚拟列表；长页面由宿主分页、折叠或分段渲染。
 - 错误边界只隔离失败块，不会减少整体渲染成本。
 - 目录、引用和分类是文档级结构，需要准备完整文档后才能生成。
@@ -95,5 +96,5 @@ async function loadViewer() {
 ## 相关
 
 - [服务端与框架](./server-rendering.mdx)：服务端准备和客户端恢复。
-- [模板展开](./templates.mdx)：provider 获取、批量处理和编译回退。
+- [模板展开](./templates.mdx)：模板读取、批量处理和编译回退。
 - [Worker API](../api/worker.mdx)：handler 与消息协议。

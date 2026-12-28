@@ -14,7 +14,7 @@ This page explains how to move parsing and preparation out of the browser and pa
 | Render source on the client | Send source                             | Root entry, parser, and React    | Small documents or interactive source |
 | Prepare on the server       | Parse, prepare, and serialize snapshots | `/view` and restoration function | Stable documents or less browser work |
 
-Server preparation keeps parsing on the server. The client receives a snapshot containing the semantic tree, HAST, and source data, so the payload is noticeably larger than plain HTML. Transfer long content by page or block and include snapshot size in your budget.
+Render snapshots contain the semantic tree, HAST, and source data. Measure the transfer sizes of scripts, HTML, and snapshots separately, along with restoration time. Preparing sections independently can change navigation when references or a table of contents span sections.
 
 ## Prepare and transfer a snapshot
 
@@ -22,7 +22,7 @@ Clients can read page and template sources in the snapshot. Check the [recipient
 
 Parse the source on the server, prepare a render snapshot, and serialize it as plain data. The client restores it for `WikitextView`.
 
-```tsx
+```ts
 // lib/wikitext.ts
 import { createWikiparser } from "react-wikitext/parse";
 import { prepareWikitext, serializeWikitextRenderSnapshot } from "react-wikitext/hast";
@@ -50,13 +50,15 @@ export function Article({ payload }: { payload: unknown }) {
 }
 ```
 
-Restoration validates structural versions, the root node, HAST structure, and node budgets, and reruns final sanitization. Use snapshots from a trusted server or cache; do not pass third-party HAST or arbitrary user data directly to the view.
+Restore snapshots only from trusted services or caches. If restoration fails, [rebuild the affected result](../project/status.mdx#schema-versions).
 
 ## Next.js App Router
 
-The root entry and `/view` use React Context and hooks and require a Client Component boundary. The current build also marks the root, `/view`, `/preview`, `/worker`, and `/devtools` entries with `"use client"`. Keep their imports in client modules when using React Server Components. `/parse` and `/hast` do not load React and can prepare snapshots on the server.
+Prepare the snapshot with `/parse` and `/hast` in a server module. Import `WikitextView` in a Client Component. See [Entry points](../api/index.mdx#combinations-and-loading-boundaries) for the environment of each subpath.
 
 Props passed from a Server Component to a Client Component reach the browser. The `payload` prop on `Article` below includes the full snapshot. Use this pattern only when readers may access all source text in the snapshot.
+
+Here `@/` points to the project root. Replace `@/lib/wiki` with your data module. Its `loadPageSource(title: string): Promise<string>` checks the current reader’s access and retrieves the page source.
 
 ```tsx
 // app/wiki/[title]/page.tsx
@@ -75,13 +77,18 @@ Import `react-wikitext/styles.css` once in the root layout. Server Components ca
 
 ## Vite and other SSR frameworks
 
-Use the same data flow for ordinary SSR: serialize the snapshot on the server and restore the same snapshot on the client. Escape `<` before embedding JSON inside a `<script>` element so `</script>` cannot close it early:
+In traditional SSR, embed the result of `preparePayload` in HTML as `application/json`. Escape `<` so that `</script>` in the source cannot end the element early.
 
 ```ts
-const payload = serializeWikitextRenderSnapshot(prepareWikitext(document));
-const serialized = JSON.stringify(payload).replace(/</gu, "\\u003c");
-const html = template.replace("__WIKITEXT__", serialized);
+import type { SerializedWikitextRenderSnapshot } from "react-wikitext/hast";
+
+export function snapshotScript(payload: SerializedWikitextRenderSnapshot) {
+  const json = JSON.stringify(payload).replace(/</gu, "\\u003c");
+  return `<script type="application/json" id="wiki-data">${json}</script>`;
+}
 ```
+
+In the browser, read `textContent` from `document.getElementById("wiki-data")`, parse it with `JSON.parse`, and pass the result to `Article`. If inserting the script into a template, use `template.replace("__WIKITEXT__", () => snapshotScript(payload))` so text such as `$&` remains literal.
 
 If search engines must read the article directly, render `WikitextView` on the server too. For hydration, both sides must use the same snapshot and tree structure. In React 18/19, use `renderToString` to produce HTML with hydration markers. `renderToStaticMarkup` omits those markers and is suitable only for static output without client takeover. The library does not require `react-dom`; install a version matching the supported React range when using server rendering or hydration.
 

@@ -1,39 +1,32 @@
 ---
 title: 展开 /expand
-description: createWikitextCompiler 的选项、模板 provider、编译结果、缓存、预算与错误。
+description: createWikitextCompiler 的选项、模板提供方、编译结果、缓存、预算与错误。
 ---
 
 # 展开 `/expand`
 
-此入口提供模板展开编译器与 provider 类型，适用于在解析前处理应用提供的模板源码。编译结果中的 `snapshot` 是解析快照，可继续交给 `/hast`；编译器不加载默认解析器或 React，必须由宿主注入 parser。它只求值受支持的纯 wikitext 子集，未支持函数、Lua 与 modifier 在 `failureMode: "preserve"` 下保留原文并产生 `partial` 状态。
-
-```ts
-import {
-  createWikitextCompiler,
-  createTemplateTableProvider,
-  WikitextExpandError,
-} from "react-wikitext/expand";
-```
+编译器按需读取模板，展开受支持的调用，再用宿主传入的解析器生成解析快照。`/expand` 不加载默认解析器或 React。语法范围与回退示例见[模板展开](../guide/templates.mdx)。
 
 ## 基本用法
 
 ```ts
+import { createTemplateTableProvider, createWikitextCompiler } from "react-wikitext/expand";
+import { createWikiparser } from "react-wikitext/parse";
+
 const provider = createTemplateTableProvider({
   key: "offline:demo",
   revision: "templates-v1",
   templates: { "Template:Echo": "{{{1}}}" },
 });
-
-const compiler = createWikitextCompiler({ parser, provider });
-
+const compiler = createWikitextCompiler({ parser: createWikiparser(), provider });
 const compilation = await compiler.compile(
-  { key: "page:demo", revision: "edit-42", text: source },
-  { pageName: "Demo", signal, failureMode: "preserve" },
+  { key: "page:demo", revision: "edit-42", text: "{{Echo|Hello}}" },
+  { pageName: "Demo" },
 );
-const snapshot = prepareWikitext(compilation.snapshot);
+console.log(compilation.status, compilation.snapshot);
 ```
 
-`createWikitextCompiler` 返回 `WikitextCompiler`；实例配置固定，更换 parser 或 provider 需要创建新实例。
+`createWikitextCompiler` 返回 `WikitextCompiler`。更换解析器或模板提供方时，请创建新的编译器实例。
 
 ```ts
 interface WikitextCompiler {
@@ -48,6 +41,10 @@ interface WikitextCompiler {
 ```
 
 ## 编译选项
+
+`compile(input, options)` 接收 `{ key, revision, text }`。`key` 和 `revision` 都是非空字符串，两者共同标识一份原文。即使只改变换行符，也应更新 `revision`，否则可能复用旧正文。`pageName` 默认为 `input.key`。若键为内部编号，请显式传入页面标题。
+
+`retainSyntax` 决定结果快照是否保留语法树。调用选项中的 `retainSyntax` 优先于 `parseOptions.retainSyntax`。
 
 ```ts
 interface WikitextCompilerOptions {
@@ -96,42 +93,44 @@ interface WikitextCompileCallOptions {
 
 页面调用识别失败、硬资源超限、取消或解析器不兼容时，编译始终失败。
 
-## 模板 provider
+## 模板提供方
 
 ```ts
 interface WikitextTemplateProvider {
   readonly key: string;
-  open(context: WikitextProviderContext): WikitextTemplateSnapshot | Promise<WikitextTemplateSnapshot>;
+  open(
+    context: WikitextProviderContext,
+  ): WikitextTemplateSnapshot | Promise<WikitextTemplateSnapshot>;
 }
 
 interface WikitextTemplateSnapshot {
   readonly key: string;
   readonly revision: string;
-  get(title: string, request: WikitextTemplateRequest):
-    | WikitextTemplateSource
-    | null
-    | undefined
-    | Promise<WikitextTemplateSource | null | undefined>;
-  getMany?(titles: readonly string[], requests: readonly WikitextTemplateRequest[]):
-    | ReadonlyMap<string, WikitextTemplateSource | null>
-    | Readonly<Record<string, WikitextTemplateSource | null>>
-    | Promise</* 同上 */>;
-  release?(): void | Promise<void>;
+  readonly get: WikitextTemplateGetter;
+  readonly getMany?: WikitextTemplateBatchGetter;
+  readonly release?: () => void | Promise<void>;
 }
 ```
+
+`get(title, request)` 返回 `{ title, source, revision? }` 或 `null`。可选的 `getMany(titles, requests)` 返回以标题为键的 `Map` 或对象，每个标题都须有对应结果。两者均可返回 Promise。快照的 `key` 须区分站点与授权范围。
 
 - 一次编译固定使用同一个快照；编辑期间模板更新不会把两个版本混入一个结果。
 - 同一快照对同一标题必须返回稳定内容；内容变化必须更换 `revision`。
 - `null` 表示明确不存在；`undefined`、类型不符或抛出异常都按获取失败处理（`TEMPLATE_RESOLVE_FAILED`）。
 - `createTemplateTableProvider` 在构造时校验并复制一次，后续编译复用；更新表要构造新版本。
-- 远程 provider 负责鉴权、重定向、站点数据、限流与 I/O；库不猜测站点 URL。
+- 远程模板提供方负责鉴权、重定向、站点数据、限流与 I/O；库不猜测站点 URL。
 - `open` 的信号仅用于打开快照。读取模板时使用 `get` 或 `getMany` 收到的 `request.signal`。
-- 快照在编译和共享读取结束后通过 `release` 释放。取消编译时无需等待异步释放完成。`dispose` 不销毁宿主提供的 provider。
+- 快照在编译和共享读取结束后通过 `release` 释放。取消编译时无需等待异步释放完成。`dispose` 不销毁宿主提供的模板提供方。
 
 ## 编译结果
 
 ```ts
-import { COMPILATION_SCHEMA_VERSION } from "react-wikitext/ast";
+import {
+  COMPILATION_SCHEMA_VERSION,
+  type WikitextParsedSnapshot,
+  type WikitextCompilationDependency,
+  type WikitextCompilationStats,
+} from "react-wikitext/ast";
 
 type WikitextCompilationStatus = "complete" | "partial" | "fallback";
 
@@ -160,15 +159,21 @@ interface WikitextCompilation {
 `snapshot.graph.invocations` 中的每条记录都保留了调用的 `sourceId`、`start` 和 `end`。如果展开在确定动态目标之前停止，`invocation.name` 可能是空字符串。`outputs` 按顺序列出实际出现在结果中的区间，包括保留的原文与零宽输出。未用于输出的调用没有对应区间。使用 `/query` 的 `getSpanText(snapshot.graph, invocation)` 即可按这三个字段读取完整的调用原文。
 
 ```ts
+import type { WikitextParsedSnapshot } from "react-wikitext/ast";
 import { locateRenderedNode, findRenderedNodes, getSourcePosition } from "react-wikitext/query";
 
-const located = locateRenderedNode(snapshot, nodeId); // 默认投影到页面原文
-const nodes = findRenderedNodes(snapshot, {
-  sourceId: snapshot.activeSourceId,
-  start: 0,
-  end: 10,
-});
-const position = getSourcePosition(snapshot.graph, span);
+export function inspect(snapshot: WikitextParsedSnapshot, nodeId: string) {
+  const span = {
+    sourceId: snapshot.activeSourceId,
+    start: 0,
+    end: Math.min(10, snapshot.source.length),
+  };
+  return {
+    located: locateRenderedNode(snapshot, nodeId),
+    nodes: findRenderedNodes(snapshot, span),
+    position: getSourcePosition(snapshot.graph, span),
+  };
+}
 ```
 
 - `exact` 表示边界可以精确对应。完整的 CRLF 可映射到一个 LF，单独选择其中一个字符没有精确对应。
@@ -208,6 +213,6 @@ const position = getSourcePosition(snapshot.graph, span);
 
 ## 相关
 
-- [模板展开](../guide/templates.mdx)：provider 用法与失败回退。
+- [模板展开](../guide/templates.mdx)：模板提供方用法与失败回退。
 - [实时预览 `/preview`](./preview.mdx)：防抖与取消。
 - [Worker `/worker`](./worker.mdx)：在 Worker 内执行编译。

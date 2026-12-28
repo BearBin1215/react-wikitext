@@ -5,8 +5,6 @@ description: Use diagnostics, rendering options, and minimal examples to investi
 
 # Troubleshooting
 
-This page groups content, runtime, and build problems by symptom and provides diagnostic signals and checks. First distinguish placeholders and degraded output from failed calls, then narrow the cause by diagnostic stage and error code.
-
 ## Triage
 
 1. Use the placeholder text to distinguish unevaluated calls, blocked content, and unknown structures. Check `labels` if the host customizes this text.
@@ -20,7 +18,7 @@ If you are unsure whether a placeholder is expected, compare it with the [defaul
 | Symptom                                        | Cause                                                                             | Fix                                                                                                                                      |
 | ---------------------------------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | Template area shows a placeholder              | The default pipeline does not evaluate templates                                  | Use [`/expand`](./templates.mdx), or override `semanticComponents.template`                                                              |
-| Parser function shows a placeholder            | Same; not evaluated by default                                                    | Supported pure wikitext functions work through `/expand`; others stay placeholders                                                       |
+| Parser function shows a placeholder            | The default pipeline leaves parser functions unevaluated                          | Supported pure wikitext functions work through `/expand`; others stay placeholders                                                       |
 | Image slot shows a placeholder plus caption    | No `resolveImage`, or it returned `null` / `undefined`                            | The placeholder is `labels.filePlaceholder` plus the file name; return a validated `src`; enable `allowRelativeImages` for relative URLs |
 | Links to other pages are not clickable         | Default output is non-navigable text                                              | Return `href` from `resolveLink`                                                                                                         |
 | External links become plain text               | Protocol is not allowlisted                                                       | Use `http:`, `https:`, or `mailto:`                                                                                                      |
@@ -33,19 +31,17 @@ If you are unsure whether a placeholder is expected, compare it with the [defaul
 | Categories are missing from the body           | They are collected into the footer                                                | Expected; label text comes from `labels.categories`                                                                                      |
 | Heading anchors collide                        | Multiple instances use bare anchors or the same prefix                            | Use the default `instance` strategy. If you set `idPrefix`, use a different value for each instance                                      |
 
-See [Syntax support](./syntax-support.mdx) for the full default output.
-
 ## Runtime and build
 
-| Symptom                                                 | Cause                                                                          | Fix                                                                                                        |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `ASYNC_PLUGIN_IN_SYNC_PATH`                             | An async plugin ran on the sync path                                           | Call `prepareWikitextAsync` outside the component and pass the result to `WikitextView`                    |
-| Parsing or preparation runs on every render             | The component creates new options objects on each render                       | Keep `parseOptions` stable to reuse the parse result. Also stabilize `prepareOptions` to reuse preparation |
-| `Cannot find module 'react-wikitext/styles.css'`        | CSS not handled by the bundler, or the build lacks `dist/styles.css`           | Let the bundler handle package CSS; confirm resolution to `dist/styles.css`                                |
-| Next.js Server Component throws a `createContext` error | A React entry was called from the server in an environment with RSC boundaries | Confirm the build ships `"use client"`; use [server preparation](./server-rendering.mdx) on the server     |
-| Hydration mismatch or drifting anchors                  | Server and client trees, snapshots, or instance prefixes differ                | Match the inputs and component tree on both sides. If you set `idPrefix`, check that the values match      |
-| `INVALID_DOCUMENT`                                      | Wrong snapshot type, missing fields, or an incompatible schema version         | Pass the parse snapshot to `prepareWikitext` and the resulting render snapshot to `WikitextView`           |
-| CJS environment fails to load                           | Runtime too old, or bundler ignores `exports`                                  | Use Node `^22.13` or `>=24.11` and a bundler that supports conditional exports                             |
+| Symptom                                                 | Cause                                                                          | Fix                                                                                                                                    |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `ASYNC_PLUGIN_IN_SYNC_PATH`                             | An async plugin ran on the sync path                                           | Call `prepareWikitextAsync` outside the component and pass the result to `WikitextView`                                                |
+| Parsing or preparation runs on every render             | The component creates new options objects on each render                       | Keep `parseOptions` stable to reuse the parse result. Also stabilize `prepareOptions` to reuse preparation                             |
+| `Cannot find module 'react-wikitext/styles.css'`        | CSS not handled by the bundler, or the build lacks `dist/styles.css`           | Let the bundler handle package CSS; confirm resolution to `dist/styles.css`                                                            |
+| Next.js Server Component throws a `createContext` error | A React entry was called from the server in an environment with RSC boundaries | Confirm the build ships `"use client"`; use [server preparation](./server-rendering.mdx) on the server                                 |
+| Hydration mismatch or drifting anchors                  | Server and client trees, snapshots, or instance prefixes differ                | Match the inputs and component tree on both sides. If you set `idPrefix`, check that the values match                                  |
+| `INVALID_DOCUMENT`                                      | Wrong snapshot type, missing fields, or an incompatible schema version         | Pass a parse snapshot to `prepareWikitext` and a render snapshot to `WikitextView`. Rebuild incompatible cached snapshots from source. |
+| CJS environment fails to load                           | Runtime too old, or bundler ignores `exports`                                  | Use Node `^22.13` or `>=24.11` and a bundler that supports conditional exports                                                         |
 
 ## Reading diagnostics
 
@@ -63,13 +59,4 @@ for (const diagnostic of prepared.diagnostics) {
 - `<Wikitext>` exposes diagnostics through `onPrepared`; the explicit pipeline reads `prepared.diagnostics` directly.
 - Check the render snapshot’s `meta` for the effective `policy`, `labels`, `headingIdStrategy`, authorized images, and parse budgets (`limits`).
 
-## Still stuck
-
-When reporting, include:
-
-- The smallest wikitext source and `pageName`.
-- Entry, parse options, and prepare options (redacted if needed).
-- Library version, `parserVersion`, React, and bundler versions.
-- `snapshot.diagnostics` plus the error `code`, `stage`, and `cause`.
-
-More channels are listed in [Contributing and feedback](../project/contributing.mdx).
+If the problem persists, follow the checklist in [Contributing and feedback](../project/contributing.mdx) to submit a minimal reproduction.

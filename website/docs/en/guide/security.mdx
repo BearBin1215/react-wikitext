@@ -42,7 +42,7 @@ Unauthorized images are removed. Their `alt` text, if present, is preserved and 
 
 `/expand` processes template source returned by the host provider and the supported pure wikitext subset. It does not execute Lua, `#invoke`, or embedded HTML scripts. Expanded source still passes through semantic normalization, HAST conversion, and final sanitization. The host manages template service permissions and data provenance.
 
-### Error isolation
+## Error isolation
 
 Views use an error boundary for each top-level block, allowing other blocks to remain visible when one fails. Failure placeholders include the node type and source snippet and report through `onRenderError`. Parse and preparation errors occur before the view renders and must be caught by the caller.
 
@@ -56,13 +56,15 @@ Resolvers return ordinary data. The library validates URLs and image authorizati
 
 ### Routing and media addresses
 
-Generate page URLs from trusted mappings or validated titles. Do not insert unchecked user input into positions that could produce a `javascript:` URL. When using a remote image CDN, explicitly allow its hosts in CSP's `img-src` directive.
+Generate page URLs from trusted mappings or validated titles. Do not insert unchecked user input into positions that could produce a `javascript:` URL.
 
 ### Serialized snapshots
 
 `serializeWikitextRenderSnapshot` produces plain data. `restoreWikitextRenderSnapshot` validates structural versions, snapshot shape, and node budgets, then re-sanitizes. Restore only snapshots from a trusted server or cache. Do not pass arbitrary third-party HAST directly to `WikitextView`.
 
 Before sending a snapshot, check that the recipient may read the full page and template sources. Both parsed and render snapshots retain the source graph. Text hidden by `<noinclude>` in a template can still appear in the serialized data after sanitization. If readers may only see the rendered content, render the permitted output on the server and keep the full snapshot there. Partition shared caches by read permissions as well.
+
+If client rendering fails, the [error placeholder](../api/view.mdx#render-errors) may show a source excerpt. Redact private data before sending diagnostics or errors to a logging service.
 
 ### Changing sanitization policy
 
@@ -74,15 +76,6 @@ The defaults target untrusted source. Expanding `extraTags` or reducing `stripTa
 - Inline styles retain only allowlisted declarations, such as color, font, alignment, size, border, and spacing. Declarations containing `url()`, `expression()`, `var()`, `@import`, or `!important` are dropped in full and produce `STYLE_DECLARATION_DROPPED` diagnostics.
 - If a strict CSP forbids inline styles, those declarations will not apply, but they will not execute scripts. The host owns CSP rules for external fonts and styles.
 - For remote images authorized by `resolveImage`, `img-src` must allow the returned URL's host.
-
-## Checklist
-
-- [ ] Set the correct `lang` and `dir` on the container, and load images only when needed.
-- [ ] Review component overrides, handlers, and plugins as trusted code.
-- [ ] Check resolver destinations, permissions, and CSP hosts.
-- [ ] Restore serialized snapshots only from trusted sources.
-- [ ] Send snapshots only to users who can read the full page and template sources.
-- [ ] Keep the default policy for untrusted input; do not loosen sanitization for styling.
 
 ## Related
 

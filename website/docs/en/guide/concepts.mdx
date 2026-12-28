@@ -33,17 +33,13 @@ Use either `/parse` or `/expand` to obtain a parse snapshot. After expansion, pa
 - `meta` records the effective policy, labels, heading strategy, and authorized images.
 - `WikitextView` accepts only a render snapshot, never source text.
 
-Queries must use the right snapshot: do not look up ids from a render snapshot in the original parse snapshot.
+For example, inserting a node at the start of a paragraph can change the IDs of later nodes. Look up selections from the view in the render snapshot’s `ast`. Use source ranges to match nodes across trees.
 
 ## When to reuse snapshots
 
 When links, images, labels, or plugins change, reuse the parse snapshot and prepare it again. When only presentation components change, reuse the render snapshot. See [Caching](./performance.mdx#caching) for invalidation rules.
 
 Both snapshots contain a [source graph](../api/ast.mdx#source-graph) for mapping ranges between original input, normalized text, and expanded content. Generated nodes may have no source location. You can serialize snapshots for a Worker or a network transfer. Recipients can read the page and template sources, so check [read permissions](./security.mdx#serialized-snapshots) before sending a snapshot.
-
-## Entry boundaries
-
-In React Server Components projects, use the root entry, `/view`, `/preview`, and `/devtools` in client components and `/worker` in Worker scripts. These entries carry a `"use client"` directive. For server or build-time work, `/parse`, `/expand`, and `/hast` run without React. See [Entry points](../api/index.mdx#public-subpaths) for each entry’s dependencies.
 
 ## Next steps
 

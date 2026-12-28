@@ -45,17 +45,9 @@ export default function Demo() {
 
 默认配置会为示例中的标题生成目录；`javascript:` 地址显示为可读文本，`<script>` 内容按纯文本转义；表格正常渲染，`<chem>` 等未专门支持的扩展标签显示为源码卡片，分类汇总到文末底栏。
 
-## 语法输出
+## 表格
 
-常见构造的默认处理方式如下。逐条状态、属性规则和降级条件见[支持矩阵](./syntax-support.mdx)：
-
-| 构造                       | 默认行为                                                                           | 详见                                          |
-| -------------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------- |
-| 段落、行内格式、标题       | 一个空行即可分段。标题输出 `<h1>`–`<h6>`                                           | [文本与块](./syntax-support.mdx#文本与块)     |
-| 列表与定义列表             | `*` / `#` 生成嵌套列表，`;` / `:` 生成定义列表                                     | [列表与表格](./syntax-support.mdx#列表与表格) |
-| 表格                       | `wikitable` 套用 MediaWiki 1.43 外观；普通表格保持浏览器默认，移动端可横向滚动     | [列表与表格](./syntax-support.mdx#列表与表格) |
-| 内部链接、外部链接与裸外链 | 页内片段默认可跳转，跨页链接需提供地址。外链校验协议，`javascript:` 显示为可读文本 | [链接与图片](./links-and-images.mdx)          |
-| 模板、解析器函数与参数     | 不求值，输出占位；`/expand` 可展开受支持的子集                                     | [模板与函数](./syntax-support.mdx#模板与函数) |
+启用内置主题后，`wikitable` 表格采用 MediaWiki 1.43 风格，普通表格保留浏览器默认外观。宽表可横向滚动。标记与属性的支持范围见[列表与表格](./syntax-support.mdx#列表与表格)。
 
 在表格起始标记 `{|` 前加 `:` 可缩进整张表格。`:{|` 和 `: {|` 都缩进一层，`::{|` 缩进两层。`*` 和 `#` 不能用于缩进表格。
 
@@ -67,7 +59,7 @@ export default function Demo() {
 
 ## 文件与图片
 
-文件节点默认输出占位结构：
+未提供图片地址时，文件节点显示占位内容：
 
 ```html
 <figure class="wikitext-file wikitext-file--placeholder mw-default-size" typeof="mw:File/Thumb">
@@ -77,10 +69,8 @@ export default function Demo() {
 ```
 
 - 缩略图、framed 与带水平对齐的文件用块级 `<figure>`；普通行内文件用 `<span>`，即使单独成行也不会升级为块级。缩略图默认右浮动（RTL 左浮动），`mw-halign-*` 可覆盖。
-- 行内文件不显示说明文字；块级始终输出 `figcaption`（可为空）。说明文字来自真实子树，内部链接与模板占位会递归渲染。
-- `[[File:…]]` 省略 `link=` 时，若 `resolveLink` 返回 `File:{name}` 的地址，图片会包在 `a.mw-file-description` 中。显式留空 `link=` 可关闭已授权图片的链接。
-- `resolveImage` 返回的 `src` 通过校验后，文件才会显示为 `<img loading="lazy" decoding="async">`。默认允许 `http:` 和 `https:`，相对地址需要启用 `allowRelativeImages`。宽高限制在 1–4096。
-- 库不访问 `upload.wikimedia.org` 或任何图片地址。
+- 行内文件不显示说明文字；块级始终输出 `figcaption`（可为空）。说明保留内链和模板占位。
+- `resolveImage` 返回的 `src` 通过校验后，图片输出为 `<img loading="lazy" decoding="async">`。链接到文件说明页时，图片外层使用 `a.mw-file-description`。地址、授权和 `link=` 规则见[链接与图片](./links-and-images.mdx#控制文件说明和链接)。
 
 `<gallery>` 使用本库的画廊布局。每个文件输出一个 `<figure>`，默认显示文件名，图片获准后显示 `<img>`。`<figcaption>` 保留图注中的内链和文字格式。非文件页面在段落中显示内链和说明。详见[画廊与图注](./links-and-images.mdx#画廊与图注)。
 
@@ -140,7 +130,7 @@ export default function Demo() {
 - 分类区带 `role="navigation"` 与可见的分类标签；表格 `<th>` 默认带 `scope="col"`。
 - 图片的 `alt` 依次取 `resolveImage` 的 `alt`、`alt=` 参数与说明文字；都不存在时使用文件名。
 - 部分提示（被拦截的 HTML、降级表格、重定向）使用 `role="note"` 的文本。
-- 库不管理焦点，也不提供跳过正文的链接或实时区域。多实例页面可用默认的 `instance` 策略隔离锚点。
+- 客户端块级渲染失败时，占位使用 `role="alert"`。焦点管理及跳过正文的链接由宿主提供。
 - 没有经过屏幕阅读器测试或无障碍合规认证；宿主应按目标标准自行验证。
 
 ## 与 MediaWiki 的差异

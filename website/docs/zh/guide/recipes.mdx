@@ -1,11 +1,9 @@
 ---
-title: 常见集成配方
+title: 集成示例
 description: 通过可复用示例实现主题切换、模板卡片、独立目录与渲染错误上报。
 ---
 
-# 常见集成配方
-
-本页收录适合嵌入现有应用的组合示例：主题跟随宿主状态、把未展开模板显示为卡片、从渲染快照生成侧栏目录，以及分别上报渲染和准备错误。站内路由与媒体接入见[链接与图片](./links-and-images.mdx)，模板求值见[模板展开](./templates.mdx)。
+# 集成示例
 
 ## 让主题跟随宿主状态
 
@@ -26,7 +24,7 @@ export function Article({ source, theme }: { source: string; theme: "light" | "d
 
 ## 模板卡片
 
-未展开的模板可以通过语义组件替换外观。`WikitextFragment` 从同一份视图快照渲染参数节点；它必须接收当前文档中的原始节点对象，并在 `WikitextView` 的 Context 内运行。
+以下组件为行内调用显示模板名，为独占一行的块级调用显示参数列表。例如，将 `{{Echo|[[A|说明]]}}` 单独放在一行时，`WikitextFragment` 会复用快照中的 `<li>`，保留参数里的链接。
 
 ```tsx
 import { Wikitext } from "react-wikitext";
@@ -34,10 +32,16 @@ import { WikitextFragment, type WikitextTemplateComponentProps } from "react-wik
 import "react-wikitext/styles.css";
 
 function TemplateCard({ displayName, node }: WikitextTemplateComponentProps) {
+  if (!node.block) return <span className="template-name">{displayName}</span>;
+
   return (
     <aside className="template-card">
       <strong>{displayName}</strong>
-      <WikitextFragment nodes={node.children} mode="block" />
+      {node.children.length > 0 && (
+        <ul>
+          <WikitextFragment nodes={node.children} />
+        </ul>
+      )}
     </aside>
   );
 }
@@ -58,10 +62,10 @@ export function Article({ source }: { source: string }) {
 
 ## 从渲染快照生成侧栏目录
 
-准备阶段会把标题信息写入渲染快照。用 `headings` 建立应用自己的目录，并与视图使用一致的标题锚点策略：
+`toc: false` 关闭正文目录，渲染快照仍保留 `headings`。以下侧栏列出全部章节，显示条件由应用决定。侧栏位于视图外，因此应为两者指定相同的实例前缀。
 
 ```tsx
-import { useMemo } from "react";
+import { useId, useMemo } from "react";
 import { createWikiparser } from "react-wikitext/parse";
 import { prepareWikitext } from "react-wikitext/hast";
 import { WikitextView } from "react-wikitext/view";
@@ -70,10 +74,8 @@ import "react-wikitext/styles.css";
 const parser = createWikiparser();
 
 export function Article({ source }: { source: string }) {
-  const prepared = useMemo(
-    () => prepareWikitext(parser.parse(source), { headingIdStrategy: "mediawiki", toc: false }),
-    [source],
-  );
+  const prefix = "article-" + useId().replace(/[^A-Za-z0-9_-]/gu, "") + "-";
+  const prepared = useMemo(() => prepareWikitext(parser.parse(source), { toc: false }), [source]);
 
   return (
     <div className="article-layout">
@@ -81,56 +83,50 @@ export function Article({ source }: { source: string }) {
         <ol>
           {prepared.headings.map((heading) => (
             <li key={heading.nodeId} data-level={heading.level}>
-              {heading.id ? <a href={`#${heading.id}`}>{heading.text}</a> : heading.text}
+              {heading.id ? (
+                <a href={"#" + encodeURIComponent(prefix + heading.id)}>{heading.text}</a>
+              ) : (
+                heading.text
+              )}
             </li>
           ))}
         </ol>
       </nav>
-      <WikitextView className="wikitext-theme" snapshot={prepared} lang="zh-CN" />
+      <WikitextView className="wikitext-theme" snapshot={prepared} idPrefix={prefix} lang="zh-CN" />
     </div>
   );
 }
 ```
 
-- `mediawiki` 策略生成裸锚点，适合单实例页面；多实例页面使用默认的 `instance` 策略，避免 id 冲突。
-- 若应用仍使用 `instance` 策略，应通过 `useWikitextIds().toHref()` 生成与视图前缀一致的片段链接。
-- 示例通过 `toc: false` 关闭正文中的自动目录。移除此选项即可保留正文目录。
+示例沿用默认的 `instance` 策略。`heading.id` 是不含前缀的标识符。拼接前缀后再编码 URL 片段，可避免浏览器将标题中的字面 `%41` 解析成 `A`。前缀的字符与长度限制见 [`idPrefix`](../api/view.mdx#wikitextview)。
 
 ## 分别上报渲染和准备错误
 
-视图通过 `onRenderError` 上报单个顶层块的渲染失败；解析和准备错误发生在视图渲染之前，需要在调用处捕获：
+在调用处捕获准备错误。客户端渲染期间，`onRenderError` 单独报告发生错误的顶层块。
 
 ```tsx
 import type { WikitextParsedSnapshot } from "react-wikitext/ast";
-import type { WikitextPrepareOptions } from "react-wikitext/hast";
 import { prepareWikitext, WikitextPrepareError } from "react-wikitext/hast";
 import { WikitextView } from "react-wikitext/view";
 
-function renderPrepared(document: WikitextParsedSnapshot, prepareOptions: WikitextPrepareOptions) {
+export function renderArticle(parsed: WikitextParsedSnapshot) {
   try {
+    const snapshot = prepareWikitext(parsed);
     return (
       <WikitextView
-        className="wikitext-theme"
-        snapshot={prepareWikitext(document, prepareOptions)}
+        snapshot={snapshot}
+        onRenderError={(error, { node }) => {
+          console.error("render", node.id, node.type, error.message);
+        }}
       />
     );
   } catch (error) {
     if (error instanceof WikitextPrepareError) {
-      report(error.code, error.stage, error.cause);
+      console.error(error.code, error.stage);
     }
     throw error;
   }
 }
-```
-
-```tsx
-<Wikitext
-  className="wikitext-theme"
-  source={source}
-  onRenderError={(error, { node }) => {
-    report("render", error, { nodeId: node.id, nodeType: node.type });
-  }}
-/>
 ```
 
 `labels.renderFailed` 控制块级失败占位的标题；错误类、阶段和诊断字段见[错误与诊断](../api/errors.mdx)。

@@ -31,9 +31,9 @@ const provider = createTemplateTableProvider({
 });
 const compiler = createWikitextCompiler({ parser, provider });
 
-export async function renderArticle(source: string) {
+export async function renderArticle(source: string, revision: string) {
   const compilation = await compiler.compile(
-    { key: "page:example", revision: "edit-1", text: source },
+    { key: "page:example", revision, text: source },
     { pageName: "Example" },
   );
   const prepared = prepareWikitext(compilation.snapshot);
@@ -41,7 +41,7 @@ export async function renderArticle(source: string) {
 }
 ```
 
-The compiler has already reparsed the expanded source into an ordinary parse snapshot; do not call the parser again. The result also contains `status`, `dependencies`, and `stats` for cache invalidation and observation.
+Here `key` identifies one page. Pass a new `revision` whenever the text changes. Change both `key` and `pageName` when switching pages. `compilation.snapshot` already contains the parsed result of expansion.
 
 ## Supply offline content with a template table
 
@@ -49,38 +49,38 @@ Template-table keys must match the normalized request title exactly, including c
 
 Write template names without URL encoding. `{{A%20B}}` and `{{A%23B}}` remain literal text and trigger no template requests. Dynamic names are validated as a whole after evaluation. A `|` in the result cannot introduce an argument.
 
-The provider validates and copies the table when created. To update template data, create a provider with a new revision rather than mutating the existing table. An empty string is a valid template and expands to nothing.
+The provider validates and copies the table on creation. When templates change, give the table a new `revision` and recreate the provider and compiler. An empty string is a valid template and expands to nothing.
 
 A provider may have no template source and still handle pure wikitext functions such as `#if`. Calls without template source retain their original text and record `TEMPLATE_NOT_FOUND` by default. Setting `failureMode: "throw"` makes them throw instead.
 
 ## Fetch templates from an application service
 
-Fetch dynamic content through a custom provider. `open()` fixes the revision for a compilation. Forward the request's `AbortSignal` to network requests so compilation cancellation can stop fetching:
+`open()` fixes a template revision for each compilation. This example assumes the server reads public templates at the requested `revision` and returns 404 for missing titles. If access rights affect the result, include the authorization scope in `key`. Pass `request.signal` to allow cancellation of pending reads.
 
 ```ts
 import type { WikitextTemplateProvider } from "react-wikitext/expand";
 
-const provider: WikitextTemplateProvider = {
-  key: "site:example",
-  open() {
-    const revision = contentRevision;
-    return {
-      key: "site:example",
-      revision,
-      async get(title, request) {
-        const response = await fetch(`/api/templates/${encodeURIComponent(title)}`, {
-          signal: request.signal,
-        });
-        if (response.status === 404) return null;
-        if (!response.ok) throw new Error(`Template fetch failed: ${response.status}`);
-        return { title, source: await response.text() };
-      },
-      release() {
-        // Release connections or authentication resources used by this compilation.
-      },
-    };
-  },
-};
+export function remoteTemplates(revision: string): WikitextTemplateProvider {
+  const key = "site:example:public";
+  return {
+    key,
+    open() {
+      return {
+        key,
+        revision,
+        async get(title, request) {
+          const query = new URLSearchParams({ title, revision });
+          const response = await fetch(`/api/templates?${query}`, {
+            signal: request.signal ?? null,
+          });
+          if (response.status === 404) return null;
+          if (!response.ok) throw new Error(`Template fetch failed: ${response.status}`);
+          return { title, source: await response.text() };
+        },
+      };
+    },
+  };
+}
 ```
 
 - A provider can implement `getMany` for batch reads. Results are matched by title and need not follow request order; omitting a requested title is a fetch failure.
@@ -118,10 +118,10 @@ With the default `failureMode: "preserve"`, recognized calls that cannot be eval
 - With the built-in parser, `#titleparts` decodes character references, removes the fragment, and normalizes the title using the site configuration. With the default configuration, `{{#titleparts:foo_bar/baz#part|1}}` returns `Foo bar`. Invalid titles pass through unchanged. Custom parsers split the supplied text directly. Both paths split at most 25 parts, leaving any remaining slashes in the last part.
 - Template and function output retains implicit newlines. String lengths and slicing use Unicode code points; source offsets still use UTF-16.
 
-By default, the compiler preserves missing template calls and records a diagnostic. It skips templates in unselected branches. If the expanded page fails to parse, the compiler tries the original page and returns `fallback` on success. See the [`/expand` API](../api/expand.mdx) for parse budgets, hard limits, and caching.
+If the expanded page fails to parse, the compiler tries the original page and returns `fallback` on success. See the [`/expand` API](../api/expand.mdx) for parse budgets, hard limits, and caching.
 
 ## Related
 
-- [Rendering behavior](./rendering.mdx#syntax-output): placeholders for unexpanded templates and functions.
+- [Syntax support](./syntax-support.mdx#templates-and-functions): placeholders for unexpanded templates and functions.
 - [Security model](./security.mdx#template-expansion-remains-untrusted): trust boundaries for template source and compilation results.
 - [Expansion `/expand`](../api/expand.mdx): full options, provider protocol, caches, source graph, and errors.

@@ -5,6 +5,8 @@ export default defineConfig({
   root: fileURLToPath(new URL(".", import.meta.url)),
   base: "./",
   build: {
+    reportCompressedSize: false,
+    chunkSizeWarningLimit: Infinity,
     outDir: "dist",
     emptyOutDir: true,
     minify: true,

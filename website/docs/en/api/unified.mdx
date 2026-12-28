@@ -17,12 +17,18 @@ import { createWikitextProcessor } from "react-wikitext/unified";
 
 const processor = createWikitextProcessor({
   parser: createWikiparser(),
-  wikitextPlugins: [semanticPlugin],
-  rehypePlugins: [rehypePlugin],
+  rehypePlugins: [
+    () => (tree) => {
+      for (const child of tree.children) {
+        if (child.type === "element" && child.tagName === "p") {
+          child.properties.className = ["article-paragraph"];
+        }
+      }
+    },
+  ],
 });
 
-const prepared = processor.runSync(source);
-const asyncPrepared = await processor.run(source);
+const prepared = processor.runSync("[[Example]]");
 ```
 
 Both `run` and `runSync` return a sanitized and finalized `WikitextRenderSnapshot`, just like `prepareWikitext`. Each run creates a fresh `VFile` shared by the semantic and HAST stages. The file starts with `file.value` set to the parse snapshot’s `source` and `file.path` set to `meta.pageName` when present.
@@ -47,7 +53,7 @@ interface WikitextProcessorOptions extends Omit<
 }
 ```
 
-Plugin tree parameters can be typed as semantic `WikitextRoot` and HAST `Root`. `/unified` also exports `WikitextTreePlugin` and `WikitextTreeTransformer`. Apart from `parser` and `parseOptions`, all fields match the [`prepareWikitext`](./prepare.mdx) options: resolvers, `policy`, `labels`, `headingIdStrategy`, `toc`, and `handlers`. `toc` appears only in preparation options; there is no separate finalization override.
+Plugin tree parameters can be typed as semantic `WikitextRoot` and HAST `Root`. `/unified` also exports `WikitextTreePlugin` and `WikitextTreeTransformer`. Apart from `parser` and `parseOptions`, all fields match the [`prepareWikitext`](./prepare.mdx) options: resolvers, `policy`, `labels`, `headingIdStrategy`, `toc`, and `handlers`.
 
 - The parser must be supplied explicitly; `/unified` never loads the built-in parser implicitly.
 - Options are validated at creation time; invalid values throw `WikitextPrepareError("PREPARE_FAILED")` immediately.
@@ -76,11 +82,18 @@ If a plugin returns a promise during `runSync`, the processor throws `ASYNC_PLUG
 ## Reading snapshots inside plugins
 
 ```ts
-import { getWikitextSnapshot } from "react-wikitext/unified";
+import { createWikiparser } from "react-wikitext/parse";
+import { createWikitextProcessor, getWikitextSnapshot } from "react-wikitext/unified";
+
+const processor = createWikitextProcessor({
+  parser: createWikiparser(),
+  parseOptions: { pageName: "Demo" },
+});
 
 processor.useWikitext(() => (_tree, file) => {
   console.log(getWikitextSnapshot(file)?.meta.pageName);
 });
+processor.runSync("[[Example]]");
 ```
 
 - `getWikitextSnapshot(file)` returns the parse snapshot for this run. Treat it as read-only.

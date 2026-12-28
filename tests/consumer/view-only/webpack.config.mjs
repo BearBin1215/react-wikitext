@@ -3,6 +3,7 @@ import { ConsumerPagesPlugin } from "../webpack/pages.mjs";
 
 export default {
   mode: "production",
+  performance: false,
   devtool: false,
   target: "web",
   context: fileURLToPath(new URL(".", import.meta.url)),

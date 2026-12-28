@@ -1,51 +1,47 @@
 ---
 title: Worker /worker
-description: worker handler、消息协议、取消与错误载荷。
+description: Worker 消息处理器、通信协议、任务取消与错误信息。
 ---
 
 # Worker `/worker`
 
-当编译与准备需要在 Web Worker 中运行时，宿主可用此入口接入消息处理器。`/worker` 不创建 Worker、不传输编译器或 provider，也不接管它们的生命周期；本页说明接线方式、协议载荷和取消边界。
-
-```ts
-import { attachWikitextWorker, createWikitextWorkerHandler } from "react-wikitext/worker";
-```
-
-该入口只加载准备与序列化工具，不加载解析器或 React。宿主需在 Worker 内创建 compiler，并负责脚本 URL、打包方式和 CSP。
+`/worker` 在 Web Worker 中接收编译请求，返回序列化的渲染快照。宿主负责创建 Worker、配置脚本地址与内容安全策略，并在 Worker 内创建编译器。
 
 ## 接入
 
+在 Worker 入口注册消息处理器。需要定制链接或图片时，将 `prepare: { resolveLink, resolveImage }` 与 `compiler` 一起传给 `attachWikitextWorker`。
+
 ```ts
-// worker.ts（parser 来自 createWikiparser()，revision 与 templates 由宿主提供）
+// worker.ts
 import { createWikitextCompiler, createTemplateTableProvider } from "react-wikitext/expand";
+import { createWikiparser } from "react-wikitext/parse";
 import { attachWikitextWorker } from "react-wikitext/worker";
 
 const compiler = createWikitextCompiler({
-  parser,
-  provider: createTemplateTableProvider({ key: "site", revision, templates }),
+  parser: createWikiparser(),
+  provider: createTemplateTableProvider({
+    key: "site:example",
+    revision: "templates-v1",
+    templates: { "Template:Echo": "{{{1}}}" },
+  }),
 });
 
-attachWikitextWorker(self, { compiler, prepare: { resolveLink, resolveImage } });
+attachWikitextWorker(self, { compiler });
 ```
+
+在浏览器主线程中创建 Worker。将返回的 `executor` 传给[实时预览](./preview.mdx#worker-transport)，所有预览卸载后调用 `dispose()`。
 
 ```ts
 // main.ts
 import { createWikitextWorkerExecutor } from "react-wikitext/preview";
 
-const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
-const transport = createWikitextWorkerExecutor(worker);
+export function startPreviewWorker() {
+  const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+  return createWikitextWorkerExecutor(worker);
+}
 ```
 
-也可以直接使用 handler：
-
-```ts
-const handle = createWikitextWorkerHandler({ compiler });
-const response = await handle({
-  type: "compile",
-  id: "1",
-  input: { key: "page", revision: "1", text: source },
-});
-```
+如需自行处理消息，在 Worker 内改用 `createWikitextWorkerHandler({ compiler })`。它返回接受下列请求并异步返回响应的函数。
 
 ## 协议
 
@@ -61,21 +57,21 @@ type WikitextWorkerResponse =
   | { type: "cancelled"; id: string };
 ```
 
-- 只传可序列化数据；函数、compiler、provider 与 `AbortSignal` 不进入 `postMessage`。
-- 在 Worker 内创建远程 provider。宿主负责鉴权，并通过 `open()` 返回的快照实现 `get` 和可选的 `getMany`，处理批量读取与取消。
+- 只传可序列化数据；函数、编译器、模板提供方 与 `AbortSignal` 不进入 `postMessage`。
+- 在 Worker 内创建远程模板提供方。宿主负责鉴权，并通过 `open()` 返回的快照实现 `get` 和可选的 `getMany`，处理批量读取与取消。
 - 错误负载包含 `name`、`message` 以及可选的 `code` 和 `location`。
-- 直接发送协议消息时，每次编译使用新的 `id`，避免旧回复与当前请求混淆；`/preview` transport 自动分配编号。
+- 直接发送协议消息时，每次编译使用新的 `id`，避免旧回复与当前请求混淆；`/preview` 的通信对象 自动分配编号。
 
 ## 取消
 
 `cancel` 在下一次检查时停止请求的排队与等待，无法中断正在运行的同步解析器。
 
-取消后，即使编译器仍返回结果，handler 也不会继续执行准备阶段。`attachWikitextWorker` 返回的函数会移除监听、取消等待中的请求并停止发送结果；编译器生命周期仍由宿主管理，需要时另行调用 `compiler.dispose()`。
+取消后，即使编译器仍返回结果，消息处理器也不会继续执行准备阶段。`attachWikitextWorker` 返回的函数会移除监听、取消等待中的请求并停止发送结果；编译器生命周期仍由宿主管理，需要时另行调用 `compiler.dispose()`。
 
 如需立即停止同步计算，请调用 `worker.terminate()` 并重新创建 Worker。原实例的缓存会失效。
 
 ## 相关
 
-- [实时预览 `/preview`](./preview.mdx)：调用 transport 的调度 Hook。
-- [展开 `/expand`](./expand.mdx)：Worker 内的编译器与 provider。
+- [实时预览 `/preview`](./preview.mdx)：预览调度与 Worker 生命周期。
+- [展开 `/expand`](./expand.mdx)：Worker 内的编译器与模板提供方。
 - [性能与预算](../guide/performance.mdx)：把解析与准备放到 Worker。

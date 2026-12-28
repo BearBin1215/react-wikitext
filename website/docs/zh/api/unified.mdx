@@ -17,12 +17,18 @@ import { createWikitextProcessor } from "react-wikitext/unified";
 
 const processor = createWikitextProcessor({
   parser: createWikiparser(),
-  wikitextPlugins: [semanticPlugin],
-  rehypePlugins: [rehypePlugin],
+  rehypePlugins: [
+    () => (tree) => {
+      for (const child of tree.children) {
+        if (child.type === "element" && child.tagName === "p") {
+          child.properties.className = ["article-paragraph"];
+        }
+      }
+    },
+  ],
 });
 
-const prepared = processor.runSync(source);
-const asyncPrepared = await processor.run(source);
+const prepared = processor.runSync("[[Example]]");
 ```
 
 `run` 和 `runSync` 返回与 `prepareWikitext` 相同的 `WikitextRenderSnapshot`，其中的内容已经清洗并完成最终整理。每次运行创建一个新的 `VFile`，由语义树和 HAST 两个阶段共用。`file.value` 初始值为解析快照的 `source`。解析快照包含 `meta.pageName` 时，`file.path` 初始值为该页名。
@@ -47,7 +53,7 @@ interface WikitextProcessorOptions extends Omit<
 }
 ```
 
-插件树参数可分别标注为语义树 `WikitextRoot` 与 HAST `Root`；`WikitextTreePlugin`、`WikitextTreeTransformer` 和 `WikitextTreePlugins` 都从 `/unified` 导出。除 `parser` 与 `parseOptions` 外，其余字段与 [`prepareWikitext`](./prepare.mdx) 的准备选项完全一致：解析回调、`policy`、`labels`、`headingIdStrategy`、`toc` 与 `handlers`。`toc` 只在准备设置中出现一次，不存在 finalize 覆盖入口。
+插件树参数可分别标注为语义树 `WikitextRoot` 与 HAST `Root`；`WikitextTreePlugin`、`WikitextTreeTransformer` 和 `WikitextTreePlugins` 都从 `/unified` 导出。除 `parser` 与 `parseOptions` 外，其余字段与 [`prepareWikitext`](./prepare.mdx) 的准备选项完全一致：解析回调、`policy`、`labels`、`headingIdStrategy`、`toc` 与 `handlers`。
 
 - 必须显式提供解析器；`/unified` 不会隐式加载内置解析器。
 - 选项在创建时校验；非法值立即抛 `WikitextPrepareError("PREPARE_FAILED")`。
@@ -76,11 +82,18 @@ processor.useWikitext(pluginForSemanticTree).useHast(pluginForHastTree);
 ## 在插件内读取快照
 
 ```ts
-import { getWikitextSnapshot } from "react-wikitext/unified";
+import { createWikiparser } from "react-wikitext/parse";
+import { createWikitextProcessor, getWikitextSnapshot } from "react-wikitext/unified";
+
+const processor = createWikitextProcessor({
+  parser: createWikiparser(),
+  parseOptions: { pageName: "Demo" },
+});
 
 processor.useWikitext(() => (_tree, file) => {
   console.log(getWikitextSnapshot(file)?.meta.pageName);
 });
+processor.runSync("[[Example]]");
 ```
 
 - `getWikitextSnapshot(file)` 返回本次运行的解析快照。插件应将其视为只读数据。

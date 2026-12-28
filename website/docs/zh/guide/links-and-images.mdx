@@ -5,7 +5,7 @@ description: 将 wiki 链接接入应用路由，并为文件内容配置经过�
 
 # 链接与图片
 
-本页演示如何把 wiki 内链映射到应用路由，以及如何为文件节点提供图片地址。解析器只识别内容；站点路由、CDN 地址和资源是否存在都由宿主决定。
+应用通过 `resolveLink` 提供页面路由，通过 `resolveImage` 提供有权加载的图片地址。库负责校验返回的地址。
 
 ## 将 wiki 内链映射到应用路由
 
@@ -46,7 +46,7 @@ export function Article({ source }: { source: string }) {
 
 ### 页名与跳转目标
 
-- 自链接按[站点配置](../api/configs.mdx)与 `pageName` 比较，不调用 `resolveLink`。例如在 `Help:Foo` 页面上，`[[help:foo]]` 和 `[[帮助:foo]]` 均指向当前页，`[[帮助:foo%23X]]` 跳到本页片段 `#X`。特殊页仍走普通路由。配置 `capitalLinks: false` 后，`Demo` 和 `demo` 视为不同页面。
+- 自链接按[站点配置](../api/configs.mdx)与 `pageName` 比较，不调用 `resolveLink`。例如在 `Help:Foo` 页面上，`[[help:foo]]` 和 `[[帮助:foo]]` 均指向当前页，`[[帮助:foo%23X]]` 跳到本页片段 `#X`。特殊页仍按普通路由处理。配置 `capitalLinks: false` 后，`Demo` 和 `demo` 视为不同页面。
 - 普通内链的路由保留命名空间别名与相对写法。解析器已提供规范标题时，可从 `context.node.siteTitle?.name` 读取。重定向和图片 `link=` 指向站内页时也适用。
 - 静态页名最多为 255 个 UTF-8 字节，特殊页最多为 512 个字节。已识别的命名空间前缀和片段不计入长度。超长内链保留为文字。
 - 省略页名的片段（例如 `[[#Section|跳转]]`）传入的请求没有 `page`，并带有 `fragment`。回调返回 `undefined` 时使用当前视图的本地片段。
@@ -136,14 +136,14 @@ Help:Intro|阅读指南
 
 以下规则适用于 `[[File:…]]`。
 
-- 显式 `caption=` 优先于未命名说明。块级文件（缩略图、framed 或指定水平对齐）使用 `figure` 与 `figcaption`。行内文件使用 `span`，不显示说明文字，但会用它补充 `alt` 和 `title`。
+- 显式 `caption=` 优先于未命名说明。行内文件隐藏说明，但仍可用它补充 `alt` 和 `title`。
 - 图片获准显示时，空 `link=` 会关闭导航。URL 和协议相对地址作为外链，有效的内部标题传给 `resolveLink`。省略 `link=` 时，只有解析回调提供 `File:{name}` 地址才会生成文件说明页链接。文件占位也使用说明页地址。
 - 说明中出现链接或模板占位时会递归渲染。`class=` 可增加类名；标题文本采用 MediaWiki 风格规范化。
 
-文件参数与媒体 DOM 的完整规则见[渲染行为](./rendering.mdx#文件与图片)；需要替换链接或文件组件时见[样式与组件定制](./customization.mdx#组件覆盖)。
+文件容器与说明的显示规则见[渲染行为](./rendering.mdx#文件与图片)；需要替换链接或文件组件时见[样式与组件定制](./customization.mdx#组件覆盖)。
 
 ## 相关 API 与安全边界
 
-- [`/hast` 解析回调](../api/prepare.mdx#解析回调)：请求与返回字段、resolver 上下文。
+- [`/hast` 解析回调](../api/prepare.mdx#解析回调)：请求与返回字段、回调上下文。
 - [安全模型](./security.mdx)：URL 协议、图片授权与宿主路由的责任边界。
 - [视图组件 `/view`](../api/view.mdx#组件覆盖)：使用组件覆盖自定义链接和文件外观。

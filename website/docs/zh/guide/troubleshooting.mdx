@@ -5,8 +5,6 @@ description: 根据输出症状、诊断信息和错误码定位渲染、配置�
 
 # 故障排查
 
-本页按内容输出、运行或构建故障分类，提供可核对的诊断信号和处理步骤。排查时先区分占位、降级与调用失败，再根据诊断阶段和错误码缩小范围。
-
 ## 排查流程
 
 1. 根据占位文案区分未求值的调用、被拦截的内容和未知结构。自定义文案时可对照 `labels`。
@@ -20,7 +18,7 @@ description: 根据输出症状、诊断信息和错误码定位渲染、配置�
 | 症状                                   | 原因                                                             | 处理                                                                                                        |
 | -------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | 模板区域显示占位                       | 默认管线不求值模板                                               | 用 [`/expand`](./templates.mdx)；或自定义 `semanticComponents.template`                                     |
-| 解析器函数显示占位                     | 同上，默认不执行                                                 | 受支持的纯 wikitext 函数可用 `/expand`；其余保留占位                                                        |
+| 解析器函数显示占位                     | 默认管线不求值解析器函数                                         | 受支持的纯 wikitext 函数可用 `/expand`；其余保留占位                                                        |
 | 图片位置显示占位与说明文字             | 没有 `resolveImage`，或返回了 `null` / `undefined`               | 占位由 `labels.filePlaceholder` 加文件名构成；返回通过校验的 `src`；相对图片需 `allowRelativeImages`        |
 | 跨页链接不可点击                       | 默认输出不可导航的文本                                           | 用 `resolveLink` 返回 `href`                                                                                |
 | 外链变成普通文本                       | 协议不在白名单                                                   | 只使用 `http:`、`https:`、`mailto:`                                                                         |
@@ -33,21 +31,19 @@ description: 根据输出症状、诊断信息和错误码定位渲染、配置�
 | 分类不在正文中                         | 分类汇总到文末底栏                                               | 预期行为；文案由 `labels.categories` 控制                                                                   |
 | 同一页标题锚点冲突                     | 多个实例使用裸锚点或同一前缀                                     | 使用默认 `instance` 策略。若显式指定 `idPrefix`，每个实例应使用不同的值                                     |
 
-默认输出状态见[支持矩阵](./syntax-support.mdx)。
-
 ## 运行与构建
 
-| 症状                                             | 原因                                               | 处理                                                                            |
-| ------------------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `ASYNC_PLUGIN_IN_SYNC_PATH`                      | 同步入口遇到异步插件                               | 在组件外调用 `prepareWikitextAsync`，将结果交给 `WikitextView`                  |
-| 每次渲染都重新解析或准备                         | 每次渲染都创建新的选项对象                         | 固定 `parseOptions` 的引用可复用解析结果。复用准备结果还需固定 `prepareOptions` |
-| `Cannot find module 'react-wikitext/styles.css'` | 打包器未处理包内 CSS，或产物缺少 `dist/styles.css` | 让打包器处理包内 CSS 导入；确认解析到 `dist/styles.css`                         |
-| Next.js Server Component 报 `createContext` 错误 | 在支持 RSC 边界的环境里由服务端调用了 React 入口   | 确认产物带有 `"use client"`；服务端改用[服务端准备](./server-rendering.mdx)     |
-| Hydration 不一致或锚点不同                       | 两端的组件树、快照或实例前缀不一致                 | 保持两端输入与组件树一致。若指定了 `idPrefix`，核对两端的值                     |
-| `INVALID_DOCUMENT`                               | 快照类型不匹配、字段缺失或版本不兼容               | 将解析快照传给 `prepareWikitext`，将返回的渲染快照传给 `WikitextView`           |
-| CJS 环境加载失败                                 | 运行时版本过低或打包器不支持 `exports`             | 使用 Node `^22.13` 或 `>=24.11` 与支持条件导出的打包器                          |
+| 症状                                             | 原因                                               | 处理                                                                                          |
+| ------------------------------------------------ | -------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `ASYNC_PLUGIN_IN_SYNC_PATH`                      | 同步入口遇到异步插件                               | 在组件外调用 `prepareWikitextAsync`，将结果交给 `WikitextView`                                |
+| 每次渲染都重新解析或准备                         | 每次渲染都创建新的选项对象                         | 固定 `parseOptions` 的引用可复用解析结果。复用准备结果还需固定 `prepareOptions`               |
+| `Cannot find module 'react-wikitext/styles.css'` | 打包器未处理包内 CSS，或产物缺少 `dist/styles.css` | 让打包器处理包内 CSS 导入；确认解析到 `dist/styles.css`                                       |
+| Next.js Server Component 报 `createContext` 错误 | 在支持 RSC 边界的环境里由服务端调用了 React 入口   | 确认产物带有 `"use client"`；服务端改用[服务端准备](./server-rendering.mdx)                   |
+| Hydration 不一致或锚点不同                       | 两端的组件树、快照或实例前缀不一致                 | 保持两端输入与组件树一致。若指定了 `idPrefix`，核对两端的值                                   |
+| `INVALID_DOCUMENT`                               | 快照类型不匹配、字段缺失或版本不兼容               | 将解析快照传给 `prepareWikitext`，渲染快照传给 `WikitextView`。缓存不兼容时，从源码重建快照。 |
+| CJS 环境加载失败                                 | 运行时版本过低或打包器不支持 `exports`             | 使用 Node `^22.13` 或 `>=24.11` 与支持条件导出的打包器                                        |
 
-## 诊断怎么读
+## 读取诊断
 
 使用 `code` 判断错误类型。准备阶段的错误还会通过 `stage` 标明出错的阶段。`message` 供开发者阅读，具体措辞可能变化。完整错误码与处理建议见[错误与诊断](../api/errors.mdx)。
 
@@ -63,13 +59,4 @@ for (const diagnostic of prepared.diagnostics) {
 - `<Wikitext>` 用 `onPrepared` 读取诊断；显式管线直接读取 `prepared.diagnostics`。
 - 渲染快照的 `meta` 记录生效的 `policy`、`labels`、`headingIdStrategy`、授权图片和解析预算 `limits`。可用这些值核对配置。
 
-## 未能定位问题时
-
-向项目报告问题时，请提供以下信息：
-
-- 最小 wikitext 源码与 `pageName`。
-- 使用的入口、解析与准备选项（可脱敏）。
-- 库版本、`parserVersion`、React 与打包器版本。
-- `snapshot.diagnostics` 与完整错误对象的 `code`、`stage`、`cause`。
-
-更多渠道见[参与与反馈](../project/contributing.mdx)。
+若仍无法定位，请按[参与与反馈](../project/contributing.mdx)中的清单提交最小复现示例。

@@ -5,33 +5,28 @@ description: createWikitextCompiler options, template providers, compilation res
 
 # Expansion `/expand`
 
-This entry provides the template-expansion compiler and provider types for processing application-supplied template source before parsing. The compilation result's `snapshot` is a parse snapshot that can be passed to `/hast`. The compiler does not load the default parser or React; the host must inject a parser. Only the supported pure-wikitext subset is evaluated. Unsupported functions, Lua, and modifiers are preserved with `failureMode: "preserve"` and reported with a `partial` status.
-
-```ts
-import {
-  createWikitextCompiler,
-  createTemplateTableProvider,
-  WikitextExpandError,
-} from "react-wikitext/expand";
-```
+The compiler fetches templates on demand, expands supported calls, and uses the supplied parser to produce a parse snapshot. `/expand` loads neither the default parser nor React. See [Template expansion](../guide/templates.mdx) for syntax and fallback examples.
 
 ## Basic usage
 
 ```ts
+import { createTemplateTableProvider, createWikitextCompiler } from "react-wikitext/expand";
+import { createWikiparser } from "react-wikitext/parse";
+
 const provider = createTemplateTableProvider({
   key: "offline:demo",
   revision: "templates-v1",
   templates: { "Template:Echo": "{{{1}}}" },
 });
-
-const compiler = createWikitextCompiler({ parser, provider });
-
+const compiler = createWikitextCompiler({ parser: createWikiparser(), provider });
 const compilation = await compiler.compile(
-  { key: "page:demo", revision: "edit-42", text: source },
-  { pageName: "Demo", signal, failureMode: "preserve" },
+  { key: "page:demo", revision: "edit-42", text: "{{Echo|Hello}}" },
+  { pageName: "Demo" },
 );
-const snapshot = prepareWikitext(compilation.snapshot);
+console.log(compilation.status, compilation.snapshot);
 ```
+
+`createWikitextCompiler` returns a `WikitextCompiler`. Create a new instance when changing the parser or provider.
 
 ```ts
 interface WikitextCompiler {
@@ -45,9 +40,11 @@ interface WikitextCompiler {
 }
 ```
 
-The instance configuration is fixed; changing the parser or provider requires a new instance.
-
 ## Options
+
+`compile(input, options)` accepts `{ key, revision, text }`. The nonempty strings `key` and `revision` together identify the exact source. Update `revision` even for line-ending changes to avoid reusing stale text. `pageName` defaults to `input.key`. Pass the page title explicitly when the key is an internal identifier.
+
+`retainSyntax` controls whether the snapshot includes the syntax tree. The top-level call option takes precedence over `parseOptions.retainSyntax`.
 
 ```ts
 interface WikitextCompilerOptions {
@@ -101,24 +98,21 @@ Compilation always fails if the compiler cannot identify calls in the input page
 ```ts
 interface WikitextTemplateProvider {
   readonly key: string;
-  open(context: WikitextProviderContext): WikitextTemplateSnapshot | Promise<WikitextTemplateSnapshot>;
+  open(
+    context: WikitextProviderContext,
+  ): WikitextTemplateSnapshot | Promise<WikitextTemplateSnapshot>;
 }
 
 interface WikitextTemplateSnapshot {
   readonly key: string;
   readonly revision: string;
-  get(title: string, request: WikitextTemplateRequest):
-    | WikitextTemplateSource
-    | null
-    | undefined
-    | Promise<WikitextTemplateSource | null | undefined>;
-  getMany?(titles: readonly string[], requests: readonly WikitextTemplateRequest[]):
-    | ReadonlyMap<string, WikitextTemplateSource | null>
-    | Readonly<Record<string, WikitextTemplateSource | null>>
-    | Promise</* as above */>;
-  release?(): void | Promise<void>;
+  readonly get: WikitextTemplateGetter;
+  readonly getMany?: WikitextTemplateBatchGetter;
+  readonly release?: () => void | Promise<void>;
 }
 ```
+
+`get(title, request)` returns `{ title, source, revision? }` or `null`. Optional `getMany(titles, requests)` returns a `Map` or object keyed by title, with a result for every requested title. Both functions may return promises. Use a snapshot `key` that distinguishes sites and authorization scopes.
 
 - One compilation uses exactly one snapshot; template edits during an edit session never mix versions.
 - A snapshot must return stable content for a title; changed content requires a new `revision`.
@@ -131,7 +125,12 @@ interface WikitextTemplateSnapshot {
 ## Compilation result
 
 ```ts
-import { COMPILATION_SCHEMA_VERSION } from "react-wikitext/ast";
+import {
+  COMPILATION_SCHEMA_VERSION,
+  type WikitextParsedSnapshot,
+  type WikitextCompilationDependency,
+  type WikitextCompilationStats,
+} from "react-wikitext/ast";
 
 type WikitextCompilationStatus = "complete" | "partial" | "fallback";
 
@@ -160,15 +159,21 @@ interface WikitextCompilation {
 Each entry in `snapshot.graph.invocations` includes the call’s `sourceId`, `start`, and `end`. If expansion stops before a dynamic target is known, `invocation.name` can be an empty string. `outputs` lists each occurrence in output order, including preserved calls and zero-width outputs. A call unused in the result has an empty list. Use `getSpanText(snapshot.graph, invocation)` from `/query` to read the full call from those three fields.
 
 ```ts
+import type { WikitextParsedSnapshot } from "react-wikitext/ast";
 import { locateRenderedNode, findRenderedNodes, getSourcePosition } from "react-wikitext/query";
 
-const located = locateRenderedNode(snapshot, nodeId); // projects to the page input by default
-const nodes = findRenderedNodes(snapshot, {
-  sourceId: snapshot.activeSourceId,
-  start: 0,
-  end: 10,
-});
-const position = getSourcePosition(snapshot.graph, span);
+export function inspect(snapshot: WikitextParsedSnapshot, nodeId: string) {
+  const span = {
+    sourceId: snapshot.activeSourceId,
+    start: 0,
+    end: Math.min(10, snapshot.source.length),
+  };
+  return {
+    located: locateRenderedNode(snapshot, nodeId),
+    nodes: findRenderedNodes(snapshot, span),
+    position: getSourcePosition(snapshot.graph, span),
+  };
+}
 ```
 
 - `exact` means both boundaries correspond. A whole CRLF maps to one LF. Neither half has an exact match on its own.

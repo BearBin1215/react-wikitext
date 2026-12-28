@@ -45,17 +45,9 @@ export default function Demo() {
 
 Four headings trigger the TOC. The `javascript:` address becomes readable text, the `<script>` source is escaped, the table renders normally, an extension tag such as `<chem>` becomes a source card, and the category is collected into the footer.
 
-## Syntax output
+## Tables
 
-The default pipeline handles common constructs as follows. See [Syntax support](./syntax-support.mdx) for per-construct status, attribute rules, and degradation:
-
-| Construct                               | Default behavior                                                                                                        | Details                                                                 |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Paragraphs, inline formatting, headings | One blank line separates paragraphs. Headings render as `<h1>`–`<h6>`                                                   | [Text and blocks](./syntax-support.mdx#text-and-blocks)                 |
-| Lists and definition lists              | `*` / `#` produce nested lists; `;` / `:` produce definition lists                                                      | [Lists and tables](./syntax-support.mdx#lists-and-tables)               |
-| Tables                                  | `wikitable` gets the MediaWiki 1.43 appearance; plain tables keep the browser default and scroll horizontally on mobile | [Lists and tables](./syntax-support.mdx#lists-and-tables)               |
-| Internal, external, and bare links      | Local fragments work by default. Other pages need a route. External URLs are checked, and `javascript:` becomes text.   | [Links and images](./links-and-images.mdx)                              |
-| Templates, parser functions, arguments  | Not evaluated; emitted as placeholders. `/expand` expands the supported subset                                          | [Templates and functions](./syntax-support.mdx#templates-and-functions) |
+With the built-in theme, `wikitable` uses MediaWiki 1.43 styling. Plain tables retain their browser appearance. Wide tables scroll horizontally. See [Lists and tables](./syntax-support.mdx#lists-and-tables) for markup and attributes.
 
 Prefix the opening `{|` with `:` to indent the entire table. Both `:{|` and `: {|` indent it one level, and `::{|` indents it two levels. The list markers `*` and `#` do not indent tables.
 
@@ -77,10 +69,8 @@ File nodes render as a placeholder by default:
 ```
 
 - Thumbnails, framed images, and images with horizontal alignment use a block `<figure>`; plain inline files use `<span>` and do not become block-level merely because they are alone on a line. Thumbnails float right by default (left in RTL); `mw-halign-*` overrides this.
-- Inline files do not display their caption; block files always emit a `figcaption` (possibly empty). Captions come from the real subtree, so links and template placeholders inside them render recursively.
-- For `[[File:…]]` with no `link=` option, a `File:{name}` address from `resolveLink` wraps the image in `a.mw-file-description`. An explicit empty `link=` disables the link on an authorized image.
-- A file renders as `<img loading="lazy" decoding="async">` when `resolveImage` returns a valid `src`. The default policy allows `http:` and `https:`. Relative URLs require `allowRelativeImages`. Dimensions are clamped to 1–4096.
-- The library never contacts `upload.wikimedia.org` or any image URL on its own.
+- Inline files do not display their caption; block files always emit a `figcaption` (possibly empty). Captions preserve links and template placeholders.
+- A validated `src` from `resolveImage` produces `<img loading="lazy" decoding="async">`. An image linked to its description page is wrapped in `a.mw-file-description`. See [Links and images](./links-and-images.mdx#control-captions-and-file-links) for URL, authorization, and `link=` rules.
 
 `<gallery>` uses the library’s own layout. Each file renders as a `<figure>` with the filename by default or an `<img>` once authorized. Captions render as `<figcaption>` with links and formatting preserved. Other pages appear in paragraphs with an internal link and any accompanying note. See [Galleries and captions](./links-and-images.mdx#galleries-and-captions).
 
@@ -140,7 +130,7 @@ The library emits semantic structure, but it is not a complete accessibility lay
 - The category area uses `role="navigation"` with a visible label, and table `<th>` cells get `scope="col"` by default.
 - Image `alt` comes from `resolveImage`'s `alt`, the `alt=` parameter, or the caption text, falling back to the file name.
 - Some hints (blocked HTML, degraded tables, redirects) use `role="note"` text.
-- The library does not manage focus, provide skip links, or use live regions. The default `instance` strategy isolates anchors across views on the same page.
+- A failed block displays a `role="alert"` placeholder on the client. The application provides focus management and skip links.
 - There is no screen-reader test suite or accessibility certification; verify against your target standard.
 
 ## Differences from MediaWiki

@@ -50,46 +50,35 @@ export function renderArticle(source: string) {
 
 Reuse the parser created at module scope until the [site configuration](../api/configs.mdx) changes. `prepareWikitext` leaves the parse snapshot unchanged.
 
-## Reusing prepared output
-
-Preparation reruns plugins, HAST conversion, and sanitization. When parse inputs and prepare options stay the same and only presentation components change, reuse the existing render snapshot:
-
-```tsx
-import type { WikitextRenderSnapshot } from "react-wikitext/hast";
-import { WikitextView } from "react-wikitext/view";
-
-function Article({ prepared }: { prepared: WikitextRenderSnapshot }) {
-  return (
-    <WikitextView
-      snapshot={prepared}
-      semanticComponents={{
-        template: ({ displayName }) => (
-          <span className="wikitext-theme template-chip">{displayName}</span>
-        ),
-      }}
-    />
-  );
-}
-```
+When only the presentation changes, pass the same `prepared` snapshot to different `WikitextView` components. See [Caching](./performance.mdx#caching) for reuse conditions.
 
 ## Async plugins
 
-The synchronous entry raises `ASYNC_PLUGIN_IN_SYNC_PATH` for async plugins. Use `prepareWikitextAsync` when a transformation is asynchronous:
+Synchronous entry points raise `ASYNC_PLUGIN_IN_SYNC_PATH` for async plugins. This example loads a notice asynchronously and inserts it as plain text. The TypeScript example uses `@types/hast` for the tree type.
 
-```tsx
+```ts
+import { parseWikitext } from "react-wikitext/parse";
 import { prepareWikitextAsync } from "react-wikitext/hast";
+import type { Root } from "hast";
 
-const prepared = await prepareWikitextAsync(document, {
-  rehypePlugins: [
-    () => async (tree) => {
-      // Fetch data or rewrite HAST asynchronously
-      return tree;
-    },
-  ],
-});
+export function prepareArticle(source: string, loadNotice: () => Promise<string>) {
+  return prepareWikitextAsync(parseWikitext(source), {
+    rehypePlugins: [
+      () => async (tree: Root) => {
+        const notice = await loadNotice();
+        tree.children.unshift({
+          type: "element",
+          tagName: "p",
+          properties: {},
+          children: [{ type: "text", value: notice }],
+        });
+      },
+    ],
+  });
+}
 ```
 
-Preparation must finish before React renders; `WikitextView` never waits for a Promise. For server scenarios, see [Server rendering](./server-rendering.mdx).
+Await `prepareArticle` before rendering. `WikitextView` expects a snapshot, not a promise.
 
 ## Component overrides
 
@@ -131,11 +120,10 @@ export default function Demo() {
 }
 ```
 
-See the [React component API](../api/react.mdx) for the full mapping and props; styling, labels, and heading anchors are in [Styling and components](./customization.mdx).
+See [View components](../api/view.mdx#component-overrides) for supported props and [Styling and components](./customization.mdx) for examples.
 
 ## Related
 
 - [Server rendering](./server-rendering.mdx): server preparation, serialization, Next.js, and hydration.
 - [Performance and budgets](./performance.mdx): budgets, workers, and caching.
 - [Troubleshooting](./troubleshooting.mdx): `ASYNC_PLUGIN_IN_SYNC_PATH` and other common errors.
-- [Contributing and feedback](../project/contributing.mdx): reporting issues and the site's plain-text entry points for AI tools.

@@ -56,7 +56,7 @@ class WikitextExpandError extends WikitextError {
 | `INVALID_EXPAND_OPTIONS`    | 展开      | 编译选项或预算字段非法                                         |
 | `INCOMPATIBLE_PARSER`       | 展开      | 注入的解析器不满足展开要求                                     |
 | `TEMPLATE_NOT_FOUND`        | 展开      | 模板不存在                                                     |
-| `TEMPLATE_RESOLVE_FAILED`   | 展开      | provider 获取失败或返回了非法类型                              |
+| `TEMPLATE_RESOLVE_FAILED`   | 展开      | 模板提供方获取失败或返回了非法类型                             |
 | `TEMPLATE_PARSE_FAILED`     | 展开      | 模板源码无法编译                                               |
 | `TEMPLATE_LOOP`             | 展开      | 模板体沿词法祖先路径自递归                                     |
 | `UNSUPPORTED_CALL`          | 展开      | 遇到不支持的函数、Lua 或 transclusion 修饰                     |
@@ -65,7 +65,7 @@ class WikitextExpandError extends WikitextError {
 | `EXPANSION_TOO_LARGE`       | 展开      | 模板原文总量、展开结果或保留源码超过上限                       |
 | `FINAL_PARSE_FAILED`        | 展开      | 展开后源码无法再次解析（`failureMode: "throw"`）               |
 | `SOURCE_GRAPH_TOO_LARGE`    | 展开      | 来源图的文本源、片段或调用记录超限，或中间输出的片段过多       |
-| `INVALID_PROVIDER`          | 展开      | provider 未返回合法的模板快照                                  |
+| `INVALID_PROVIDER`          | 展开      | 模板提供方未返回合法的模板快照                                 |
 | `INVALID_PREVIEW_OPTIONS`   | 预览      | 预览请求的防抖、请求身份或执行器选项非法                       |
 | `ABORTED`                   | 展开      | 通过 `AbortSignal` 取消                                        |
 | `DISPOSED`                  | 生命周期  | 编译器或 worker 已释放后继续调用                               |
@@ -74,29 +74,25 @@ class WikitextExpandError extends WikitextError {
 
 ## 处理示例
 
-```ts
-import { WikitextParseError } from "react-wikitext/parse";
-
-try {
-  return parser.parse(source, { pageName: "Example" });
-} catch (error) {
-  if (error instanceof WikitextParseError && error.code === "SOURCE_TOO_LONG") {
-    return loadSourceInPages(source);
-  }
-  throw error;
-}
-```
+以下函数在源码过长时返回 `null`，调用方可据此提示用户缩短输入。准备失败时记录错误码和阶段，其他异常继续向上抛出。
 
 ```ts
+import { parseWikitext, WikitextParseError } from "react-wikitext/parse";
 import { prepareWikitextAsync, WikitextPrepareError } from "react-wikitext/hast";
 
-try {
-  return await prepareWikitextAsync(parsed, { rehypePlugins });
-} catch (error) {
-  if (error instanceof WikitextPrepareError) {
-    report(error.code, error.stage, error.cause);
+export async function prepareArticle(source: string) {
+  try {
+    const parsed = parseWikitext(source, { pageName: "Example" });
+    return await prepareWikitextAsync(parsed);
+  } catch (error) {
+    if (error instanceof WikitextParseError && error.code === "SOURCE_TOO_LONG") {
+      return null;
+    }
+    if (error instanceof WikitextPrepareError) {
+      console.error(error.code, error.stage);
+    }
+    throw error;
   }
-  throw error;
 }
 ```
 

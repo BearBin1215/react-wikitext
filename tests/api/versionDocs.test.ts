@@ -11,12 +11,7 @@ import {
 
 const read = (path: string): string => readFileSync(resolve(process.cwd(), path), "utf8");
 
-const SCHEMA_PAGES = [
-  "website/docs/zh/project/status.mdx",
-  "website/docs/en/project/status.mdx",
-  "website/docs/zh/api/ast.mdx",
-  "website/docs/en/api/ast.mdx",
-] as const;
+const SCHEMA_PAGES = ["website/docs/zh/api/ast.mdx", "website/docs/en/api/ast.mdx"] as const;
 
 const SCHEMAS = {
   AST_SCHEMA_VERSION,

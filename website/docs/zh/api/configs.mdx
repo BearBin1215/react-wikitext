@@ -21,7 +21,7 @@ import type { ParserConfig, ParserConfigOverrides } from "react-wikitext/configs
 | `MEDIAWIKI_CONFIG`      | 内置的 MediaWiki 站点配置                            |
 | `createMediaWikiConfig` | 以默认配置为基线，深层合并覆盖字段并返回校验过的副本 |
 
-`MEDIAWIKI_CONFIG` 已被深冻结。修改它会在运行时失败，也不会影响已经创建或将要创建的解析器；需要调整站点配置时使用 `createMediaWikiConfig`。
+`MEDIAWIKI_CONFIG` 及其嵌套值均为只读。请用 `createMediaWikiConfig` 创建独立的站点配置。
 
 `ParserConfig` 定义站点使用的命名空间与别名、HTML 与扩展标签、文件参数、协议、重定向、魔术字、行为开关和语言变体。`ParserConfigOverrides` 允许只指定需要调整的字段。
 
@@ -39,9 +39,8 @@ import type { ParserConfig, ParserConfigOverrides } from "react-wikitext/configs
 
 ## 创建解析器
 
-- 配置在工厂创建时深拷贝并归一化：补齐 `excludes`、归一化 `doubleUnderscore`，并校验词表与映射值的类型。
 - 配置结构错误时，`createMediaWikiConfig` 与 `createWikiparser` 都会抛出错误码为 `INVALID_CONFIG` 的 `WikitextParseError`。
-- 更换配置需要创建新的解析器，避免每次解析隐式修改共享配置。
+- 解析器保存创建时的配置副本。更换站点配置时，请创建新的解析器。
 - 在[解析选项](./parse.mdx#解析选项)中设置源码长度、节点数和深度预算。可在创建解析器时指定 `defaults`，再按调用覆盖。
 
 ## 自定义站点配置

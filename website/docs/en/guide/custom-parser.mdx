@@ -5,7 +5,7 @@ description: Connect an existing wikitext parser to semantic processing, prepara
 
 # Custom parsers
 
-If your application already uses another wikitext parser or needs custom syntax recognition, an adapter can convert its output into the source syntax tree `react-wikitext` expects. This page describes the tree format, validation, and rendering integration; `/parse` still provides the default parser.
+An adapter can translate an existing parser’s output to `WikitextSyntaxRoot` and reuse the library’s semantic processing and React components. For changes to namespaces or tags in the built-in parser, start with [Site configuration](../api/configs.mdx).
 
 ## Create the factory
 
@@ -45,17 +45,11 @@ For sites with case-sensitive initial letters, set `props.capitalLinks` to `fals
 
 The factory checks this structure, node count, and depth. It throws `WikitextParseError` with code `PARSE_FAILED` for malformed trees or `SOURCE_TOO_COMPLEX` when the node count or depth exceeds its budget. If the adapter throws a `WikitextParseError`, the factory preserves its code. It wraps other exceptions as `PARSE_FAILED` and keeps the original in `cause`.
 
-The semantic stage reuses the default adapter's token vocabulary, for example:
-
-- `heading` + `heading-title` + `text`;
-- `link` + `link-target` / `link-text`;
-- `text`, `ext`, `template`, `magic-word`, `arg`, `file`, `table`, `list`, and so on.
-
-Syntax that is not represented with these tokens gets no semantic structure; that is the adapter's boundary, not syntax the library infers.
+Semantic processing depends on node types and their children. A `heading` gets its text from `heading-title`. A `link` uses `link-target` and optional `link-text` for the destination and label. Markup returned as `text` remains plain text.
 
 ## Complete example
 
-The following adapter recognizes only `== Heading ==`, `[[Target|Label]]`, and plain paragraphs. The complete example shows how to connect the adapter through React rendering; if you only need the call sequence, skip to “Parse, prepare, and render” below.
+This adapter demonstrates headings, internal links, and plain paragraphs. The example computes positions individually for a short input. When adapting an existing parser, reuse its position data.
 
 ```tsx preview
 import {
@@ -188,16 +182,7 @@ export default function Demo() {
 }
 ```
 
-## Parse, prepare, and render
-
-The example registers the adapter with `createWikitextParser`, then passes its output to `prepareWikitext` and `WikitextView`. Snapshots from custom parsers use the same preparation and rendering pipeline as snapshots from the default parser. `document.meta.parser` and `parserVersion` record adapter-provided information.
-
-## Boundaries
-
-- `react-wikitext` does not promise that arbitrary syntax trees can become complete wikitext semantics; the semantic stage recognizes the token types actually used by the default adapter.
-- Ranges must use the LF-normalized source. Do not convert CRLF early or return offsets from the original text.
-- Adapters are trusted code. Their nodes still go through sanitization, but they must not fabricate source positions.
-- To expand templates, pass the same parser to [`/expand`](../api/expand.mdx); the expanded result is still wikitext and is parsed again.
+`document.meta.parser` and `document.meta.parserVersion` record the adapter’s name and version. Adapters run as trusted code. The library still sanitizes their HTML output. With [template expansion](../api/expand.mdx), the compiler uses the supplied parser to parse the expanded page.
 
 ## Related
 

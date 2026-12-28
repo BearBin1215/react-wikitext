@@ -11,7 +11,7 @@ pnpm install
 pnpm play
 ```
 
-`pnpm play` 启动内部验收台并加载库源码。需要核对打包差异时，使用 `pnpm play:dist` 构建库并从 `dist/` 加载。验收台本身不构建、不部署，也不随 npm 包发布。
+`pnpm play` 启动内部验收台并加载库源码。需要核对打包差异时，使用 `pnpm play:dist` 构建库并从 `dist/` 加载。
 
 日常开发可用 `pnpm test:fast` 跳过耗时的规模测试，或用 `pnpm test tests/render` 验证单个目录。首次运行浏览器测试前，使用 `pnpm exec playwright install chromium` 安装所需浏览器。
 
@@ -38,10 +38,12 @@ pnpm test
 | --- | --- | --- |
 | 文档站或站点示例 | `pnpm docs:build` | 双语页面、示例和站内链接构建成功。 |
 | 验收台、编辑交互或调度 | `pnpm test:e2e` | 开发态浏览器流程正常。 |
-| 构建、导出、类型或依赖 | `pnpm test:package` | ESM、CJS、声明、CSS、入口隔离和[体积预算](.agents/docs/verification.md#入口隔离与体积)符合预期。 |
+| 构建、导出、类型或依赖 | `pnpm test:package` | 验证 ESM、CJS、声明、CSS 与[入口隔离](.agents/docs/verification.md#入口隔离与归档验收)。 |
 | 渲染产物、样式、解析器加载或 Worker | `pnpm test:consumer:browser` | Vite 与 webpack 生产宿主能执行相关路径。 |
 | 主题、导航、键盘交互或无障碍语义 | `pnpm test:a11y` | 核对明暗主题、焦点、引用回链及[需人工复核的项目](.agents/docs/verification.md#浏览器验证)。 |
 | 表格布局或渲染预算 | `pnpm test:budget` | 真实单元格保留，宽表在预期容器内滚动。 |
 | 性能 | `pnpm bench` | 报告完整，附相同环境下的前后对比。 |
+
+如需评估改动对使用者加载量的影响，可在本地[测量入口体积](.agents/docs/verification.md#按需测量入口体积)。
 
 提交说明采用 Conventional Commits。影响升级的变化请注明 `BREAKING CHANGE` 并说明迁移方法。引入第三方代码或资源时，同步核对 [NOTICE](NOTICE) 与 [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES)。版本选择、打包检查与发布步骤见[构建与发布](.agents/docs/release.md)。

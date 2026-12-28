@@ -42,7 +42,7 @@ export default function Demo() {
         selectedId={selected?.id ?? null}
         onSelect={(node) => setSelected(node)}
       />
-      <NodeInspector document={document} node={selected ?? undefined} />
+      {selected && <NodeInspector document={document} node={selected} />}
     </div>
   );
 }
@@ -68,9 +68,9 @@ Node IDs are unique within a single tree. The same ID can refer to different nod
 import { parseWikitext } from "react-wikitext/parse";
 import { AstTree } from "react-wikitext/devtools";
 
-const document = parseWikitext(source, { retainSyntax: true });
+const document = parseWikitext("[[Example]]", { retainSyntax: true });
 
-<AstTree document={document} onSelect={(node) => console.log(node)} />;
+<AstTree document={document} kind="syntax" onSelect={(node) => console.log(node)} />;
 ```
 
 ### Props
@@ -135,7 +135,7 @@ const document = parseWikitext(source, { retainSyntax: true });
 
 ## Editor integration
 
-`onSelect` provides the node, `getNodeRange(node)` provides the `[start, end)` range, and `getNodeSource(document, node)` provides the source text; use them to move the editor selection. When a controlled `selectedId` changes, the tree requests ancestor expansion and scrolls the selected row into view; with controlled `expandedIds`, the caller must accept the new set from `onExpandedChange`.
+`onSelect` returns the selected node. `getNodeSource(document, node)` extracts its source. `getNodeRange(node)` returns a half-open UTF-16 range `[start, end)` or `undefined` for generated nodes. Use the range directly only when the editor displays the node’s source text. If the editor preserves CRLF or shows the page before expansion, map the range through the [source graph](./ast.mdx#source-graph) and check for an exact match.
 
 Node IDs may change after reparsing. The following example uses node types and source ranges to restore the selection and expanded nodes.
 
@@ -146,16 +146,26 @@ import {
   remapExpandedIds,
   restoreSelectedId,
   snapshotSelection,
+  type AstTreeDocument,
   type AstTreeKind,
 } from "react-wikitext/devtools";
 
-// Match <AstTree kind={...}>; use "syntax" for the source syntax tree.
-const kind: AstTreeKind = "semantic";
-const snapshot = snapshotSelection(document, selected?.id, kind);
-const next = parseWikitext(nextSource, { retainSyntax: true });
-const restoredId = restoreSelectedId(next, snapshot);
-const restoredNode = findAstTreeNode(next, restoredId, kind);
-const expanded = remapExpandedIds(document, next, expandedIds, kind);
+export function updateTree(
+  document: AstTreeDocument,
+  nextSource: string,
+  selectedId: string | null,
+  expandedIds: ReadonlySet<string>,
+  kind: AstTreeKind,
+) {
+  const snapshot = snapshotSelection(document, selectedId, kind);
+  const next = parseWikitext(nextSource, { retainSyntax: kind === "syntax" });
+  const id = restoreSelectedId(next, snapshot);
+  return {
+    document: next,
+    selected: findAstTreeNode(next, id, kind),
+    expandedIds: remapExpandedIds(document, next, expandedIds, kind),
+  };
+}
 ```
 
 | Function                                                 | Behavior                                                                                                                                 |
@@ -194,6 +204,6 @@ The default objects are frozen. Create a new object to extend them; do not mutat
 ## Boundaries
 
 - `/devtools` loads React and AST query helpers. It does not load the parser, `/hast`, or `/view`.
-- Built entry points carry a `"use client"` directive; the components run only in Client Components.
+- In React Server Components frameworks, use the debugging tools in a [Client Component](../guide/server-rendering.mdx).
 - The debug components are outside the rendering pipeline and do not run plugins, resolvers, or sanitization. Nodes come from trusted snapshots and render as React elements and text, never through `dangerouslySetInnerHTML`.
 - The components do not edit source or synchronize an editor. Hosts connect an editor through `onSelect`, node ranges, and the selection restore helpers.

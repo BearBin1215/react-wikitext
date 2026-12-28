@@ -5,7 +5,7 @@ description: 将现有 wikitext 解析器接入语义处理、准备与 React �
 
 # 自定义解析器
 
-当应用已使用其他 wikitext 解析器，或需要自定义语法识别时，可以通过 adapter 将解析结果转换为 `react-wikitext` 所需的源码语法树。本页说明输入树的格式、校验条件和后续渲染接线；默认解析器仍由 `/parse` 提供。
+已有其他解析器时，可编写适配器将其输出转换为 `WikitextSyntaxRoot`，复用库的语义处理和 React 渲染功能。若内置解析器仅需调整命名空间或标签时，先查阅[站点配置](../api/configs.mdx)。
 
 ## 创建工厂
 
@@ -13,9 +13,9 @@ description: 将现有 wikitext 解析器接入语义处理、准备与 React �
 import { createWikitextParser, type WikitextParserAdapter } from "react-wikitext/ast";
 ```
 
-`/ast` 提供不加载 React 和默认解析器的自定义 parser 工厂。`/parse` 也导出同一个工厂，并提供内置解析器。只使用自定义适配器时，可直接从 `/ast` 导入工厂。
+`/ast` 提供不加载 React 和默认解析器的自定义解析器工厂。`/parse` 也导出同一个工厂，并提供内置解析器。只使用自定义适配器时，可直接从 `/ast` 导入工厂。
 
-adapter 负责将源码转换为源码语法树；源码归一化、预算合并、语义 AST 构建、诊断和 `meta` 由工厂处理。`context.limits` 提供合并后的 `maxSyntaxNodes` 与 `maxDepth`，adapter 可据此提前停止解析。
+适配器负责将源码转换为源码语法树；源码归一化、预算合并、语义 AST 构建、诊断和 `meta` 由工厂处理。`context.limits` 提供合并后的 `maxSyntaxNodes` 与 `maxDepth`，适配器可据此提前停止解析。
 
 使用[模板展开](./templates.mdx)时，可在适配器上声明 `extensionTags?: readonly string[]`，列出解析器启用的扩展标签名。工厂会固定这份列表，并将其计入默认缓存键。省略时沿用内置兼容列表，传入 `[]` 表示未启用扩展。自行提供 `key` 时，更改列表也应更新 `key`。
 
@@ -45,17 +45,11 @@ adapter 负责将源码转换为源码语法树；源码归一化、预算合并
 
 工厂会校验上述结构以及节点数和深度。结构错误会抛出错误码为 `PARSE_FAILED` 的 `WikitextParseError`，节点数或深度超出预算时错误码为 `SOURCE_TOO_COMPLEX`。适配器直接抛出的 `WikitextParseError` 会保留原错误码，其他异常会包装为 `PARSE_FAILED`，原异常保存在 `cause` 中。
 
-语义阶段直接复用默认适配器的 token 词汇，例如：
-
-- `heading` + `heading-title` + `text`；
-- `link` + `link-target` / `link-text`；
-- `text`、`ext`、`template`、`magic-word`、`arg`、`file`、`table`、`list` 等。
-
-不输出这些类型时，对应语法不会得到语义结构；这属于 adapter 的能力边界；库不会自动推断语法支持。
+语义处理依赖节点的类型与子节点结构。`heading` 的 `heading-title` 子节点提供标题文字，`link` 的 `link-target` 和可选的 `link-text` 分别提供目标和标签。仅返回 `text` 节点时，其中的标记按普通文字显示。
 
 ## 完整示例
 
-以下 adapter 仅识别 `== 标题 ==`、`[[目标|标签]]` 和普通段落。完整示例展示从解析器适配到 React 渲染的接线；若只需了解调用顺序，可先跳到后续的“解析、准备与渲染”小节。
+以下适配器演示标题、内链和普通段落的映射。示例为短文本逐点计算行列。接入现有解析器时，应复用解析器提供的位置信息。
 
 ```tsx preview
 import {
@@ -96,7 +90,7 @@ function createLimitedAdapter(): WikitextParserAdapter {
   const text = (start: number, end: number) =>
     node("text", start, end, [], { data: source.slice(start, end) });
 
-  // 段落内的 [[目标|标签]]；其余内容作为文本 token。
+  // 段落内的 [[目标|标签]]；其余内容作为文本节点。
   const inline = (start: number, end: number): WikitextSyntaxNode[] => {
     const slice = source.slice(start, end);
     const output: WikitextSyntaxNode[] = [];
@@ -188,16 +182,7 @@ export default function Demo() {
 }
 ```
 
-## 解析、准备与渲染
-
-示例将 adapter 注册给 `createWikitextParser`，随后把结果依次交给 `prepareWikitext` 与 `WikitextView`。自定义解析器生成的快照与默认解析器生成的快照共用准备和渲染流程；`document.meta.parser` 与 `parserVersion` 记录 adapter 提供的信息。
-
-## 边界
-
-- `react-wikitext` 不保证任意语法树都能转换为完整 wikitext 语义；语义阶段识别的 token 词汇以默认适配器实际使用的类型为准。
-- 返回的语法树必须使用 LF 归一化后的源码坐标；不要在 adapter 内提前做 CRLF 转换或返回原源码 offset。
-- adapter 属于可信代码；它构造的节点会进入后续清洗，但不得伪造源码位置。
-- 需要模板展开时，把同一个 parser 传给 [`/expand`](../api/expand.mdx)；展开结果仍是 wikitext，会重新解析。
+`document.meta.parser` 和 `document.meta.parserVersion` 记录适配器提供的名称与版本。适配器属于可信代码，输出中的 HTML 仍会清洗。启用[模板展开](../api/expand.mdx)时，编译器会使用传入的解析器重新解析展开后的正文。
 
 ## 相关
 

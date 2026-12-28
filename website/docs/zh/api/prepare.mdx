@@ -7,42 +7,20 @@ description: 语义树插件、解析回调、安全策略、标题锚点与渲�
 
 `/hast` 不加载解析器与 React。它把解析快照转换为已清洗的渲染快照。
 
-```ts
-import {
-  prepareWikitext,
-  prepareWikitextAsync,
-  DEFAULT_PREPARE_POLICY,
-  DEFAULT_WIKITEXT_LABELS,
-  sanitizeHref,
-  sanitizeImageUrl,
-  sanitizedAttributesToProps,
-  serializeWikitextRenderSnapshot,
-  restoreWikitextRenderSnapshot,
-} from "react-wikitext/hast";
-```
-
 ## 基本用法
 
 ```ts
-const prepared = prepareWikitext(document, {
-  resolveLink: (request) => {
-    if (request.kind !== "internal") return undefined;
-    if (request.page === undefined && request.fragment !== undefined) return undefined;
-    const page = (request.page ?? request.target).replace(/^:/u, "");
-    const path = encodeURIComponent(page).replace(/%25(?=[0-9a-f]{2})/giu, "%");
-    const fragment = request.fragment ? `#${request.fragment}` : "";
-    return { href: `/wiki/${path}${fragment}` };
-  },
-  headingIdStrategy: "instance",
+import { parseWikitext } from "react-wikitext/parse";
+import { prepareWikitext } from "react-wikitext/hast";
+
+const parsed = parseWikitext("== Example ==\n[[Help]]");
+const prepared = prepareWikitext(parsed, {
+  toc: { minHeadings: 1 },
   labels: { toc: "目录" },
 });
 ```
 
-```ts
-const prepared = await prepareWikitextAsync(document, {
-  rehypePlugins: [asyncPlugin],
-});
-```
+配置路由和媒体地址见[链接与图片](../guide/links-and-images.mdx)。使用异步插件时，请改用 [`prepareWikitextAsync`](../guide/usage.mdx#异步插件)。
 
 `prepareWikitext` 只接受解析快照；传入渲染快照会在开始处理前抛 `WikitextPrepareError("INVALID_DOCUMENT")`。
 
@@ -91,14 +69,16 @@ interface WikitextTocOptions {
 | `handlers`          | 自定义语义节点的 HAST 转换器                     |
 | `profile`           | 阶段计时接收器 `WikitextStageSink`；省略时不计量 |
 
-插件列表是结构化数组，元素可以是插件函数或 `[plugin, options]` 元组，按顺序执行。插件签名沿用 unified 的 `(tree, file)`，`file` 是 VFile。
+`wikitextPlugins` 和 `rehypePlugins` 按注册顺序运行。列表项可以是插件工厂或 `[plugin, options]` 元组。工厂接收选项，返回 `(tree, file)` 转换函数。前者处理语义树，后者处理 HAST，`file` 为 VFile。
 
 - 同步接口遇到异步插件抛 `WikitextPrepareError`，错误码 `ASYNC_PLUGIN_IN_SYNC_PATH`。
 - 异步接口支持异步插件；React 渲染前应完成准备。
-- 准备后的工作树仍受固定预算约束：50,000 节点、深度 1,000。该值不能通过解析选项修改。
 - 语义插件应为树中的每个位置提供独立的节点对象。替换整棵树时请提供独立的可变副本，快照中的 `ast` 应保持只读。复制子树时可用 `structuredClone(node)`。`origin` 必须指向当前来源图内的有效范围，生成节点可省略。共享节点、循环引用或无效来源范围会在 `wikitext` 阶段触发 `WikitextPrepareError`，错误码为 `PREPARE_FAILED`。
 - 语义插件运行后，准备阶段会重新分配节点 ID。若插件曾保存 `flattenNodes` 的结果或 ID 索引，请根据渲染快照的 `ast` 重建。
-- `handlers` 返回 `undefined` 表示回退到内建规则，返回 `null` 表示显式丢弃节点。
+
+### 规模限制
+
+语义工作树和最终 HAST 各自最多包含 50,000 个节点，最大深度为 1,000。解析选项不改变这些限制。表格补位可能增加节点数，省略补位后仍超限时，准备失败。恢复快照时也会校验树的规模，详见[序列化](./ast.mdx#序列化)。
 
 ## 解析回调
 
@@ -169,7 +149,7 @@ interface WikitextResolvedImage {
 }
 ```
 
-- `null` 与 `undefined` 都保持占位；返回对象才授权资源。`resolveLink` 与 `resolveImage` 共用同一条空值规则：`undefined` 表示没有意见，交给默认行为；`null` 表示明确不处理。
+- `resolveImage` 返回 `null` 或 `undefined` 时，文件仍显示占位。只有返回有效资源且 `src` 通过校验时，视图才会显示图片。
 - `src` 只允许 `http:` / `https:`；相对图片默认关闭。
 - 尺寸限制在 1–4096，最终 `<img>` 固定带 `loading="lazy"`。
 - `context.document` 是原始解析快照。`context.node` 是当前工作树 `context.ast` 中的 `file` 节点。
@@ -209,17 +189,30 @@ interface WikitextPreparePolicy {
 }
 ```
 
-- 与默认值做单层浅合并。
-- 数组字段整体替换；需要保留默认数组时以 `DEFAULT_PREPARE_POLICY` 为基准展开。
-- `class` 统一按 `[A-Za-z0-9_-]` 安全字符集过滤；不存在放宽或收窄 class 的 policy 选项。
-- `DEFAULT_PREPARE_POLICY` 已冻结。
-- 非法字段（policy 字段类型、labels 字段类型、`headingIdStrategy` 枚举、`handlers` 结构）在开始处理前抛 `WikitextPrepareError("PREPARE_FAILED")`。
-- 最终 HAST 与恢复快照共用同一组固定预算（50,000 节点、深度 1,000）；超限时准备阶段直接失败，库产生的合法快照总能被恢复。
+`policy` 按字段覆盖 `/hast` 导出的只读常量 `DEFAULT_PREPARE_POLICY`。数组会整体替换，例如添加禁用标签时可写 `stripTags: [...DEFAULT_PREPARE_POLICY.stripTags, "video"]`。`class` 始终按 `[A-Za-z0-9_-]` 过滤。
+
+`policy`、`labels` 或 `handlers` 结构不合法，或 `headingIdStrategy` 取值无效时，准备开始前会抛出 `WikitextPrepareError`，错误码为 `PREPARE_FAILED`。
 
 ## 文案与标题
 
-- `labels` 由准备阶段与默认值浅合并，最终写入 `meta.labels`。
-- 默认文案、字段与引用错误占位符见[定制指南](../guide/customization.mdx#文案)。恢复较早的渲染快照时，缺失的引用文案字段会补为默认值。
+准备阶段将 `labels` 与 `/hast` 导出的 `DEFAULT_WIKITEXT_LABELS` 合并，结果保存在 `meta.labels`。引用错误文案中的 `{name}`、`{group}`、`{tag}` 和 `{parameter}` 由对应值替换，按纯文本显示。恢复兼容的旧快照时，缺失的引用文案使用默认值。
+
+| 字段                                                 | 默认值                                                                                                |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `templateNotExpanded` / `parserFunctionNotEvaluated` | `Template not expanded` / `Parser function not evaluated`                                             |
+| `filePlaceholder`                                    | `File`                                                                                                |
+| `reference` / `referenceError`                       | `Reference` / `Cite error`                                                                            |
+| `referenceMissingContent`                            | `No text was provided for reference "{name}".`                                                        |
+| `referenceDuplicateDefinition`                       | `Reference "{name}" is defined more than once with different content.`                                |
+| `referenceInvalidParameter`                          | `Invalid {tag} parameter: {parameter}.`                                                               |
+| `referenceEmpty` / `referenceNested`                 | `An unnamed reference must have content.` / `Nested <ref> or <references> tags are not allowed here.` |
+| `referenceGroupMismatch`                             | `Reference "{name}" belongs to a different group: "{group}".`                                         |
+| `referenceListUnused`                                | `Reference "{name}" is defined in the list but was not used before it.`                               |
+| `toc` / `tocHide` / `tocShow` / `tocToggle`          | `Contents` / `hide` / `show` / `Toggle table of contents`                                             |
+| `categories` / `unknownNode` / `redirectTo`          | `Categories` / `Unsupported node` / `Redirect to`                                                     |
+| `blockedLink` / `blockedHtml` / `renderFailed`       | `Blocked link` / `Blocked HTML` / `Render failed`                                                     |
+| `nestedTableUnsupported` / `pageDoesNotExist`        | `Nested table not supported` / `(page does not exist)`                                                |
+
 - `headingIdStrategy` 决定逻辑锚点与 DOM ID 的映射。`headings` 保存各[章节标题](../guide/rendering.mdx#目录)的 `nodeId`、`level`、`text` 与可选的 `id`。
 - 锚点生成规则见[定制指南](../guide/customization.mdx#标题锚点)。
 
@@ -244,7 +237,7 @@ interface WikitextRenderSnapshot {
 
 ## handlers
 
-`handlers` 把自定义语义节点转换为 HAST；完整流程见[定制指南](../guide/customization.mdx#自定义语义节点)。
+`handlers` 将语义节点转换为 HAST。注册方式见[定制指南](../guide/customization.mdx#自定义语义节点)。
 
 ```ts
 type WikitextHastHandler<Node extends WikitextNode = WikitextNode> = (
@@ -267,7 +260,7 @@ type WikitextHastHandlers = {
 - 解析回调、转换函数、只读的 `authorizedImages` 与 `diagnostics`。
 - `reportDiagnostic`、`convert` 与 `convertChildren`。
 
-`handlers` 优先于内建转换，注册内建类型（例如 `heading`）会覆盖默认实现。转换结果仍会经过 rehype 插件与最终清洗；链接与图片的最终属性、图片授权和目录由整理阶段统一决定。
+`handlers` 优先于内置转换。处理器返回 `undefined` 时采用内置规则，返回 `null` 时丢弃节点。返回的 HAST 仍会经过 rehype 插件与清洗，最终输出受链接、图片授权和目录策略约束。
 
 ## URL 与属性工具
 

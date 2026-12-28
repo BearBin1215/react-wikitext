@@ -50,46 +50,35 @@ export function renderArticle(source: string) {
 
 在模块中创建的解析器可供多次调用复用。更换[站点配置](../api/configs.mdx)时需创建新的解析器。`prepareWikitext` 不修改原始解析快照。
 
-## 复用准备结果
-
-准备阶段会重新执行插件、HAST 转换与清洗。若解析输入和准备选项未变化，仅展示组件发生变化，则可以复用已有渲染快照：
-
-```tsx
-import type { WikitextRenderSnapshot } from "react-wikitext/hast";
-import { WikitextView } from "react-wikitext/view";
-
-function Article({ prepared }: { prepared: WikitextRenderSnapshot }) {
-  return (
-    <WikitextView
-      snapshot={prepared}
-      semanticComponents={{
-        template: ({ displayName }) => (
-          <span className="wikitext-theme template-chip">{displayName}</span>
-        ),
-      }}
-    />
-  );
-}
-```
+若只有展示组件发生变化，可将同一份 `prepared` 传给不同的 `WikitextView`。复用条件见[缓存](./performance.mdx#缓存)。
 
 ## 异步插件
 
-同步入口遇到异步插件会抛出 `ASYNC_PLUGIN_IN_SYNC_PATH`。需要异步转换时，使用 `prepareWikitextAsync`：
+同步入口遇到异步插件会抛出 `ASYNC_PLUGIN_IN_SYNC_PATH`。以下示例异步加载公告，并以纯文本插入正文。TypeScript 示例使用 `@types/hast` 声明树类型。
 
-```tsx
+```ts
+import { parseWikitext } from "react-wikitext/parse";
 import { prepareWikitextAsync } from "react-wikitext/hast";
+import type { Root } from "hast";
 
-const prepared = await prepareWikitextAsync(document, {
-  rehypePlugins: [
-    () => async (tree) => {
-      // 异步补数据或改写 HAST
-      return tree;
-    },
-  ],
-});
+export function prepareArticle(source: string, loadNotice: () => Promise<string>) {
+  return prepareWikitextAsync(parseWikitext(source), {
+    rehypePlugins: [
+      () => async (tree: Root) => {
+        const notice = await loadNotice();
+        tree.children.unshift({
+          type: "element",
+          tagName: "p",
+          properties: {},
+          children: [{ type: "text", value: notice }],
+        });
+      },
+    ],
+  });
+}
 ```
 
-必须在 React 渲染前完成准备；`WikitextView` 不会等待 Promise。服务端接入方式见[服务端与框架](./server-rendering.mdx)。
+请在渲染前等待 `prepareArticle` 返回快照。`WikitextView` 不接受 Promise。
 
 ## 组件覆盖
 
@@ -131,11 +120,10 @@ export default function Demo() {
 }
 ```
 
-组件映射与属性见 [React 组件 API](../api/react.mdx)；样式、文案和标题锚点见[样式与组件定制](./customization.mdx)。
+可覆盖的属性见[视图组件 API](../api/view.mdx#组件覆盖)。更多示例见[样式与组件定制](./customization.mdx)。
 
 ## 相关
 
 - [服务端与框架](./server-rendering.mdx)：服务端准备、序列化、Next.js 与 hydration。
 - [性能与预算](./performance.mdx)：预算、Worker 与缓存。
 - [故障排查](./troubleshooting.mdx)：`ASYNC_PLUGIN_IN_SYNC_PATH` 等常见错误。
-- [参与与反馈](../project/contributing.mdx)：报告问题，以及文档站供 AI 工具读取的纯文本入口。

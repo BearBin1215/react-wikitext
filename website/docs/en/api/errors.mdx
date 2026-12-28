@@ -74,29 +74,25 @@ The default `failureMode: "preserve"` keeps failed calls and records diagnostics
 
 ## Handling examples
 
-```ts
-import { WikitextParseError } from "react-wikitext/parse";
-
-try {
-  return parser.parse(source, { pageName: "Example" });
-} catch (error) {
-  if (error instanceof WikitextParseError && error.code === "SOURCE_TOO_LONG") {
-    return loadSourceInPages(source);
-  }
-  throw error;
-}
-```
+This function returns `null` for oversized input so the caller can ask for shorter text. It logs the code and stage of preparation errors and rethrows unexpected failures.
 
 ```ts
+import { parseWikitext, WikitextParseError } from "react-wikitext/parse";
 import { prepareWikitextAsync, WikitextPrepareError } from "react-wikitext/hast";
 
-try {
-  return await prepareWikitextAsync(parsed, { rehypePlugins });
-} catch (error) {
-  if (error instanceof WikitextPrepareError) {
-    report(error.code, error.stage, error.cause);
+export async function prepareArticle(source: string) {
+  try {
+    const parsed = parseWikitext(source, { pageName: "Example" });
+    return await prepareWikitextAsync(parsed);
+  } catch (error) {
+    if (error instanceof WikitextParseError && error.code === "SOURCE_TOO_LONG") {
+      return null;
+    }
+    if (error instanceof WikitextPrepareError) {
+      console.error(error.code, error.stage);
+    }
+    throw error;
   }
-  throw error;
 }
 ```
 

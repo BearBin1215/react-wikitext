@@ -31,17 +31,9 @@ The built-in parser shares the `react-wikitext` version and uses [`MEDIAWIKI_CON
 
 ## Schema versions
 
-| Constant                     | Value | Applies to         |
-| ---------------------------- | ----- | ------------------ |
-| `AST_SCHEMA_VERSION`         | `4`   | Semantic AST       |
-| `SYNTAX_SCHEMA_VERSION`      | `3`   | Source syntax tree |
-| `RENDER_SCHEMA_VERSION`      | `5`   | Render snapshot    |
-| `COMPILATION_SCHEMA_VERSION` | `1`   | Compilation        |
-| `SOURCE_GRAPH_VERSION`       | `1`   | Source graph       |
+The [schema table](../api/ast.mdx#version-constants) lists the current version of each format. Parse and render snapshots both contain a semantic AST. A compilation includes a parse snapshot. A mismatch in any applicable schema causes restoration to fail with `INVALID_DOCUMENT`.
 
-Each schema is versioned independently. Both parse and render snapshots include the semantic AST. Compilations also contain a parse snapshot. A mismatch in any applicable version causes restoration to fail with `INVALID_DOCUMENT`. Parser upgrades can affect content even when the schemas stay the same. Include the package and applicable schema versions in [cache keys](../guide/performance.mdx#caching).
-
-If a render snapshot expires, prepare it again from a supported parse snapshot. If the parse snapshot also expires, parse the original source again with its `pageName` and site configuration. Verify rendering and restoration in your application after upgrading.
+Parser upgrades can change the output even when schemas stay compatible. Include the package version in [cache keys](../guide/performance.mdx#caching). If only the render snapshot expires, prepare it again from a valid parse snapshot. If the parse result also expires, parse or compile the original source with its page name, site configuration, and template data.
 
 ## Version and compatibility policy
 

@@ -14,7 +14,7 @@ import { WikitextView } from "react-wikitext/view";
 See [React components](./react.mdx) and [`/hast`](./prepare.mdx) for parsing source and preparing a snapshot.
 
 :::warning
-View components run only in Client Components; the `/view` output ships a `"use client"` directive. See [Server rendering and frameworks](../guide/server-rendering.mdx) for the full boundary and SSR usage.
+In React Server Components frameworks, import `/view` from a Client Component. Traditional SSR can render `WikitextView` on the server. See [Server rendering](../guide/server-rendering.mdx).
 :::
 
 ## WikitextView
@@ -48,9 +48,14 @@ Passing a parse snapshot directly to `snapshot` causes `WikitextView` to throw a
 ## WikitextFragment
 
 ```tsx
-import { WikitextFragment } from "react-wikitext/view";
+import { getTemplateParameters } from "react-wikitext/query";
+import { WikitextFragment, type WikitextTemplateComponentProps } from "react-wikitext/view";
 
-<WikitextFragment nodes={node.children} mode="block" />;
+export function TemplatePreview({ node, displayName }: WikitextTemplateComponentProps) {
+  const [first] = getTemplateParameters(node);
+  if (!node.block || !first) return <span>{displayName}</span>;
+  return <WikitextFragment nodes={first.node.children} mode="block" />;
+}
 ```
 
 | Prop        | Description                            |
@@ -61,7 +66,7 @@ import { WikitextFragment } from "react-wikitext/view";
 
 - Must be used inside a `<WikitextView>` context, otherwise it throws.
 - `nodes` must be the **same node objects** from the current render; matching ids alone is not enough.
-- Only nodes present in the prepared HAST index render; this suits template arguments, file captions, and `ref` content.
+- Only nodes with corresponding HAST can render. The example uses `first.node.children` to show the first value of a block template. Inline templates only have a prepared placeholder by default, so the example shows the name instead.
 - Inline mode adds no wrapper without `className`, uses `<span>` with one, and block mode uses a `wikitext-fragment` container.
 - Rendering the same node twice in one view duplicates content and heading ids.
 
@@ -133,9 +138,7 @@ A semantic component replaces the whole semantic structure. Tags inside the defa
 
 For a gallery, `semanticComponents.extension` can replace the outer container with `name` set to `"gallery"`. Use `semanticComponents.file` to replace each file entry’s wrapper and pass through `children` to keep its image or placeholder and caption. Use `components.img` to replace only the image.
 
-### Custom template cards
-
-Full examples live in [Styling and components](../guide/customization.mdx#semantic-components) and [Recipes](../guide/recipes.mdx#template-card).
+To display parameters of unexpanded templates, see [Template card](../guide/recipes.mdx#template-card).
 
 ### Custom links
 

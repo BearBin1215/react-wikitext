@@ -5,7 +5,7 @@ description: 对照 MediaWiki 与 react-wikitext 的正文渲染，复现差异�
 
 # MediaWiki 渲染对照
 
-已有样本的离线验证和基线更新见[录制说明](../../../tests/fixtures/mediawiki/README.md)。判断差异是否需要修正时，核对[MediaWiki 兼容范围](../../docs/roadmap.md#mediawiki-兼容范围)。
+已有样本的离线验证和基线更新见[录制说明](../../../tests/fixtures/mediawiki/README.md)。判断差异是否需要修正时，核对[MediaWiki 兼容范围](../../docs/mediawiki-differences.md#mediawiki-兼容范围)。
 
 ## 实测环境
 

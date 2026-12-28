@@ -21,7 +21,7 @@ Choose a CSS entry based on how much of the body styling your application contro
 import { Wikitext } from "react-wikitext";
 import "react-wikitext/styles.css";
 
-<Wikitext source={source} className="wikitext-theme" />;
+<Wikitext source="== Introduction ==" className="wikitext-theme" />;
 ```
 
 `styles.css` includes the rules from `components.css`; do not import both. Both interface entries include theme variables. Use `tokens.css` when you only need variables. The root always has `wikitext-view`, which identifies the view without enabling styles. Place the opt-in class on one view or an ancestor containing multiple views.
@@ -99,23 +99,7 @@ Use `labels` to override user-visible text. Omitted fields keep the built-in Eng
 />
 ```
 
-Effective labels are stored in the render snapshot and shared by the view and its children. Reference errors support `{name}`, `{group}`, `{tag}` and `{parameter}` placeholders. Replacements render as plain text.
-
-| Field                                                | Default                                                                                               |
-| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `templateNotExpanded` / `parserFunctionNotEvaluated` | `Template not expanded` / `Parser function not evaluated`                                             |
-| `filePlaceholder`                                    | `File`                                                                                                |
-| `reference` / `referenceError`                       | `Reference` / `Cite error`                                                                            |
-| `referenceMissingContent`                            | `No text was provided for reference "{name}".`                                                        |
-| `referenceDuplicateDefinition`                       | `Reference "{name}" is defined more than once with different content.`                                |
-| `referenceInvalidParameter`                          | `Invalid {tag} parameter: {parameter}.`                                                               |
-| `referenceEmpty` / `referenceNested`                 | `An unnamed reference must have content.` / `Nested <ref> or <references> tags are not allowed here.` |
-| `referenceGroupMismatch`                             | `Reference "{name}" belongs to a different group: "{group}".`                                         |
-| `referenceListUnused`                                | `Reference "{name}" is defined in the list but was not used before it.`                               |
-| `toc` / `tocHide` / `tocShow` / `tocToggle`          | `Contents` / `hide` / `show` / `Toggle table of contents`                                             |
-| `categories` / `unknownNode` / `redirectTo`          | `Categories` / `Unsupported node` / `Redirect to`                                                     |
-| `blockedLink` / `blockedHtml` / `renderFailed`       | `Blocked link` / `Blocked HTML` / `Render failed`                                                     |
-| `nestedTableUnsupported` / `pageDoesNotExist`        | `Nested table not supported` / `(page does not exist)`                                                |
+Labels are stored in the render snapshot. See [Labels and headings](../api/prepare.mdx#labels-and-headings) for fields, defaults, and reference error placeholders.
 
 ## Heading anchors
 
@@ -125,19 +109,7 @@ Effective labels are stored in the render snapshot and shared by the view and it
 | `mediawiki`          | A single view that must match existing `#Section` links            | Uses bare anchors without a prefix    |
 | `none`               | Pages that do not need heading navigation                          | Generates no heading ids or TOC links |
 
-Set the strategy through prepare options. Application TOCs should read headings from the same render snapshot and generate matching links:
-
-```tsx
-const prepared = prepareWikitext(document, { headingIdStrategy: "mediawiki" });
-
-prepared.headings.map((heading) => (
-  <a key={heading.nodeId} href={`#${heading.id}`}>
-    {heading.text}
-  </a>
-));
-```
-
-For `instance`, set `idPrefix` explicitly or let React `useId` supply it. Inside view components, use `useWikitextIds().toHref()` to generate fragment links with the instance prefix.
+Choose a strategy with `prepareOptions.headingIdStrategy`. Under `instance`, the view derives a prefix from React `useId` by default. Custom components inside the view can use `useWikitextIds().toHref()` to prefix fragment links. For navigation outside the view, see the [sidebar TOC example](./recipes.mdx#build-a-sidebar-toc-from-a-render-snapshot).
 
 Anchors use the plain text of [section headings](./rendering.mdx#table-of-contents), with whitespace normalized to `_` and a limit of 1024 Unicode characters. Primary anchors follow HTML5 rules, with MediaWiki legacy anchors added when needed. Duplicate checks compare both anchors and ignore ASCII case, incrementing from `_2` on conflicts. Empty headings use `section-{n}`. `headings[].id` and TOC links use the primary anchor. The view maps fallback anchors, local fragments, and table `headers`. Literal `%HH` in headings becomes `%25HH` in links.
 
@@ -165,7 +137,7 @@ The following example adds an application class to blockquotes while preserving 
 
 Use `semanticComponents` to replace templates, files, references, or links by semantic type. See the [template card recipe](./recipes.mdx#template-card) for a complete example, and the [`/view` reference](../api/view.mdx#component-overrides) for props and supported types.
 
-`WikitextFragment` renders template parameters, file captions, and reference content that the default conversion does not output. It must run inside the `WikitextView` context and receive the same node objects from the current render snapshot. `semanticComponents.reference` replaces only reference superscripts; the library still generates the endnotes section, and `references` itself produces no semantic-component call.
+[`WikitextFragment`](../api/view.mdx#wikitextfragment) reuses content already prepared in the same render snapshot. `semanticComponents.reference` replaces only reference superscripts. The library still generates the endnotes section. `references` itself produces no semantic component call.
 
 `semanticComponents.extension` receives extension nodes other than `ref`, which uses `semanticComponents.reference`.
 
@@ -180,12 +152,15 @@ Use `useWikitextContext()`, `useWikitextLabels()`, and `useWikitextIds()` inside
 `wikitextPlugins` process a cloned semantic tree. `rehypePlugins` run after HAST conversion and before final sanitization. This plugin adds an application class to paragraphs:
 
 ```tsx
+import type { Root } from "hast";
+import { Wikitext } from "react-wikitext";
+
 <Wikitext
   className="wikitext-theme"
-  source={source}
+  source="Example"
   prepareOptions={{
     rehypePlugins: [
-      () => (tree) => {
+      () => (tree: Root) => {
         for (const child of tree.children) {
           if (child.type === "element" && child.tagName === "p") {
             const classes = child.properties.className;
@@ -199,7 +174,7 @@ Use `useWikitextContext()`, `useWikitextLabels()`, and `useWikitextIds()` inside
       },
     ],
   }}
-/>
+/>;
 ```
 
 Plugins do not modify the original parse snapshot; preparation reassigns node ids on the working tree. Synchronous entries reject async plugins; use `prepareWikitextAsync` for async work. Final sanitization always runs after rehype plugins.

@@ -168,7 +168,6 @@ interface SourceSnapshotLike {
 
 - Zero-length nodes are excluded from `findNodeAtOffset` by default; use `includeZeroLength` to change that.
 - `getSourceText` returns the entire source span of a node, which can include hidden content such as comments. It returns an empty string for generated content without `origin`.
-- To index by id, build a `Map` from `flattenNodes`.
 - Preparation reassigns node ids. Arrays or id indexes from `flattenNodes` held by plugins before that are not updated automatically, so build them again.
 - Query transformed nodes with the render snapshot; do not use its ids against the original parse snapshot.
 
@@ -261,7 +260,7 @@ Both restore functions check schema versions, agreement between the source and t
 | `COMPILATION_SCHEMA_VERSION` | `1`           | Compilation        |
 | `SOURCE_GRAPH_VERSION`       | `1`           | Source graph       |
 
-A version change means the corresponding data shape is incompatible. Include the relevant versions in cache keys when caching or transferring data across processes.
+Each schema has its own version. See [Status and compatibility](../project/status.mdx#schema-versions) for restoration and cache invalidation across versions.
 
 ## Related
 

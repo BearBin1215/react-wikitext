@@ -1,6 +1,6 @@
 ---
 title: 快速开始
-description: 安装 react-wikitext，并把一段 wikitext 渲染为 React 元素。
+description: 安装 react-wikitext 并渲染第一段 wikitext。
 ---
 
 import { PackageManagerTabs } from "@rspress/core/theme";
@@ -9,7 +9,7 @@ import { PackageManagerTabs } from "@rspress/core/theme";
 
 ## 环境要求
 
-- React `>=18.2 <20`（peer dependency）；`react-dom` 可选，服务端渲染或 hydration 时安装。
+- React `>=18.2 <20`（peer dependency）；`react-dom` 可选，使用 React DOM 渲染或水合时安装。
 - 构建或服务端运行需要 Node `^22.13 || >=24.11`。
 
 本站跟随主分支，以上要求可能先于 npm 发布更新。文档与发布版本的区别及当前兼容矩阵见[状态与兼容性](../project/status.mdx)；版本变更与迁移步骤见[升级指南](../project/migrations.mdx)。
@@ -39,15 +39,7 @@ export default function Article() {
 
 根节点为 `div.wikitext-view`。`lang` 与 `dir` 会写入容器属性。复用已有 MediaWiki 样式时可省略主题类与样式导入。使用 React Server Components 时，请在[客户端组件](./server-rendering.mdx)中使用 `Wikitext` 和 `WikitextView`。
 
-## 默认渲染结果
-
-- 标题、段落、粗体、斜体、列表、定义列表、表格、代码块与参考文献正常渲染。
-- 页内片段可以直接跳转，跨页链接需要宿主提供地址，图片默认只显示占位；接入方式见[链接与图片](./links-and-images.mdx)。
-- 模板和解析器函数默认显示占位，可按需启用[模板展开](./templates.mdx)。
-- 同页章节标题达到 4 个时自动生成目录。分类汇总到文末底栏。
-- 未知结构降级为源码卡片，不会导致整页渲染失败。
-
-逐项状态见[支持矩阵](./syntax-support.mdx)，细节见[渲染行为](./rendering.mdx)。
+示例会显示一个二级标题、一段带粗体和斜体的文字，以及两项无序列表。跨页内链“链接”默认仅显示文字，配置 [`resolveLink`](./links-and-images.mdx) 后即可跳转。其他语法的默认输出见[支持矩阵](./syntax-support.mdx)。
 
 ## 下一步
 

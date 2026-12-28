@@ -21,7 +21,7 @@ import type { ParserConfig, ParserConfigOverrides } from "react-wikitext/configs
 | `MEDIAWIKI_CONFIG`      | Built-in MediaWiki site configuration                               |
 | `createMediaWikiConfig` | Deep-merges overrides over the default and returns a validated copy |
 
-`MEDIAWIKI_CONFIG` is deeply frozen. Mutating it fails at runtime and affects neither existing nor future parsers; use `createMediaWikiConfig` to adjust site config.
+`MEDIAWIKI_CONFIG` and its nested values are read-only. Use `createMediaWikiConfig` to create a separate site configuration.
 
 `ParserConfig` describes namespaces and aliases, HTML and extension tags, file options, protocols, redirects, magic words, behavior switches, and language variants. `ParserConfigOverrides` lets you specify just the fields you want to change.
 
@@ -39,9 +39,8 @@ import type { ParserConfig, ParserConfigOverrides } from "react-wikitext/configs
 
 ## Creating a parser
 
-- The factory deep-copies and normalizes config: it fills `excludes`, normalizes `doubleUnderscore`, and validates the types of list entries and mapping values.
 - Both `createMediaWikiConfig` and `createWikiparser` throw `WikitextParseError` with code `INVALID_CONFIG` for malformed configuration.
-- Changing config requires a new parser, so parsing never mutates shared config implicitly.
+- A parser keeps a copy of its initial configuration. Create a new parser when the site configuration changes.
 - Set source length, node count and depth limits in [parse options](./parse.mdx#parse-options). Specify `defaults` when creating a parser and override them per call.
 
 ## Custom site config

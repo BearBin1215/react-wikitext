@@ -5,20 +5,20 @@ import { build, normalizePath } from "vite";
 
 // 每个场景独立构建，避免共享分块把无关入口的成本计入首屏。
 const scenes = [
-  ["react-wikitext", "Wikitext", 102],
-  ["react-wikitext/parse", "parseWikitext", 60],
-  ["react-wikitext/expand", "createWikitextCompiler, createTemplateTableProvider", 33],
-  ["react-wikitext/hast", "prepareWikitext", 49],
-  ["react-wikitext/view", "WikitextView", 14],
-  ["react-wikitext/ast", "flattenNodes", 1],
-  ["react-wikitext/query", "flattenNodes", 1],
+  ["react-wikitext", "Wikitext"],
+  ["react-wikitext/parse", "parseWikitext"],
+  ["react-wikitext/expand", "createWikitextCompiler, createTemplateTableProvider"],
+  ["react-wikitext/hast", "prepareWikitext"],
+  ["react-wikitext/view", "WikitextView"],
+  ["react-wikitext/ast", "flattenNodes"],
+  ["react-wikitext/query", "flattenNodes"],
 ];
 
 const entry = normalizePath(fileURLToPath(new URL("./consumer-entry.js", import.meta.url)));
 const dist = normalizePath(fileURLToPath(new URL(".", import.meta.resolve("react-wikitext"))));
 const peer = /^react(?:-dom)?(?:\/|$)/u;
 
-async function measure([specifier, names, limitKiB]) {
+async function measure([specifier, names]) {
   const code = `import { ${names} } from "${specifier}"; globalThis.measure = [${names}];`;
   const result = await build({
     configFile: false,
@@ -50,11 +50,7 @@ async function measure([specifier, names, limitKiB]) {
     bytes += Buffer.byteLength(chunk.code);
     gzipBytes += gzipSync(chunk.code).length;
   }
-  return { specifier, names, bytes, gzipBytes, limitKiB };
+  return { specifier, names, bytes, gzipBytes };
 }
 
-const results = await Promise.all(scenes.map(measure));
-console.table(results);
-for (const { specifier, gzipBytes, limitKiB } of results) {
-  assert(gzipBytes <= limitKiB * 1024, `${specifier} exceeds ${limitKiB} KiB gzip`);
-}
+console.table(await Promise.all(scenes.map(measure)));

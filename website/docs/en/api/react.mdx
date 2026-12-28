@@ -8,7 +8,7 @@ description: Render wikitext source as React content on the client and handle er
 The root entry's `Wikitext` component is for rendering wikitext source directly on the client, with callbacks for parse, preparation, and render failures. If the host already has a prepared render snapshot, use [`/view`](./view.mdx), which does not load a parser.
 
 :::warning
-Components run only in Client Components; the root entry ships a `"use client"` directive. See [Server rendering and frameworks](../guide/server-rendering.mdx) for the full boundary and SSR usage.
+In React Server Components frameworks, import the root entry from a Client Component. To keep parsing on the server, see [Server rendering](../guide/server-rendering.mdx).
 :::
 
 ## Wikitext
@@ -17,7 +17,7 @@ Components run only in Client Components; the root entry ships a `"use client"` 
 import { Wikitext } from "react-wikitext";
 import "react-wikitext/styles.css";
 
-<Wikitext className="wikitext-theme" source={source} lang="en" />;
+<Wikitext className="wikitext-theme" source="== Example ==" lang="en" />;
 ```
 
 The source component parses, prepares, and renders synchronously.
@@ -51,7 +51,7 @@ interface WikitextProps extends Omit<WikitextViewProps, "snapshot"> {
 
 ### Behavior
 
-- Parsing and preparation are memoized with `[parser, source, parseOptions]` and `[parsed, prepareOptions]`; changing only `prepareOptions` reuses the previous parse.
+- When only `prepareOptions` changes, the component can reuse the previous parse. Keep parser and option references stable across frequent renders. See [Performance and budgets](../guide/performance.mdx).
 - Passing new option objects on every render reruns the corresponding stage; keep references stable.
 - Plugins and resolvers must be pure; async plugins throw `ASYNC_PLUGIN_IN_SYNC_PATH`.
 - `parseWikitext` creates a shared parser on first use. Use `/view` when no parser is needed.

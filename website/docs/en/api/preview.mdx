@@ -5,30 +5,31 @@ description: useWikitextPreview, the executor contract and the Worker transport.
 
 # Realtime preview `/preview`
 
-When an editor must update a preview as source changes, use `useWikitextPreview` to schedule a host-provided compile and preparation executor. This entry handles debouncing, cancellation, state, and stale-result filtering; the application provides the parser, compiler, and Worker.
-
-```ts
-import { useWikitextPreview, createWikitextWorkerExecutor } from "react-wikitext/preview";
-```
-
-`/preview` does not load the default parser. On the main thread, wrap a compiler in an executor; for a Worker, use `createWikitextWorkerExecutor` to connect the Worker created by the host.
+`useWikitextPreview` debounces edits, cancels requests, and ignores stale results. Supply compilation and preparation in an `executor` running on the main thread or in a Worker.
 
 ## Usage
 
-```tsx
-const preview = useWikitextPreview({
-  input: { key: pageKey, revision: editorRevision, text: source },
-  executor,
-  debounceMs: 250,
-  initialSnapshot,
-});
+`input` and `executor` are required. `input.key` identifies the page. Update `input.revision` whenever `input.text` changes. `debounceMs` defaults to 250. Set `compileOptions` to customize compilation or `initialSnapshot` to supply an initial render snapshot.
 
-return preview.snapshot ? (
-  <WikitextView className="wikitext-theme" snapshot={preview.snapshot} sourceAttributes="block" />
-) : (
-  <LoadingPreview />
-);
+```tsx
+import { useWikitextPreview, type WikitextPreviewOptions } from "react-wikitext/preview";
+import { WikitextView } from "react-wikitext/view";
+import "react-wikitext/styles.css";
+
+export function Preview(options: WikitextPreviewOptions) {
+  const { snapshot, error } = useWikitextPreview(options);
+  return (
+    <>
+      {error && <p role="alert">Preview update failed</p>}
+      {snapshot && (
+        <WikitextView className="wikitext-theme" snapshot={snapshot} sourceAttributes="block" />
+      )}
+    </>
+  );
+}
 ```
+
+An executor receives a cancellable request and returns a render snapshot.
 
 ```ts
 type WikitextPreviewExecutor = (request: WikitextPreviewRequest) => Promise<WikitextRenderSnapshot>;
@@ -41,16 +42,22 @@ interface WikitextPreviewRequest {
 }
 ```
 
-A main-thread executor reuses the compiler:
+This factory reuses a compiler on the main thread. Create the executor outside rendering so its identity stays stable across renders.
 
 ```ts
-const executor: WikitextPreviewExecutor = async (request) => {
-  const compilation = await compiler.compile(request.input, {
-    ...request.options,
-    signal: request.signal,
-  });
-  return prepareWikitext(compilation.snapshot, prepareOptions);
-};
+import type { WikitextCompiler } from "react-wikitext/expand";
+import { prepareWikitext, type WikitextPrepareOptions } from "react-wikitext/hast";
+import type { WikitextPreviewExecutor } from "react-wikitext/preview";
+
+export function createExecutor(
+  compiler: WikitextCompiler,
+  prepareOptions?: WikitextPrepareOptions,
+): WikitextPreviewExecutor {
+  return async ({ input, options, signal }) => {
+    const compilation = await compiler.compile(input, { ...options, ...(signal && { signal }) });
+    return prepareWikitext(compilation.snapshot, prepareOptions);
+  };
+}
 ```
 
 ## Result
@@ -72,7 +79,7 @@ interface WikitextPreviewResult {
 | `status`            | `idle` not started; `scheduled` waiting for the debounce; `running` in flight; `ready` has a snapshot; `error` last run failed |
 | `inputRevision`     | Revision of the current input                                                                                                  |
 | `displayedRevision` | Revision of the displayed snapshot; when it differs from `inputRevision`, the snapshot is stale                                |
-| `snapshot`          | Last successful render snapshot; `undefined` before the first success                                                          |
+| `snapshot`          | Last successful render snapshot; `undefined` before the first success unless `initialSnapshot` was supplied                    |
 | `error`             | Last failure; it can coexist with a retained old `snapshot`                                                                    |
 | `run` / `cancel`    | Skip the debounce and run now, or cancel waiting and execution                                                                 |
 
@@ -88,14 +95,7 @@ interface WikitextPreviewResult {
 
 ## Worker transport
 
-```ts
-const transport = createWikitextWorkerExecutor(worker);
-const preview = useWikitextPreview({ input, executor: transport.executor });
-// When the Worker owner unmounts; wait for all consumers of a shared transport
-transport.dispose();
-```
-
-Functions, compilers, providers and `AbortSignal` are never sent through `postMessage`; the transport only connects a host-created Worker and never loads a parser. See [`/worker`](./worker.mdx) for the protocol.
+Call `startPreviewWorker()` from the [Worker example](./worker.mdx#wiring) at application startup and keep the returned `transport`. Pass `executor={transport.executor}` to `Preview` in the editor. Once all consumers have unmounted, the Worker owner calls `transport.dispose()`.
 
 Create one transport per Worker. Multiple previews can share its `executor`. Each Hook instance increments its own `requestId`; the transport assigns separate message IDs, so callers with the same `requestId` cannot replace or cancel each other’s requests. Unmounting a preview cancels its own request. `dispose()` cancels all pending requests, removes listeners and terminates the Worker; repeated calls have no effect.
 

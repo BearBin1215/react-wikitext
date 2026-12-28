@@ -119,11 +119,11 @@ The same source with a different config or `pageName` can produce a different AS
 
 ## Custom adapter
 
-To wire another parser, import `createWikitextParser` from [`/ast`](./ast.mdx). This entry point works without the built-in parser or React. The adapter shape, syntax tree requirements, and a complete example are in [Custom parsers](../guide/custom-parser.mdx); the factory handles normalization, budgets, validation, semantic AST construction, diagnostics, and meta.
+Import `createWikitextParser` from [`/ast`](./ast.mdx) to use an adapter without loading the built-in parser or React. See [Custom parsers](../guide/custom-parser.mdx) for the input format and a complete example.
 
 `parser.extensionTags` is an optional read-only list of tag names for template expansion. The built-in parser captures it from `config.ext` at creation time.
 
-A hand-written `WikitextParser` must also implement `resolveOptions()`; objects created by `createWikitextParser` provide it automatically.
+If implementing `WikitextParser` directly, provide `resolveOptions()`. Instances created by the factory already include it.
 
 ## Errors
 
@@ -147,6 +147,5 @@ Code triggers and handling advice are in [Errors and diagnostics](./errors.mdx#e
 ## Related
 
 - Querying, serialization, and node types are in [`/ast`](./ast.mdx).
-- The full adapter flow and syntax tree shape are in [Custom parsers](../guide/custom-parser.mdx).
 - Config constants are in [`/configs`](./configs.mdx).
-- For workers or caching, parse in a worker and serialize the result back.
+- See [Performance and budgets](../guide/performance.mdx) for cache invalidation and parsing in a Worker.

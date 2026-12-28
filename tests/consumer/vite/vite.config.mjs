@@ -7,6 +7,8 @@ export default defineConfig({
   root,
   base: "./",
   build: {
+    reportCompressedSize: false,
+    chunkSizeWarningLimit: Infinity,
     outDir: "dist",
     emptyOutDir: true,
     minify: true,

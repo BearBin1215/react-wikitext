@@ -2,7 +2,7 @@
 
 English | [简体中文](https://github.com/BearBin1215/react-wikitext/blob/main/README.zh.md) | [Documentation](https://react-wikitext.pages.dev/)
 
-Render MediaWiki-style wikitext in React. Display source directly, parse and query a semantic tree, or prepare a render snapshot on the server. The built-in TypeScript parser accepts site-specific configuration and runs without Wikimedia or any other external service.
+Render MediaWiki-style wikitext in React. Pass source text to a component, parse and query the semantic tree independently, or prepare a render snapshot on the server. The built-in TypeScript parser accepts site-specific configuration and runs without Wikimedia or any other external service.
 
 ## Installation
 
@@ -33,21 +33,7 @@ Local fragments work by default. Supply URLs through `prepareOptions.resolveLink
 
 For server-side preparation, worker parsing, caching, or custom plugins, use the explicit parse → prepare → view pipeline:
 
-```tsx
-import { createWikiparser } from "react-wikitext/parse";
-import { prepareWikitext } from "react-wikitext/hast";
-import { WikitextView } from "react-wikitext/view";
-import "react-wikitext/styles.css";
-
-const source = "== Example ==\nSee [[Help|the guide]].";
-const parser = createWikiparser();
-const parsed = parser.parse(source, { pageName: "Example" });
-const prepared = prepareWikitext(parsed);
-
-export function Article() {
-  return <WikitextView className="wikitext-theme" snapshot={prepared} lang="en" />;
-}
-```
+[Basic usage](https://react-wikitext.pages.dev/guide/usage) shows how to pass the result of `parser.parse(source)` to `prepareWikitext` and render the snapshot with `WikitextView`.
 
 Clients displaying prepared snapshots can import `WikitextView` from `react-wikitext/view` to avoid loading the parser. Snapshots contain page and template source. Check the reader’s access before sending them. See [Server rendering](https://react-wikitext.pages.dev/guide/server-rendering).
 
@@ -61,8 +47,8 @@ One npm package includes ESM, CJS, and type declarations. Combine `/parse` with 
 
 ## Security
 
-- HTML and scripts inside wikitext are never executed; external content is treated as untrusted source.
-- Semantic and HAST plugins, handlers, and resolver output pass through the library's final validation and sanitization stages. Custom React components are host code and must be reviewed as trusted code.
+- The renderer filters supported HTML tags and attributes and blocks scripts in wikitext.
+- Review plugins, handlers, resolvers, and React overrides as trusted application code. The library sanitizes HAST after plugins run. React component output bypasses that step.
 - Images are disabled by default. Source HTML images and plugin images require separate authorization.
 
 See the [security model](https://react-wikitext.pages.dev/guide/security) for the full rules.

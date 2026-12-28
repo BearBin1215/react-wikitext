@@ -5,47 +5,43 @@ description: Worker handler, message protocol, cancellation and error payload.
 
 # Worker `/worker`
 
-Use this entry to connect a message handler when compilation and preparation should run in a Web Worker. `/worker` does not create a Worker, transfer a compiler or provider, or manage their lifecycle; this page covers wiring, protocol payloads, and cancellation boundaries.
-
-```ts
-import { attachWikitextWorker, createWikitextWorkerHandler } from "react-wikitext/worker";
-```
-
-This entry loads preparation and serialization tools only, not a parser or React. The host creates the compiler inside the Worker and owns the script URL, bundling, and CSP.
+`/worker` handles compilation requests in a Web Worker and returns serialized render snapshots. The application creates the Worker, configures its script URL and CSP, and creates the compiler inside the Worker.
 
 ## Wiring
 
+Register the message handler in the Worker entry. To customize links or images, pass `prepare: { resolveLink, resolveImage }` alongside `compiler` to `attachWikitextWorker`.
+
 ```ts
-// worker.ts (parser comes from createWikiparser(); revision and templates are provided by the host)
+// worker.ts
 import { createWikitextCompiler, createTemplateTableProvider } from "react-wikitext/expand";
+import { createWikiparser } from "react-wikitext/parse";
 import { attachWikitextWorker } from "react-wikitext/worker";
 
 const compiler = createWikitextCompiler({
-  parser,
-  provider: createTemplateTableProvider({ key: "site", revision, templates }),
+  parser: createWikiparser(),
+  provider: createTemplateTableProvider({
+    key: "site:example",
+    revision: "templates-v1",
+    templates: { "Template:Echo": "{{{1}}}" },
+  }),
 });
 
-attachWikitextWorker(self, { compiler, prepare: { resolveLink, resolveImage } });
+attachWikitextWorker(self, { compiler });
 ```
+
+Create the Worker on the browser main thread. Pass the returned `executor` to [Realtime preview](./preview.mdx#worker-transport) and call `dispose()` after all previews unmount.
 
 ```ts
 // main.ts
 import { createWikitextWorkerExecutor } from "react-wikitext/preview";
 
-const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
-const transport = createWikitextWorkerExecutor(worker);
+export function startPreviewWorker() {
+  const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+  return createWikitextWorkerExecutor(worker);
+}
 ```
 
-Or call the handler directly:
-
-```ts
-const handle = createWikitextWorkerHandler({ compiler });
-const response = await handle({
-  type: "compile",
-  id: "1",
-  input: { key: "page", revision: "1", text: source },
-});
-```
+For custom message handling, use `createWikitextWorkerHandler({ compiler })` inside the Worker. It returns an async function that accepts the requests below and resolves to a response.
 
 ## Protocol
 
@@ -64,7 +60,7 @@ type WikitextWorkerResponse =
 - Only serializable data crosses the boundary; functions, compilers, providers and `AbortSignal` never enter `postMessage`.
 - Create remote providers inside the Worker. Handle authentication in the host and implement reads, batching, and cancellation through `get` and optional `getMany` on the snapshot returned by `open()`.
 - Error payloads include `name`, `message`, and optional `code` and `location`.
-- When sending protocol messages directly, use a new `id` for every compilation so that old replies cannot be mistaken for current ones. The `/preview` transport assigns IDs automatically.
+- When sending protocol messages directly, use a new `id` for every compilation so that old replies cannot be mistaken for current ones. The `/preview` 的通信对象 assigns IDs automatically.
 
 ## Cancellation
 

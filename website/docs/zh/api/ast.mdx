@@ -168,7 +168,6 @@ interface SourceSnapshotLike {
 
 - 零长度节点默认不参与 `findNodeAtOffset` 的选择；可用 `includeZeroLength` 调整。
 - `getSourceText` 返回节点覆盖的整段源码，可能包含注释等不可见内容。生成内容没有 `origin` 时返回空字符串。
-- 需要按 id 建索引时用 `flattenNodes` 自行生成 `Map`。
 - 准备阶段会重新分配节点 id；插件在此之前持有的 `flattenNodes` 数组或 id 索引不会自动更新，需要重新生成。
 - 查询转换后的节点时，必须使用渲染快照；不要用渲染快照里的 id 查原始解析快照。
 
@@ -182,7 +181,7 @@ interface SourceSnapshotLike {
 | `findSourceByRole(graph, role)`                  | 返回第一个具有该角色的文本源                                     |
 | `getSourcePosition(graph, span)`                 | 把范围换算为行列坐标；未知源或越界范围抛错                       |
 | `getSpanText(graph, span)`                       | 返回范围内的源码；非法范围返回空字符串                           |
-| `mapSourceSpan(graph, span, options?)`           | 跨来源图片段映射范围；返回匹配、未映射范围、覆盖率与截断状态     |
+| `mapSourceSpan(graph, span, options?)`           | 在不同文本源之间映射区间；返回匹配、未映射范围、覆盖率与截断状态 |
 | `locateRenderedNode(snapshot, nodeId, options?)` | 把语义节点的 origin 映射到目标源；生成节点返回空结果             |
 | `findRenderedNodes(snapshot, span, options?)`    | 查找与源码范围相交的语义节点；`truncated` 表示达到上限           |
 | `validateSourceGraph(value)`                     | 断言值是合法来源图；非法时抛 `WikitextError("INVALID_DOCUMENT")` |
@@ -261,7 +260,7 @@ import {
 | `COMPILATION_SCHEMA_VERSION` | `1`    | 编译结果   |
 | `SOURCE_GRAPH_VERSION`       | `1`    | 来源图     |
 
-版本变化意味着对应数据结构不兼容；缓存或跨进程传输时应把相关版本写入缓存键。
+各结构独立版本化。跨版本恢复和缓存失效的处理方式见[状态与兼容性](../project/status.mdx#结构版本)。
 
 ## 相关
 

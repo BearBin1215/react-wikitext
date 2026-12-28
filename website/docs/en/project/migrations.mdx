@@ -5,7 +5,13 @@ description: Review behavior changes, cache invalidation, and migration steps fo
 
 # Upgrade Guide
 
-This page covers changes in previous releases that require action in your application. Before upgrading, check the current runtime requirements in [Status and compatibility](./status.mdx), then read the sections for your upgrade path.
+When skipping releases, check every section between your installed and target versions. [GitHub Releases](https://github.com/BearBin1215/react-wikitext/releases) lists all changes.
+
+## Checks for every upgrade
+
+1. Check [runtime compatibility](./status.mdx#runtime-compatibility), update dependencies and the lockfile, and use the same package version on the server and client.
+2. Include the package version in [cache keys](../guide/performance.mdx#caching). When parsing or expansion changes, rebuild results from the original page and template sources. Restoring a snapshot with a matching schema does not recompute content or source positions.
+3. Regenerate affected render snapshots and HTML. Verify navigation, server rendering, and hydration in your application.
 
 ## Upgrading from 0.9.x to 0.10.0
 
@@ -53,11 +59,9 @@ If your application relies on accessible names or DOM attributes in the table of
 
 - **TOC toggle**: keeps native checkbox semantics, names the control from the toggle name and the visible show or hide action, and points `aria-controls` at the TOC list. Instance prefixes also map the new control and list ids.
 - **Reference links**: accessible names for reference markers include the visible bracketed number; a note with one backlink includes an up arrow and the reference number in its accessible name.
-- If a cache stores rendered HTML, include the package version in its key and prepare fresh render snapshots. No public API migration or schema update is required.
+- Regenerate cached HTML for pages that include a table of contents or references.
 
 ## Upgrading from 0.8.x to 0.9.0
-
-Reparse or expand pages and rebuild your snapshot caches after upgrading.
 
 - **TOC directives**: `__TOC__` and `__FORCETOC__` take precedence over `__NOTOC__`, matching MediaWiki. Pages that relied on the old suppression order should set `toc: false`.
 - **Expression output**: `#expr` still keeps 14 significant digits, but values with a decimal exponent below `-4` or at least `14` now use uppercase `E` scientific notation. For example, `1e-5` becomes `1.0E-5` and `1e14` becomes `1.0E+14`.
@@ -71,26 +75,23 @@ Version 0.8.0 uses semantic HTML and MediaWiki classes for article content. The 
 - **Adjust style priority**: body and library interface selectors use `:where()` to lower specificity, so consumers can override them with simple container selectors. Use CSS `@import … layer(...)` to opt into cascade layers when ordering reset, library, and application styles.
 - **Update selectors**: paragraphs, lists, tables, and source HTML no longer receive generic `wikitext-*` classes. References use `.reference`, `.references`, and `.mw-cite-backlink`; the TOC uses `.toc`, categories use `.catlinks`, and resolved images use compatibility classes such as `.mw-file-element`. Library-specific placeholders, errors, and galleries keep their prefixes.
 - **Heading structure**: headings use `.mw-heading > h1`–`h6`, with the primary anchor on the heading element and legacy fallback anchors in empty spans inside it. Update code that relies on `.mw-headline` or direct child relationships.
-- **Include the package version in cache keys and rebuild snapshots.** `RENDER_SCHEMA_VERSION` increases from `4` to `5`. Old render snapshots cannot be restored. The AST and compilation schemas are unchanged. To pick up the new parsing and expansion rules, parse or compile the original source again, then prepare fresh render snapshots. Use the same version and rendering inputs on the server and client.
+- `RENDER_SCHEMA_VERSION` changes from `4` to `5`. Prepare fresh render snapshots because the old ones cannot be restored.
 
 See [Styling and components](../guide/customization.mdx#styles) for examples and host styling guidance.
 
 ## Upgrading from 0.6.x to 0.7.0
 
 - **Worker adapters**: custom `WikitextWorkerLike` adapters must support `message`, `error`, and `messageerror` events. If they implement `removeEventListener`, it must also remove listeners for those events. Native browser `Worker` instances work directly. Create one transport per Worker; multiple previews can share its executor, and the host that owns the Worker disposes it. See [Realtime preview](../api/preview.mdx#worker-transport).
-- **Preview and failure handling**: `run()` skips the debounce delay, while later edits still use the configured debounce. The first run remains immediate under Strict Mode. Both synchronous executor exceptions and rejected promises set the error state while retaining the last successful snapshot. Requests sharing a transport no longer replace each other, and compilation errors preserve `name`, `code`, and `location` when present. A Worker `error` or `messageerror` rejects all pending and future requests; the host should dispose that transport and create a new Worker and transport.
+- `run()` skips the debounce delay for one request. A failed preview can retain the last successful snapshot alongside the error. After a Worker `error` or `messageerror`, dispose the transport and recreate both the Worker and its transport.
 - **Heading anchors**: aligns HTML5 primary anchors and legacy fallback anchors with MediaWiki, correcting punctuation, whitespace, case collisions, and TOC navigation. Generated heading ids may change; check saved section links and application logic that depends on heading ids.
-- **Snapshots and caches**: include the package version in cache keys and rebuild parsed, compiled, and render snapshots from the original source to apply these rendering fixes. Matching schema versions alone do not make an old cache reusable. Use the same package version and rendering inputs on the server and client, and revalidate SSR and hydration in your application.
 
 ## Upgrading from 0.6.0 to 0.6.1
 
 - **Source positions**: corrects positions for empty template parameters, empty defaults, empty link labels, include and extension tag contents, and file parameters, and fixes parsing failures and misplaced image caption text caused by some file parameter combinations. Reparsing may change `range`, `position`, and `origin`.
 - **Reference rendering**: aligns batched numbering, list definition validation, visible Cite errors, text direction, and continuation text with MediaWiki; adds the `REFERENCE_INVALID` and `REFERENCE_INVALID_DEFINITION` diagnostic codes and the reference error `labels` fields (built-in English defaults, overridable through `labels`).
-- After upgrading, include the package version in cache keys and rebuild parsed, compiled, and render snapshots from the original source; restoring an old snapshot does not repair its stored positions. Rendered output differs from 0.6.0, so revalidate parsing, template expansion, server rendering, and hydration in your application.
 
 ## Upgrading from 0.5.x to 0.6.0
 
 - Version 0.6.0 requires Node `^22.13.0 || >=24.11.0`. Check your local, CI, build service, and server runtimes.
 - Projects that still need Node 20 can pin `react-wikitext@0.5.1` until their runtimes are upgraded.
-- After updating dependencies and the lockfile, clear or update cache keys for parsing, template compilation, and render snapshots, then rebuild caches from the original source. Schema versions remain unchanged; that does not make caches produced by the old parser reusable.
-- Revalidate parsing, template expansion, server rendering, and hydration in your application. Existing component imports, resolvers, and the explicit pipeline require no migration. The default site configuration is updated with the parser; custom configurations remain host-owned.
+- Check affected pages if you rely on the default site configuration. Applications maintain their own custom configurations.

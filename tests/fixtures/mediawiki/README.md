@@ -1,6 +1,6 @@
 # MediaWiki 渲染对照
 
-从仓库根目录运行 `pnpm test tests/oracle`，离线比较站点结果与本库输出。[请求测试](../../oracle/recording.test.ts)还会检查录制环境、按需取证和错误处理。
+从仓库根目录运行 `pnpm test tests/oracle`，离线比较站点结果与本库输出。[请求测试](../../oracle/recording.test.ts)还会检查录制环境、各检查项触发的 API 请求和错误处理。
 
 ## 选择录制环境
 
@@ -38,4 +38,4 @@ Vector 2022 用 `meta[property="mw:PageProp/toc"]` 标明目录位置。正文�
 
 外链被目录切开时，站点可能单独用一个链接包裹目录标记。仅在标记是其唯一子节点且目标与右侧续段一致时，比较前移除这层包装。视图不应为标记生成空链接。
 
-[结构比较](../../helpers/mediawikiDom.ts)会折叠空白，忽略 `wikitext-` 前缀类名和 `new`。服务端渲染后的预格式化空白、路由回调、实例前缀与属性需要在[渲染测试](../../render/)中单独验证。保留有意差异的依据见[MediaWiki 兼容范围](../../../.agents/docs/roadmap.md#mediawiki-兼容范围)。
+[结构比较](../../helpers/mediawikiDom.ts)会折叠空白，忽略 `wikitext-` 前缀类名和 `new`。服务端渲染后的预格式化空白、路由回调、实例前缀与属性需要在[渲染测试](../../render/)中单独验证。保留有意差异的依据见[MediaWiki 兼容范围](../../../.agents/docs/mediawiki-differences.md#mediawiki-兼容范围)。

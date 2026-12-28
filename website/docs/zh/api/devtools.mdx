@@ -42,7 +42,7 @@ export default function Demo() {
         selectedId={selected?.id ?? null}
         onSelect={(node) => setSelected(node)}
       />
-      <NodeInspector document={document} node={selected ?? undefined} />
+      {selected && <NodeInspector document={document} node={selected} />}
     </div>
   );
 }
@@ -68,9 +68,9 @@ interface AstTreeDocument {
 import { parseWikitext } from "react-wikitext/parse";
 import { AstTree } from "react-wikitext/devtools";
 
-const document = parseWikitext(source, { retainSyntax: true });
+const document = parseWikitext("[[Example]]", { retainSyntax: true });
 
-<AstTree document={document} onSelect={(node) => console.log(node)} />;
+<AstTree document={document} kind="syntax" onSelect={(node) => console.log(node)} />;
 ```
 
 ### 属性
@@ -135,7 +135,7 @@ const document = parseWikitext(source, { retainSyntax: true });
 
 ## 与编辑器联动
 
-`onSelect` 给出节点，`getNodeRange(node)` 给出 `[start, end)` 区间，`getNodeSource(document, node)` 给出源码文本，可以直接用于编辑器选区。受控 `selectedId` 变化后，树会请求展开祖先并滚动到选中行；受控 `expandedIds` 需要调用方接受 `onExpandedChange` 的新集合。
+`onSelect` 返回选中的节点。`getNodeSource(document, node)` 提取对应源码。`getNodeRange(node)` 返回 UTF-16 半开区间 `[start, end)`，没有来源的节点返回 `undefined`。只有编辑器文本与节点所属的文本源一致时，才能直接用该区间选中文字。编辑器保留 CRLF 或展示展开前的页面时，请先按[来源图](./ast.mdx#来源图)映射到目标文本，再检查结果是否精确。
 
 重新解析后，节点 ID 可能变化。以下示例使用节点类型和源码区间恢复选中节点与展开集合。
 
@@ -146,16 +146,26 @@ import {
   remapExpandedIds,
   restoreSelectedId,
   snapshotSelection,
+  type AstTreeDocument,
   type AstTreeKind,
 } from "react-wikitext/devtools";
 
-// 与 <AstTree kind={...}> 保持一致；语法树要使用 "syntax"。
-const kind: AstTreeKind = "semantic";
-const snapshot = snapshotSelection(document, selected?.id, kind);
-const next = parseWikitext(nextSource, { retainSyntax: true });
-const restoredId = restoreSelectedId(next, snapshot);
-const restoredNode = findAstTreeNode(next, restoredId, kind);
-const expanded = remapExpandedIds(document, next, expandedIds, kind);
+export function updateTree(
+  document: AstTreeDocument,
+  nextSource: string,
+  selectedId: string | null,
+  expandedIds: ReadonlySet<string>,
+  kind: AstTreeKind,
+) {
+  const snapshot = snapshotSelection(document, selectedId, kind);
+  const next = parseWikitext(nextSource, { retainSyntax: kind === "syntax" });
+  const id = restoreSelectedId(next, snapshot);
+  return {
+    document: next,
+    selected: findAstTreeNode(next, id, kind),
+    expandedIds: remapExpandedIds(document, next, expandedIds, kind),
+  };
+}
 ```
 
 | 函数                                                     | 行为                                                                                                 |
@@ -194,6 +204,6 @@ const expanded = remapExpandedIds(document, next, expandedIds, kind);
 ## 边界
 
 - `/devtools` 加载 React 与 AST 查询函数，不加载解析器、`/hast` 或 `/view`。
-- 构建产物的入口带 `"use client"` 指令，组件只能在客户端组件中使用。
+- 在 React Server Components 框架中，请将调试组件放在[客户端组件](../guide/server-rendering.mdx)中。
 - 调试组件不属于渲染管线，不运行插件、解析回调或清洗；节点来自可信快照，输出使用 React 元素与文本节点，不使用 `dangerouslySetInnerHTML`。
 - 组件不编辑源码，也不与编辑器双向同步；宿主通过 `onSelect`、节点区间与选择恢复辅助函数完成编辑器联动。

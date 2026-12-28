@@ -22,25 +22,16 @@ Import `Wikitext` from the root entry to render source directly. Combine the sub
 | [`react-wikitext/configs`](./configs.mdx)   | MediaWiki configuration constants, builder, and types                                                         | No                            | No          |
 | [`react-wikitext/worker`](./worker.mdx)     | Worker message handlers and protocol types                                                                    | No; host injects dependencies | No          |
 | [`react-wikitext/preview`](./preview.mdx)   | `useWikitextPreview` and Worker transport                                                                     | No                            | Yes         |
-| [`react-wikitext/devtools`](./devtools.mdx) | AST tree, node inspector, and selection restoration helpers                                                   | No                            | Yes         |
+| [`react-wikitext/devtools`](./devtools.mdx) | Syntax and semantic tree views, node inspector, and selection restoration helpers                             | No                            | Yes         |
 
 Import styles from separate subpaths: `react-wikitext/styles.css` provides the full theme and library interfaces; `react-wikitext/components.css` styles library interfaces only; `react-wikitext/tokens.css` provides theme variables only; and `react-wikitext/devtools.css` styles debug components. See [Styling and component customization](../guide/customization.mdx).
 
-The root entry does not export the entry-specific APIs from `/parse`, `/expand`, `/hast`, `/unified`, or `/devtools`. Import these APIs from their corresponding subpaths.
-
-`/parse` produces a parse snapshot. `/hast` runs plugins on a copy and produces a render snapshot. When querying nodes, use IDs from the [corresponding snapshot](../guide/concepts.mdx).
-
 ## Combinations and loading boundaries
 
-| Combination                              | Purpose                                                              |
-| ---------------------------------------- | -------------------------------------------------------------------- |
-| Root `Wikitext`                          | Render source directly on the client.                                |
-| `/parse` + `/hast` + `/view`             | Parse and prepare outside React, then render the snapshot.           |
-| `/parse` + `/query`                      | Parse source and query semantic nodes independently of React.        |
-| `/expand` + `/parse` + `/hast` + `/view` | Expand supported templates, then prepare and render.                 |
-| `/unified`                               | Process source, semantic plugins, and HAST plugins in a fixed order. |
-| `/worker` + `/preview`                   | Run work in a Worker and schedule editor previews.                   |
+Import each API from its listed entry point. See [Basic usage](../guide/usage.mdx) for examples.
 
-The root and `/view` entries are client component entries. Whether other entries are suitable for server use depends on their exports. See [Server rendering and frameworks](../guide/server-rendering.mdx) for React Server Components and hydration boundaries.
+- For standalone parsing, create a parser with `/parse` and inspect the result with `/query`. To read existing snapshots, use `/query` alone. `/ast` also exports those queries along with models, validation, snapshot restoration, and the custom parser factory.
+- Supply a parser or compiler to `/expand`, `/unified`, and `/worker`. `/view` accepts a render snapshot. Restore transferred render snapshots with `/hast`.
+- In React Server Components projects, use the root entry, `/view`, `/preview`, and `/devtools` in Client Components and `/worker` in Worker scripts. These entries carry the `"use client"` directive. Use `/parse`, `/expand`, and `/hast` on the server. See [Server rendering and frameworks](../guide/server-rendering.mdx).
 
-Error classes are exported by the root and their respective feature entries. Errors and diagnostics have different handling paths; see [Errors and diagnostics](./errors.mdx). Runtime, release, and license details are in [Status and compatibility](../project/status.mdx).
+[Errors and diagnostics](./errors.mdx) lists the error classes exported by each entry point. See [Status and compatibility](../project/status.mdx) for runtime and version policies.

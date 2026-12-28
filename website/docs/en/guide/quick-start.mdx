@@ -39,15 +39,7 @@ export default function Article() {
 
 The root element is `div.wikitext-view`. It receives the `lang` and `dir` attributes. Omit the theme class and stylesheet when using existing MediaWiki styles. In React Server Components projects, use `Wikitext` and `WikitextView` in [client components](./server-rendering.mdx).
 
-## Default output
-
-- Headings, paragraphs, bold, italic, lists, definition lists, tables, code blocks, and references render as structured output.
-- Local fragments work by default. See [Links and images](./links-and-images.mdx) to configure routes to other pages and replace file placeholders.
-- Templates and parser functions display placeholders by default. Enable [template expansion](./templates.mdx) as needed.
-- A table of contents appears automatically once a page has four section headings. Categories appear in a footer.
-- Unknown structures degrade to source cards, so the page continues to render.
-
-See [Syntax support](./syntax-support.mdx) for per-construct status and [Rendering behavior](./rendering.mdx) for details.
+The example renders a level-two heading, a paragraph with bold and italic text, and a two-item list. The label “internal link” appears as text until you supply a destination through [`resolveLink`](./links-and-images.mdx). See [Syntax support](./syntax-support.mdx) for other defaults.
 
 ## Next steps
 
