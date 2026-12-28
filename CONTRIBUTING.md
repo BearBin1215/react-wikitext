@@ -32,13 +32,13 @@ pnpm typecheck
 pnpm test
 ```
 
-按改动范围追加下列验证。`pnpm test:consumer:browser` 会先运行 `pnpm test:consumer`，后者包含 `pnpm build`。涉及多个范围时，已包含的命令无需重复执行。
+按改动范围追加下列验证。`pnpm test:consumer:browser` 包含 `pnpm test:consumer`。`pnpm test:package` 在仓外安装 npm 归档，覆盖消费测试、无障碍检查和表格预算。已覆盖的检查无需重复执行。
 
 | 改动范围 | 追加命令 | 核对结果 |
 | --- | --- | --- |
 | 文档站或站点示例 | `pnpm docs:build` | 双语页面、示例和站内链接构建成功。 |
 | 验收台、编辑交互或调度 | `pnpm test:e2e` | 开发态浏览器流程正常。 |
-| 构建、导出、类型或依赖 | `pnpm test:consumer` | ESM、CJS、声明、CSS、入口隔离和[体积预算](.agents/docs/verification.md#入口隔离与体积)符合预期。 |
+| 构建、导出、类型或依赖 | `pnpm test:package` | ESM、CJS、声明、CSS、入口隔离和[体积预算](.agents/docs/verification.md#入口隔离与体积)符合预期。 |
 | 渲染产物、样式、解析器加载或 Worker | `pnpm test:consumer:browser` | Vite 与 webpack 生产宿主能执行相关路径。 |
 | 主题、导航、键盘交互或无障碍语义 | `pnpm test:a11y` | 核对明暗主题、焦点、引用回链及[需人工复核的项目](.agents/docs/verification.md#浏览器验证)。 |
 | 表格布局或渲染预算 | `pnpm test:budget` | 真实单元格保留，宽表在预期容器内滚动。 |

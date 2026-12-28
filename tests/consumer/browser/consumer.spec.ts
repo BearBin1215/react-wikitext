@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import packageJson from "../../../package.json" with { type: "json" };
+import packageJson from "react-wikitext/package.json" with { type: "json" };
 import { collectErrors } from "./errors";
 
 async function readResult(page: Page) {

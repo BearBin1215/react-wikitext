@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { includesParser } from "./parser-isolation.cjs";
 import { traceEntry } from "./trace-entry.mjs";
 
@@ -91,6 +93,7 @@ assert.equal(
 );
 const prepared = hast.prepareWikitext(document);
 assert.equal(prepared.headings[0]?.id, "Head");
+assert.match(renderToStaticMarkup(createElement(WikitextView, { snapshot: prepared })), /<h2\b/u);
 assert.equal(hast.sanitizeHref("javascript:alert(1)"), null);
 
 const unified = require("react-wikitext/unified");

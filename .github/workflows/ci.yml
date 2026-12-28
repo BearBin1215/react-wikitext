@@ -2,7 +2,9 @@ name: CI
 
 on:
   push:
+    tags-ignore: ["v[0-9]*"]
   pull_request:
+  workflow_call:
 
 jobs:
   verify:
@@ -19,19 +21,16 @@ jobs:
       - run: pnpm run lint
       - run: pnpm run typecheck
       - run: pnpm test
-      - run: pnpm run test:consumer
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm run test:package
+      - run: git diff --exit-code -- package.json
       - run: pnpm run docs:build
+      - run: pnpm run test:e2e
       - uses: actions/upload-artifact@v7
         with:
-          name: dist
-          path: dist/
-      - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm exec playwright test --config playwright.consumer.config.ts --grep "@consumer"
-      - run: pnpm run test:a11y:build
-      - run: pnpm exec playwright test --config playwright.consumer.config.ts --grep "@a11y"
-      - run: node tests/consumer/browser/generate-budget.mjs
-      - run: pnpm exec playwright test --config playwright.consumer.config.ts --grep "@budget"
-      - run: pnpm run test:e2e
+          name: npm-package
+          path: test-results/npm/react-wikitext.tgz
+          if-no-files-found: error
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
@@ -39,6 +38,7 @@ jobs:
           path: |
             test-results/playwright-consumer/
             test-results/a11y/
+            test-results/budget/
           retention-days: 7
           if-no-files-found: ignore
 
@@ -51,19 +51,17 @@ jobs:
         node-version: ["22.13.0", 24, 26]
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node-version }}
       - uses: actions/download-artifact@v8
         with:
-          name: dist
-          path: dist
-      - run: pnpm install --prod --frozen-lockfile
-      - run: node tests/consumer/node-parse.mjs
-      - run: node tests/consumer/node-parse.cjs
+          name: npm-package
+          path: test-results/npm
+      - run: node tests/consumer/installed.mjs node
 
   react-18:
+    needs: verify
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -86,5 +84,8 @@ jobs:
       - run: pnpm add -D react@${{ matrix.react-version }} react-dom@${{ matrix.react-version }} @types/react@${{ matrix.react-types-version }} @types/react-dom@${{ matrix.react-dom-types-version }}
       - run: pnpm run typecheck:react18
       - run: pnpm exec vitest run tests/components tests/render tests/devtools tests/preview
-      - run: pnpm run test:dist
-      - run: pnpm run test:types:consumer
+      - uses: actions/download-artifact@v8
+        with:
+          name: npm-package
+          path: test-results/npm
+      - run: node tests/consumer/installed.mjs react

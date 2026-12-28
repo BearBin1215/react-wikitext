@@ -1,7 +1,7 @@
 const { existsSync, readFileSync } = require("node:fs");
-const { dirname, resolve } = require("node:path");
+const { dirname } = require("node:path");
 
-const dist = resolve(__dirname, "../../dist");
+const dist = dirname(require.resolve("react-wikitext"));
 
 /** 按来源判断分块职责，纯转导出入口可能没有 source map。 */
 function entrySources(files = Object.keys(require.cache)) {

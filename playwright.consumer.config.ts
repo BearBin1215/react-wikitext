@@ -5,6 +5,8 @@ const baseURL = `http://127.0.0.1:${port}`;
 
 export default defineConfig({
   testDir: "./tests/consumer/browser",
+  // 避免工作区的 paths 将消费测试重定向到尚未打包的源码和样式。
+  tsconfig: "./tests/consumer/types/tsconfig.bundler.json",
   outputDir: "./test-results/playwright-consumer",
   timeout: 60_000,
   expect: { timeout: 10_000 },

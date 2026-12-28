@@ -30,6 +30,8 @@
 
 [源码检查](../../tests/api/boundaries.test.ts)按 TypeScript 的模块解析结果检查分层，运行时依赖违规会给出导入路径。`pnpm test:dist` 构建后检查真实产物。例如 [`/query` 隔离测试](../../tests/consumer/isolate-query.mjs)分别读取 CommonJS 已加载的模块和 ESM 引用图，通过 source map 核对分块来源，再验证 `/ast` 转导出的函数身份。
 
+`pnpm test:package` 生成 `test-results/npm/react-wikitext.tgz`。[独立宿主](../../tests/consumer/installed.mjs)在系统临时目录中安装归档，从包名解析入口。构建工具复用仓库锁定的版本，CSS 源码仅用于比较打包结果。复查同一份归档时执行 `node tests/consumer/installed.mjs browser`。将末尾参数改为 `node` 可分别用 ESM 和 CJS 验证解析与展开，改为 `react` 可单独检查当前 React 版本下的导出、声明和服务端渲染。
+
 执行 `pnpm build` 后可单独运行 `pnpm test:size`。[入口体积测试](../../tests/consumer/entry-size.mjs)对每个场景独立运行 Vite 生产构建，目标为 ES2022，React 和 React DOM 由宿主提供。报告列出压缩后的 JS 字节数和各分块 gzip 字节数之和，按后者检查预算。打包器可剔除未使用的导出，结果不能代表 Node 直接加载整个入口时读取的文件大小。
 
 ## 浏览器验证

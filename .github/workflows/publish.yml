@@ -9,7 +9,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   publish:
+    needs: verify
     runs-on: ubuntu-latest
 
     # npm 侧 trusted publisher 绑定的 environment 名，必须与此处一致
@@ -22,22 +28,19 @@ jobs:
       id-token: write
 
     steps:
-      - uses: actions/checkout@v7
-
-      - uses: pnpm/action-setup@v6
-
       # npm trusted publishing 通过 OIDC 认证，无需配置 registry-url。
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: npm-package
 
       - name: Resolve version and dist-tag
         id: release
         run: |
-          version="$(node -p "require('./package.json').version")"
+          version="$(tar -xOf react-wikitext.tgz package/package.json | jq -er .version)"
           if [ "v$version" != "$GITHUB_REF_NAME" ]; then
             echo "tag $GITHUB_REF_NAME 与 package.json 的 version $version 不一致" >&2
             exit 1
@@ -53,11 +56,10 @@ jobs:
           esac
           echo "dist_tag=$dist_tag" >> "$GITHUB_OUTPUT"
 
-      - run: pnpm test:consumer
-
       # OIDC 发布要求 npm >= 11.5.1，runner 自带的 npm 版本不保证满足
       - run: npm install -g npm@^11
 
-      # npm publish 会触发 prepublishOnly 并重建 dist。
       - name: Publish to npm
-        run: npm publish --tag "${{ steps.release.outputs.dist_tag }}"
+        env:
+          DIST_TAG: ${{ steps.release.outputs.dist_tag }}
+        run: npm publish ./react-wikitext.tgz --tag "$DIST_TAG"

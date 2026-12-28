@@ -1,10 +1,9 @@
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import { collectErrors } from "./errors";
 
 function stylesheet(entry = "styles.css"): string {
-  return readFileSync(resolve("dist", entry), "utf8");
+  return readFileSync(new URL(import.meta.resolve("react-wikitext/" + entry)), "utf8");
 }
 
 function fixture(): string {

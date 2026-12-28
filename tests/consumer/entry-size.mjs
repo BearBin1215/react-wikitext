@@ -15,7 +15,7 @@ const scenes = [
 ];
 
 const entry = normalizePath(fileURLToPath(new URL("./consumer-entry.js", import.meta.url)));
-const dist = normalizePath(fileURLToPath(new URL("../../dist/", import.meta.url)));
+const dist = normalizePath(fileURLToPath(new URL(".", import.meta.resolve("react-wikitext"))));
 const peer = /^react(?:-dom)?(?:\/|$)/u;
 
 async function measure([specifier, names, limitKiB]) {

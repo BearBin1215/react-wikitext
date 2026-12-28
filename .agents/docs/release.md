@@ -32,7 +32,7 @@
 
 ## 执行发布
 
-1. 确认[持续集成](../../.github/workflows/ci.yml)通过。Node 版本矩阵使用生产依赖运行已构建产物的解析和展开用例。React 18 任务还会检查对应类型、组件与产物。两者覆盖的范围不同。
+1. 确认[持续集成](../../.github/workflows/ci.yml)通过。验证任务运行 `pnpm test:package`，核对构建未改写已提交的包清单，上传通过验收的 npm 归档。Node 矩阵从该归档安装并验证解析与展开。React 18 矩阵使用匹配的类型和运行时检查源码，再安装同一归档验证导出、声明和服务端渲染。
 2. 依据实际兼容影响选择版本，尤其要检查依赖升级对运行环境下限的影响。用 `pnpm release <version> --dry-run` 预览拟发布版本和说明。发布说明从 Conventional Commits 生成，破坏性变更应写明升级要求。
 3. 确认发布时，用 `pnpm release` 交互选择版本，或显式指定增量或版本号。[release-it 配置](../../.release-it.ts)负责更新版本、提交、创建并推送标签、创建 GitHub Release。GitHub Release 需要 `GH_TOKEN`。
-4. 推送版本标签会触发 [npm 发布工作流](../../.github/workflows/publish.yml)。工作流核对标签和包版本，运行产物消费测试，再通过受信发布环境发布。正式版本使用 `latest`，预发布版本使用预发布标识的第一段。发布后分别核对 GitHub Release 和 npm 版本及分发标签。
+4. 推送版本标签会触发 [npm 发布工作流](../../.github/workflows/publish.yml)。工作流复用持续集成，等待全部矩阵通过，再在 `npm-release` 环境中下载本次验证的归档。确认归档内的版本与标签一致后，用 OIDC 直接发布该文件。正式版本使用 `latest`，预发布版本使用预发布标识的第一段。发布后分别核对 GitHub Release 和 npm 版本及分发标签。

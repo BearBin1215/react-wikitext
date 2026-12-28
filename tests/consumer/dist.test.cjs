@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { readFileSync, readdirSync } = require("node:fs");
-const { join } = require("node:path");
+const { dirname, join } = require("node:path");
 const { bundle, Features } = require("lightningcss");
 
 const packageJson = require("react-wikitext/package.json");
@@ -79,7 +79,7 @@ assert.equal(configs.MINIMUM_CONFIG, undefined);
 assert.equal(configs.normalizeConfig, undefined);
 assert.equal(configs.MEDIAWIKI_CONFIG_SOURCE, undefined);
 
-const dist = join(__dirname, "../../dist");
+const dist = dirname(require.resolve("react-wikitext"));
 const cssSources = {
   "styles.css": "src/styles/view.css",
   "components.css": "src/styles/components.css",
@@ -96,7 +96,7 @@ assert.deepEqual(
 );
 for (const file of cssFiles) {
   const source = cssSources[file];
-  const css = readFileSync(join(dist, file), "utf8");
+  const css = readFileSync(require.resolve("react-wikitext/" + file), "utf8");
   assert.notEqual(css, "", `${file} should not be empty`);
   const bundled = bundle({
     filename: join(__dirname, "../../", source),
@@ -116,7 +116,6 @@ assert.equal(packageJson.exports["./devtools"].import.default, "./dist/devtools.
 assert.equal(packageJson.exports["./devtools"].require.default, "./dist/devtools.cjs");
 assert.equal(packageJson.exports["./devtools.css"], "./dist/devtools.css");
 
-let providerCalls = 0;
 const compiler = expandApi.createWikitextCompiler({
   parser: parseApi.createWikiparser(),
   provider: expandApi.createTemplateTableProvider({
@@ -134,7 +133,6 @@ compiler
   .then(async (compilation) => {
     assert.equal(compilation.snapshot.source, "hello 2000 Help:Hello world");
     assert.equal(compilation.status, "complete");
-    assert.equal(providerCalls, 0, "table entries must not call a remote provider");
     await compiler.dispose();
     console.log("CJS consumer smoke passed.");
     return undefined;

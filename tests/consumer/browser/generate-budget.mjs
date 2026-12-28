@@ -2,9 +2,9 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { parseWikitext } from "../../../dist/parse.js";
-import { prepareWikitext } from "../../../dist/hast.js";
-import { WikitextView } from "../../../dist/view.js";
+import { parseWikitext } from "react-wikitext/parse";
+import { prepareWikitext } from "react-wikitext/hast";
+import { WikitextView } from "react-wikitext/view";
 
 const OUT = resolve("test-results/budget");
 const DIAGNOSTIC = "TABLE_FILLER_BUDGET_EXCEEDED";
@@ -38,7 +38,7 @@ if (diagnostics.length !== 45) {
 const html = renderToStaticMarkup(
   createElement(WikitextView, { snapshot: document, className: "wikitext-theme" }),
 );
-const styles = readFileSync(resolve("dist/styles.css"), "utf8");
+const styles = readFileSync(new URL(import.meta.resolve("react-wikitext/styles.css")), "utf8");
 const page = `<!doctype html>
 <html lang="en">
 <head>

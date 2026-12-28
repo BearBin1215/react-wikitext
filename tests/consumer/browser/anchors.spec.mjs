@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { createElement } from "react";
 import { renderToStaticMarkup, renderToString } from "react-dom/server";
-import { parseWikitext } from "../../../dist/parse.js";
-import { prepareWikitext, serializeWikitextRenderSnapshot } from "../../../dist/hast.js";
-import { toPlainText } from "../../../dist/query.js";
-import { WikitextView } from "../../../dist/view.js";
+import { parseWikitext } from "react-wikitext/parse";
+import { prepareWikitext, serializeWikitextRenderSnapshot } from "react-wikitext/hast";
+import { toPlainText } from "react-wikitext/query";
+import { WikitextView } from "react-wikitext/view";
 import { collectErrors } from "./errors.ts";
 
 const prefixes = ["one-", "two-"];

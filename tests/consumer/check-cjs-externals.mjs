@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { isBuiltin } from "node:module";
 
 // 浏览器宿主也可能解析到 require 分支，产物中不能保留 Node 内置模块。
-const dist = new URL("../../dist/", import.meta.url);
+const dist = new URL(".", import.meta.resolve("react-wikitext"));
 const files = readdirSync(dist).filter((file) => file.endsWith(".cjs"));
 
 if (files.length === 0) {
