@@ -19,8 +19,9 @@ import { WikitextView } from "react-wikitext/view";
 import { compileWikitext } from "../helpers/expand";
 import { buildFixture } from "../helpers/fixtures";
 import { MINIMUM_CONFIG, ZH_CONFIG } from "../helpers/configs";
-import { costSummary, measureCosts, switchCostInputs } from "./costs";
+import { costSummary, measureCosts } from "./costs";
 import { deepInputCases, measureDeepInput } from "./deep-inputs";
+import { expansionWork, nested } from "./expansion-work";
 import { graphCostSummary, measureGraphCosts, repeatedArgument } from "./graph-costs";
 
 const OUTPUT_DIR = resolve("test-results/bench");
@@ -336,25 +337,15 @@ async function main(): Promise<void> {
     },
   });
 
-  const nested = {
-    name: "expand-nested",
-    source: "{{D0}}",
-    templates: Object.fromEntries(
-      Array.from({ length: 12 }, (_, index) => [
-        `Template:D${index}`,
-        index === 11 ? "end" : `{{D${index + 1}}}`,
-      ]),
-    ),
-  };
   const runNested = () => compileWikitext(nested.source, { parser, templates: nested.templates });
   const expandNested = await runNested();
-  expect(expandNested.snapshot.source).toBe("end");
+  expect(expandNested.snapshot.source).toBe(nested.expectedSource);
   fixtures.push({
     name: nested.name,
     kind: "expand",
     degraded: false,
     sourceChars: nested.source.length,
-    sourceSummary: "12-level nested template calls",
+    sourceSummary: `${nested.limits.finalCalls}-level nested template calls`,
     nodeCounts: { records: topLevelCalls(expandNested.snapshot) },
     stages: { expand: await measure(runNested) },
   });
@@ -419,9 +410,8 @@ async function main(): Promise<void> {
         "Template:Nested": "{{{x}}}",
       },
     },
-    nested,
+    ...expansionWork,
     repeated,
-    ...switchCostInputs(80),
     {
       name: "expand-" + repeatedArgument.name,
       source: repeatedArgument.text,

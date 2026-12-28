@@ -15,27 +15,6 @@ interface CostInput {
   expectedSource?: string;
 }
 
-/** 每个比较键单独等待模板，后续的独立函数只需探测一遍。 */
-export function switchCostInputs(length: number): CostInput[] {
-  const indices = Array.from({ length }, (_, index) => index);
-  const templates = Object.fromEntries(indices.map((i) => [`Template:K${i}`, "no"]));
-  const keys = indices.map((i) => `{{K${i}}}`).join("|");
-  const suffix = indices.map((i) => `{{uc:t${i}}}`).join("");
-  const selection = `{{#switch:yes|${keys}|x={{Unused}}|#default=ok}}`;
-  const source = selection + suffix;
-  const expectedSource = "ok" + indices.map((i) => `T${i}`).join("");
-  return [
-    { name: "expand-switch-page", source, templates, expectedSource },
-    {
-      name: "expand-switch-template",
-      source: "{{T|{{Unused}}}}",
-      templates: { ...templates, "Template:T": source },
-      expectedSource,
-    },
-    { name: "expand-switch-pair", source: selection.repeat(2), templates, expectedSource: "okok" },
-  ];
-}
-
 const modes = ["compile", "parse", "retainSyntax", "expand"] as const;
 type Mode = (typeof modes)[number];
 
@@ -198,15 +177,23 @@ export async function measureCosts(parser: WikitextParser, inputs: CostInput[]) 
       samples.push({ input, mode, heap: await measureModeHeap(parser, input, mode) });
     }
   }
+  return measureWork(parser, samples);
+}
+
+/** 每次读取会重置 V8 计数，各样本需串行执行。普通回归只传入原文和运行模式。 */
+export async function measureWork<T extends { input: CostInput; mode: Mode }>(
+  parser: WikitextParser,
+  samples: readonly T[],
+) {
   const rows = [];
   const session = new Session();
   session.connect();
   try {
     await session.post("Profiler.enable");
     await session.post("Profiler.startPreciseCoverage", { callCount: true, detailed: false });
-    for (const { input, mode, heap } of samples) {
-      const work = await observeWork(session, parser, input, mode);
-      rows.push({ name: input.name, mode, heap, ...work });
+    for (const { input, ...sample } of samples) {
+      const work = await observeWork(session, parser, input, sample.mode);
+      rows.push({ name: input.name, ...sample, ...work });
     }
     await session.post("Profiler.stopPreciseCoverage");
   } finally {

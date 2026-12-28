@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { expansionWork } from "./expansion-work.ts";
 
 const REPORT = resolve("test-results/bench/report.json");
 const SUMMARY = resolve("test-results/bench/summary.md");
@@ -207,29 +208,12 @@ for (const [name, expected] of Object.entries({
 if (!Array.isArray(report.costs)) fail("missing cost observations");
 const costRows = new Map(report.costs.map((row) => [row.name + "/" + row.mode, row]));
 if (costRows.size !== report.costs.length) fail("duplicate cost observations");
-// 分批获取不应重做已提交的前缀。每个 switch 的独立后缀至多额外探测一遍。
-const switchKeys = 80;
 const workLimits = {
-  "expand-nested": { batches: 12, finalCalls: 12, maxEvaluated: 12 },
+  ...Object.fromEntries(expansionWork.map(({ name, limits }) => [name, limits])),
   // 100 组相同调用，每组共 10 条记录，每批允许额外探测一组。
   "expand-repeated": { batches: 3, finalCalls: 1_000, maxEvaluated: 1_000 + 3 * 10 },
   "expand-repeated-argument": { batches: 1, finalCalls: 769, maxEvaluated: 769 },
   "expand-dynamic": { batches: 3, finalCalls: 5, maxEvaluated: 6 },
-  "expand-switch-page": {
-    batches: switchKeys,
-    finalCalls: 2 * switchKeys + 1,
-    maxEvaluated: 3 * switchKeys + 1,
-  },
-  "expand-switch-pair": {
-    batches: switchKeys,
-    finalCalls: 2 * switchKeys + 2,
-    maxEvaluated: 2 * switchKeys + 4,
-  },
-  "expand-switch-template": {
-    batches: switchKeys + 1,
-    finalCalls: 2 * switchKeys + 2,
-    maxEvaluated: 3 * switchKeys + 2,
-  },
 };
 for (const name of [...sizes.keys(), "article-20k", ...Object.keys(workLimits)]) {
   const deep = sizes.get(name);
