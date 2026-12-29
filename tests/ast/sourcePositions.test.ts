@@ -17,7 +17,7 @@ import { createWikitextCompiler } from "react-wikitext/expand";
 import { createWikiparser } from "react-wikitext/parse";
 import { compileWikitext, templateProvider } from "../helpers/expand";
 import { parse } from "../helpers/parse";
-import { configWithHtmlTags, MINIMUM_CONFIG } from "../helpers/configs";
+import { configWithHtmlTags, MINIMUM_CONFIG, ZH_CONFIG } from "../helpers/configs";
 
 function spanOf(node: WikitextNode | undefined): readonly [number, number] | undefined {
   return node?.origin ? [node.origin.start, node.origin.end] : undefined;
@@ -65,7 +65,7 @@ describe("semantic source positions", () => {
     "maps protected inline content to its own source after restore (retainSyntax=%s)",
     (retainSyntax) => {
       const source = "软-{}-件-{R|zh-cn:[[Page|名称]]&amp;字;}-";
-      const original = parse(source, { retainSyntax });
+      const original = parse(source, { retainSyntax, config: ZH_CONFIG });
       const restored = roundTrip(original);
       for (const snapshot of [original, restored]) {
         const nodes = flattenNodes(snapshot.ast).filter(

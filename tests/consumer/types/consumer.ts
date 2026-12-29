@@ -52,10 +52,6 @@ import {
 
 export const site: ParserConfig = createMediaWikiConfig({
   capitalLinks: false,
-  articlePath: "/wiki/$1",
-  server: "https://example.org",
-  redirects: [["A", "B"]],
-  conversionTable: [["A", "B"]],
 });
 
 const rootParseOptions: WikitextParseOptions = { retainSyntax: true };

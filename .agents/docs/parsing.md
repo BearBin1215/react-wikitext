@@ -1,4 +1,4 @@
-# 解析器接入
+# 源码解析
 
 [通用工厂](../../src/parser/factory.ts)统一处理换行归一化、预算、来源图和语义构建。[默认解析器](../../src/parser/default.ts)在创建时固定站点配置，扫描源码时按节点数和深度检查预算。自定义适配器通过 `/ast` 接入，其返回值和恢复快照中的语法树共用[语法树校验](../../src/syntax/validate.ts)。接口与选项见[解析器类型](../../src/parser/types.ts)。
 
@@ -47,6 +47,10 @@
 - 以上信息用于呈现未展开结构。实际请求的标题和绑定的参数键由[展开求值器](./expansion.md#修改参数和函数)根据依赖决定。不得将规范名片段当作已经求值的调用目标。
 
 ## 按问题定位扫描阶段
+
+[默认配置](../../src/site/mediawiki.ts)维护通用英文词表与常见扩展语法。核对词表可使用 MediaWiki `siteinfo` 的 `namespaces`、`namespacealiases`、`magicwords`、`functionhooks`、`variables`、`doubleunderscores` 和 `protocols`，不将特定站点的命名空间、别名和扩展整表合入默认值。语言变体与本地化词表须由宿主提供；[测试与验收台预设](../../tests/fixtures/parser-configs.ts)包含显式的中文配置示例。
+
+[配置归一化](../../src/site/config.ts)只复制已支持的解析字段。扩充配置类型时须同步此处的投影，并验证该字段如何改变解析结果和解析器身份；宿主的附带数据不进入配置快照。
 
 | 现象 | 检查位置 | 判断依据 |
 | --- | --- | --- |

@@ -44,14 +44,6 @@ function normalizeDoubleUnderscore(config: ParserConfig): void {
   if (!sensitive.length) config.doubleUnderscore[1] = Object.keys(sensitiveMap);
 }
 
-function isStringPairList(value: unknown): boolean {
-  if (!Array.isArray(value)) return false;
-  for (const pair of value) {
-    if (!isStringArray(pair) || pair.length !== 2) return false;
-  }
-  return true;
-}
-
 function isStringMap(value: unknown): boolean {
   return isDictionary(value) && Object.values(value).every((entry) => typeof entry === "string");
 }
@@ -85,14 +77,7 @@ export function normalizeConfig(config: ParserConfig = MEDIAWIKI_CONFIG): Parser
   if (!isDictionary(config.nsid) || !Object.values(config.nsid).every(Number.isSafeInteger)) {
     invalid("nsid");
   }
-  for (const field of [
-    "ext",
-    "functionHook",
-    "variable",
-    "interwiki",
-    "redirection",
-    "variants",
-  ] as const) {
+  for (const field of ["ext", "functionHook", "variable", "redirection", "variants"] as const) {
     if (!isStringArray(config[field])) invalid(field);
   }
   if (typeof config.protocol !== "string") invalid("protocol");
@@ -119,15 +104,26 @@ export function normalizeConfig(config: ParserConfig = MEDIAWIKI_CONFIG): Parser
   ) {
     invalid("linkTrail");
   }
-  for (const field of ["articlePath", "server"] as const) {
-    if (config[field] !== undefined && typeof config[field] !== "string") invalid(field);
-  }
-  for (const field of ["conversionTable", "redirects"] as const) {
-    if (config[field] !== undefined && !isStringPairList(config[field])) invalid(field);
-  }
-
-  const cloned = structuredClone(config);
-  cloned.excludes ??= [];
+  // 只固定参与解析的配置，避免宿主附带的数据进入解析器缓存身份。
+  const cloned = structuredClone<ParserConfig>({
+    ext: config.ext,
+    html: config.html,
+    namespaces: config.namespaces,
+    nsid: config.nsid,
+    functionHook: config.functionHook,
+    variable: config.variable,
+    parserFunction: config.parserFunction,
+    doubleUnderscore: config.doubleUnderscore,
+    protocol: config.protocol,
+    img: config.img,
+    redirection: config.redirection,
+    variants: config.variants,
+    excludes: config.excludes ?? [],
+    capitalLinks: config.capitalLinks,
+    contentLanguage: config.contentLanguage,
+    subpageNamespaces: config.subpageNamespaces,
+    linkTrail: config.linkTrail,
+  });
   normalizeDoubleUnderscore(cloned);
   return cloned;
 }

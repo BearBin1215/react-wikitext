@@ -6,7 +6,8 @@ import {
   serializeWikitextRenderSnapshot,
 } from "react-wikitext/hast";
 import { WikitextView } from "react-wikitext/view";
-import { prepare, renderView } from "../helpers/parse";
+import { prepare, renderView, renderViewWithConfig } from "../helpers/parse";
+import { ZH_CONFIG } from "../helpers/configs";
 
 function categoryFooter(html: string): string {
   const start = html.indexOf('class="catlinks"');
@@ -15,8 +16,9 @@ function categoryFooter(html: string): string {
 
 describe("category footer", () => {
   it("renders categories at the bottom without entering the body", () => {
-    const html = renderView(
+    const html = renderViewWithConfig(
       "before [[Category:Alpha]] after\n[[Category:Beta|Sort key]]\n[[分类:中文]]",
+      ZH_CONFIG,
     );
     const footer = categoryFooter(html);
     expect(footer).not.toBe("");

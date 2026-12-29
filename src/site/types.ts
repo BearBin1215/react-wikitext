@@ -11,7 +11,6 @@ export interface ParserConfig {
   /** 依次为两组行为开关名称及其规范名映射。 */
   doubleUnderscore: [string[], string[], Record<string, string>, Record<string, string>];
   protocol: string;
-  interwiki: string[];
   img: Record<string, string>;
   redirection: string[];
   variants: string[];
@@ -24,9 +23,4 @@ export interface ParserConfig {
   subpageNamespaces?: number[];
   /** 可并入内链标签的连续后缀字符集合，按 Unicode 码点匹配。缺省不吸收后缀。 */
   linkTrail?: string;
-  /** 可随站点配置传递的元数据，页面地址与站点数据解析由宿主负责。 */
-  articlePath?: string;
-  server?: string;
-  readonly conversionTable?: [string, string][];
-  readonly redirects?: [string, string][];
 }

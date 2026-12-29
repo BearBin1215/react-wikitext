@@ -14,6 +14,7 @@ import { prepareWikitext, type WikitextPrepareOptions } from "react-wikitext/has
 import { createWikiparser, type WikitextParsedSnapshot } from "react-wikitext/parse";
 import { WikitextView } from "react-wikitext/view";
 import { compileWikitext } from "../helpers/expand";
+import { ZH_CONFIG } from "../helpers/configs";
 import { renderView, renderViewWithConfig } from "../helpers/parse";
 
 function firstFile(tree: WikitextRoot) {
@@ -38,7 +39,7 @@ describe("site title identity", () => {
   it("matches aliases on the current page and keeps the route for other pages", async () => {
     const pageName = "Help:Foo";
     const source = "[[help:foo]] [[帮助:foo]] [[帮助:f<!--x-->oo%23X]] [[帮助:bar%23X]]";
-    const parser = createWikiparser();
+    const parser = createWikiparser({ config: ZH_CONFIG });
     const direct = parser.parse(source, { pageName });
     const retained = parser.parse(source, { pageName, retainSyntax: true });
     const expanded = await compileWikitext("{{T}}", {
@@ -87,8 +88,8 @@ describe("site title identity", () => {
       }),
     );
     expect(requests).toEqual(["My prefix:Bar"]);
-    expect(render(parser.parse("[[特殊:foo]]", { pageName: "特殊:foo" })).requests).toEqual([
-      "特殊:foo",
+    expect(render(parser.parse("[[Special:foo]]", { pageName: "Special:foo" })).requests).toEqual([
+      "Special:foo",
     ]);
   });
 
@@ -111,7 +112,7 @@ describe("site title identity", () => {
     config.contentLanguage = "en";
     expect(parser.key).not.toBe(createWikiparser({ config }).key);
     const source =
-      "{{istanbul}}[[分类:istanbul]][[文件:istanbul.png]][[istanbul]][[ßeta]][[ﬃrst]][[ǳeta]][[ᾀ]][[ა]]";
+      "{{istanbul}}[[Category:istanbul]][[File:istanbul.png]][[istanbul]][[ßeta]][[ﬃrst]][[ǳeta]][[ᾀ]][[ა]]";
     expect(parser.compile(source).syntax.children.map((node) => node.props.name)).toEqual([
       "Template:İstanbul",
       "Category:İstanbul",
@@ -132,8 +133,8 @@ describe("site title identity", () => {
     const fragment = "#" + "x".repeat(600);
     const valid = [
       full,
-      "帮助:" + full + fragment,
-      "特殊:" + "x".repeat(512),
+      "Help:" + full + fragment,
+      "Special:" + "x".repeat(512),
       "ȿ" + "x".repeat(253),
     ];
     const invalid = [
@@ -145,7 +146,7 @@ describe("site title identity", () => {
     const source = [...valid, ...invalid].map((page) => "[[" + page + "]]").join(" ");
     const links = flattenNodes(parser.parse(source).ast).filter((node) => node.type === "link");
     expect(links.map((link) => link.target)).toEqual(valid);
-    const long = "帮助:" + full + "/x";
+    const long = "Help:" + full + "/x";
     const template = "{{" + long + "}}";
     const expansion = await compileWikitext("{{#titleparts:" + long + "|1}}" + template);
     expect(expansion.snapshot.source).toBe(long + template);
@@ -153,7 +154,7 @@ describe("site title identity", () => {
   });
 
   it("rejects an invalid title record in a serialized tree", () => {
-    const snapshot = serializeWikitextSnapshot(createWikiparser().parse("[[帮助:foo]]"));
+    const snapshot = serializeWikitextSnapshot(createWikiparser().parse("[[Help:foo]]"));
     const link = flattenNodes(snapshot.ast).find((node) => node.type === "link")!;
     Object.assign(link.siteTitle!, { self: "true" });
     expect(() => restoreWikitextSnapshot(snapshot)).toThrowError(
@@ -165,7 +166,7 @@ describe("site title identity", () => {
     const config = createMediaWikiConfig({ subpageNamespaces: [2] });
     const parser = createWikiparser({ config });
     config.subpageNamespaces!.length = 0;
-    const pageName = "用户:foo_bar/B";
+    const pageName = "User:foo_bar/B";
     const source = "[[/子页]] [[../B]] [[../C/#片段]] [[/Some_Page/]] [[../]] [[../../C]] [[:/X]]";
     const { root, requests } = render(parser.parse(source, { pageName }));
     expect(requests).toEqual(["/子页", "../C/#片段", "/Some_Page/", "../", ":/X"]);
@@ -234,10 +235,11 @@ describe("site title identity", () => {
       },
     };
     const root = document.createElement("div");
-    root.innerHTML = renderView("#REDIRECT [[帮助:foo%23X]]", {}, options);
+    root.innerHTML = renderViewWithConfig("#REDIRECT [[帮助:foo%23X]]", ZH_CONFIG, {}, options);
     expect(root.querySelector("a")?.title).toBe("Help:Foo");
-    root.innerHTML = renderView(
+    root.innerHTML = renderViewWithConfig(
       "[[File:A.png|link=帮助:f<!--x-->oo%23X]]\n<gallery>B.png|link=help:foo</gallery>",
+      ZH_CONFIG,
       {},
       options,
     );
@@ -260,7 +262,9 @@ describe("site title identity", () => {
   ])(
     "keeps the working file title in sync when a plugin sets link to %j",
     (value, target, title) => {
-      const parsed = createWikiparser().parse("[[File:A.png|link=old|link=帮助:foo|alt=A]]");
+      const parsed = createWikiparser({ config: ZH_CONFIG }).parse(
+        "[[File:A.png|link=old|link=帮助:foo|alt=A]]",
+      );
       const calls: [string, string | undefined][] = [];
       const prepared = prepareWikitext(parsed, {
         wikitextPlugins: [

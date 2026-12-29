@@ -26,7 +26,6 @@ assert.equal("createSemanticIndex" in rootModule, false);
 assert.equal("WikitextViewContext" in rootModule, false);
 
 assert.equal(typeof parseApi.parseWikitext, "function");
-assert.equal("createWikiparserAdapter" in parseApi, false);
 assert.equal("normalizeSource" in parseApi, false);
 assert.equal(typeof hast.prepareWikitext, "function");
 assert.equal("collectHeadings" in hast, false);
@@ -35,7 +34,6 @@ assert.equal("resolveWikitextLabels" in hast, false);
 assert.equal("WikitextError" in hast, true);
 assert.equal(typeof hast.sanitizeHref, "function");
 assert.equal("normalizeConfig" in configs, false);
-assert.equal("MEDIAWIKI_CONFIG_SOURCE" in configs, false);
 assert.equal(typeof ast.flattenNodes, "function");
 assert.equal(typeof ast.WikitextError, "function");
 assert.equal("WikitextExpandError" in ast, false);
@@ -66,7 +64,9 @@ const require = createRequire(import.meta.url);
 await Promise.all(
   [parseApi, require("react-wikitext/parse")].map(async (parserApi) => {
     const compiler = expand.createWikitextCompiler({
-      parser: parserApi.createWikiparser(),
+      parser: parserApi.createWikiparser({
+        config: configs.createMediaWikiConfig({ nsid: { 帮助: 12 } }),
+      }),
       provider: expand.createTemplateTableProvider({
         key: "consumer",
         revision: "v1",

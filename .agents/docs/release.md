@@ -28,7 +28,7 @@
 
 开发依赖需满足本地工具链和 CI 使用的 Node 版本。安装新版本前检查[工作区依赖策略](../../pnpm-workspace.yaml)中的最短发布时长及覆盖项。
 
-项目按 [GPL-3.0-or-later](../../LICENSE) 分发。引入第三方代码、资源或改变内联范围时，对照构建结果核查[署名](../../NOTICE)与[第三方许可文本](../../THIRD_PARTY_LICENSES)。
+项目按 [MIT](../../LICENSE) 分发，根目录 `LICENSE` 保留标准正文。引入第三方代码、资源或改变内联范围时，对照构建生成的 `inlinedDependencies` 核查[依赖声明](../../build/third-party-licenses.txt)中的署名与许可文本。构建将两份文本合并为 `dist/LICENSE`，随 npm 包提供。
 
 ## 执行发布
 

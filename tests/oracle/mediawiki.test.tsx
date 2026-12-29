@@ -6,10 +6,12 @@ import { prepareWikitext } from "react-wikitext/hast";
 import { flattenNodes, getFileParameters } from "react-wikitext/query";
 import { decodeLinkTarget } from "@/core/url";
 import { WikitextView } from "react-wikitext/view";
+import { createWikiparser } from "react-wikitext/parse";
 import fixtures from "../fixtures/mediawiki/cases.json";
 import htmlFixtures from "../fixtures/mediawiki/html-containers.json";
 import { checkEvidence, checkSuites, type Evidence } from "../fixtures/mediawiki/recording";
 import { compileWikitext } from "../helpers/expand";
+import { ZH_CONFIG } from "../helpers/configs";
 import { normalizeText, structure } from "../helpers/mediawikiDom";
 import { MEDIAWIKI_COMPARE_OPTIONS, parse } from "../helpers/parse";
 
@@ -150,6 +152,8 @@ describe.each([
   // 历史组未记录站点页名，Demo 仅用于本地回放。
   { ...htmlFixtures, pageName: "Demo" },
 ])("$generator ($lang) 渲染对照", (suite) => {
+  const config = suite.lang === "zh" ? ZH_CONFIG : undefined;
+  const parser = createWikiparser({ config });
   it.each(Object.entries(suite.cases))("%s", async (id, source) => {
     const expected = document.createElement("template");
     expected.innerHTML = readExpected(id + ".html");
@@ -159,12 +163,14 @@ describe.each([
       : {};
     const options = { pageName: suite.pageName };
     const compilation =
-      evidence.expanded === undefined ? undefined : await compileWikitext(source, options);
+      evidence.expanded === undefined
+        ? undefined
+        : await compileWikitext(source, { ...options, parser });
     if (compilation) {
       expect(compilation.status).toBe("complete");
       expect(compilation.snapshot.source).toBe(evidence.expanded);
     }
-    const parsed = compilation?.snapshot ?? parse(source, options);
+    const parsed = compilation?.snapshot ?? parse(source, { ...options, config });
     const files = fields ? checkTargets(parsed.ast, evidence) : [];
 
     const { container } = render(

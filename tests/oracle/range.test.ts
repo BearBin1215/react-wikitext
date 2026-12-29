@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { expectSyntaxRanges, syntaxNodes } from "../helpers/syntax";
 import { MINIMUM_CONFIG, ZH_CONFIG } from "../helpers/configs";
-import { compareRanges, flattenSyntax } from "../helpers/ranges";
+import { compareRanges } from "../helpers/ranges";
 import { parse } from "../helpers/parse";
 
 describe.each([
@@ -97,21 +97,6 @@ describe.each([
   ];
 
   it.each(cases)("$name", ({ source }) => {
-    if (source === fileSize && config === MINIMUM_CONFIG) {
-      // 录制样本把未注册函数的两个竖线当成了文件选项。完整调用只占一个字段。
-      const nodes = flattenSyntax(parse(source, { config }).syntax!);
-      expect(
-        nodes.map(({ path, node: { type, range } }) => [path, type, range[0], range[1]]),
-      ).toEqual([
-        ["0", "root", 0, 48],
-        ["0.0", "file", 0, 48],
-        ["0.0.0", "link-target", 2, 12],
-        ["0.0.0.0", "text", 2, 12],
-        ["0.0.1", "image-parameter", 13, 46],
-        ["0.0.1.0", "text", 13, 46],
-      ]);
-      return;
-    }
     expect(compareRanges(source, config)).toEqual([]);
   });
 });

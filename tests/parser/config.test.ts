@@ -34,22 +34,33 @@ describe("normalizeConfig", () => {
     expect(normalizeConfig(input).excludes).toEqual(["heading"]);
   });
 
-  it("preserves optional site settings and snapshots their nested pairs", () => {
+  it("preserves optional parsing settings without sharing their arrays", () => {
     const settings = {
       capitalLinks: false,
       contentLanguage: "zh-Hans",
       subpageNamespaces: [2, 3],
       linkTrail: "s",
-      articlePath: "/wiki/$1",
-      server: "https://example.org",
-      conversionTable: [["書", "书"]],
-      redirects: [["Alias", "Target"]],
     } satisfies Partial<ParserConfig>;
     const config = createMediaWikiConfig(settings);
     expect(config).toMatchObject(settings);
     expect(config.subpageNamespaces).not.toBe(settings.subpageNamespaces);
-    expect(config.conversionTable?.[0]).not.toBe(settings.conversionTable[0]);
-    expect(config.redirects?.[0]).not.toBe(settings.redirects[0]);
+  });
+
+  it("ignores application metadata when fixing configuration and parser identity", () => {
+    const config = createMediaWikiConfig();
+    const input = {
+      ...config,
+      articlePath: "/wiki/$1",
+      server: "https://example.org",
+      interwiki: ["w"],
+      conversionTable: [["書", "书"]],
+      redirects: [["Alias", "Target"]],
+      fetchPage: () => "text",
+    };
+    expect(normalizeConfig(input)).toEqual(config);
+    expect(createMediaWikiConfig(input)).toEqual(config);
+    expect(createWikiparser({ config: input }).key).toBe(createWikiparser({ config }).key);
+    expect(input.articlePath).toBe("/wiki/$1");
   });
 
   it("expands doubleUnderscore maps into parser arrays", () => {
@@ -95,7 +106,6 @@ describe("normalizeConfig", () => {
     ["variable", { variable: [null] }],
     ["functionHook", { functionHook: [true] }],
     ["variants", { variants: undefined }],
-    ["interwiki", { interwiki: [123] }],
     ["excludes", { excludes: null }],
     ["excludes", { excludes: [false] }],
     ["capitalLinks", { capitalLinks: "false" }],
@@ -106,23 +116,6 @@ describe("normalizeConfig", () => {
     ["subpageNamespaces", { subpageNamespaces: 2 }],
     ["linkTrail", { linkTrail: "[a-z]+" }],
     ["linkTrail", { linkTrail: null }],
-    ["articlePath", { articlePath: false }],
-    ["server", { server: null }],
-    ["conversionTable", { conversionTable: { a: "b" } }],
-    ["conversionTable", { conversionTable: [["a"]] }],
-    ["conversionTable", { conversionTable: [[1, "b"]] }],
-    ["redirects", { redirects: sparseList }],
-    ["redirects", { redirects: ["ab"] }],
-    ["redirects", { redirects: [["a", "b", "c"]] }],
-    [
-      "redirects",
-      {
-        redirects: [
-          ["a", "b"],
-          ["c", null],
-        ],
-      },
-    ],
   ])("rejects a malformed %s", (field, override) => {
     const config = { ...MINIMUM_CONFIG, ...override } as never;
     expect(parseError(() => createWikiparser({ config }))).toMatchObject({
@@ -135,7 +128,7 @@ describe("normalizeConfig", () => {
     expect(parseError(() => createMediaWikiConfig({ img: { thumb: true } } as never)).code).toBe(
       "INVALID_CONFIG",
     );
-    const empty = { ext: [], excludes: [], variants: [], conversionTable: [], redirects: [] };
+    const empty = { ext: [], excludes: [], variants: [] };
     expect(createMediaWikiConfig(empty)).toMatchObject(empty);
   });
 });

@@ -16,8 +16,6 @@
     ".agents/",
     "README.md",
     "CONTRIBUTING.md",
-    "LICENSE",
-    "NOTICE",
-    "THIRD_PARTY_LICENSES"
+    "LICENSE"
   ]
 }

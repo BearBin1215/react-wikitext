@@ -16,16 +16,14 @@
   "bugs": {
     "url": "https://github.com/BearBin1215/react-wikitext/issues"
   },
-  "license": "GPL-3.0-or-later",
+  "license": "MIT",
   "author": "React Wikitext contributors",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/BearBin1215/react-wikitext.git"
   },
   "files": [
-    "dist",
-    "NOTICE",
-    "THIRD_PARTY_LICENSES"
+    "dist"
   ],
   "type": "module",
   "sideEffects": [

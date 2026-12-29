@@ -25,7 +25,7 @@ export interface EffectiveLine {
   readonly listPrefix?: string;
   readonly contentStart: number;
   readonly commentOnly: boolean;
-  /** 可能是列表标记本身，也可能是使上游将标记解析为普通文本的引用区或分类。 */
+  /** 可能是列表标记本身，也可能是使扫描器将标记保留为普通文本的引用区或分类。 */
   readonly listStart?: SyntaxRecord;
   /** 仅有引用区和空白时，同行的引用区共用一个空行位置。 */
   readonly lastReference?: number;
@@ -126,7 +126,7 @@ export function effectiveLines(
     let lastReference: number | undefined;
     let commentOnly = false;
     if (listPrefix) {
-      // 上游通常保留 list/dd。引用区或分类在前时，标记可能仍在普通文本中。
+      // 扫描器通常保留 list/dd。引用区或分类在前时，标记可能仍在普通文本中。
       contentStart = table?.range[0] ?? sourceOffset(spans, listPrefix.length, start, end);
       const marker = sourceOffset(spans, table ? text.indexOf(":") : 0, start, end);
       for (let i = firstRangeEndingAfter(nodes, start); i < nodes.length; i++) {

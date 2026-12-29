@@ -4,7 +4,14 @@ import { flattenNodes } from "react-wikitext/ast";
 import { WikitextView } from "react-wikitext/view";
 import { compileWikitext } from "../helpers/expand";
 import { expectStableHydration } from "../helpers/hydration";
-import { MEDIAWIKI_COMPARE_OPTIONS, parse, prepare, renderView } from "../helpers/parse";
+import {
+  MEDIAWIKI_COMPARE_OPTIONS,
+  parse,
+  prepare,
+  renderView,
+  renderViewWithConfig,
+} from "../helpers/parse";
+import { ZH_CONFIG } from "../helpers/configs";
 
 describe("ambiguous runs of apostrophes", () => {
   it.each([
@@ -42,7 +49,6 @@ describe("ambiguous runs of apostrophes", () => {
     ["'''x<!--\n-->''", "&#x27;<i>x</i>"],
     ["'''x<br>y''", "&#x27;<i>x<br/>y</i>"],
     ["'''x'' <nowiki>'''</nowiki>", "&#x27;<i>x</i> &#x27;&#x27;&#x27;"],
-    ["-{'''x}-''", "&#x27;<i>x</i>"],
     ["* '''x''", "&#x27;<i>x</i></li>"],
     ["* '''x''' now'''z''", "<b>x&#x27;<i> now</i></b><i>z</i></li>"],
     [" x'''a''' b'''d''", "x&#x27;<i>a<b> b</b>d</i>"],
@@ -51,6 +57,12 @@ describe("ambiguous runs of apostrophes", () => {
     ["<ref>'''x''</ref><references/>", "&#x27;<i>x</i></span>"],
   ])("uses the surrounding container's quote boundaries in %s", (source, expected) => {
     expect(renderView(source, {}, MEDIAWIKI_COMPARE_OPTIONS)).toContain(expected);
+  });
+
+  it("keeps quote boundaries inside language conversion protection", () => {
+    expect(renderViewWithConfig("-{'''x}-''", ZH_CONFIG, {}, MEDIAWIKI_COMPARE_OPTIONS)).toContain(
+      "&#x27;<i>x</i>",
+    );
   });
 });
 

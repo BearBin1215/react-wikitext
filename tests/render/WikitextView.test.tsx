@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { parse, prepare, renderView } from "../helpers/parse";
+import { parse, prepare, renderView, renderViewWithConfig } from "../helpers/parse";
+import { ZH_CONFIG } from "../helpers/configs";
 import { WikitextView } from "react-wikitext/view";
 import { createWikiparser, parseWikitext } from "react-wikitext/parse";
 import { createMediaWikiConfig } from "react-wikitext/configs";
@@ -113,8 +114,9 @@ describe("WikitextView links", () => {
 
   it("treats a comment-only label as empty and preserves explicit spaces and converters", () => {
     const root = document.createElement("div");
-    root.innerHTML = renderView(
+    root.innerHTML = renderViewWithConfig(
       "[[A|<!--x-->]] [[B (context)|<!--x--><!--y-->]] [[C| <!--x--> ]] [[D|<!--x-->-{}-]] [[|<!--x-->]]",
+      ZH_CONFIG,
       {},
       { resolveLink: () => ({ href: "/custom" }) },
     );

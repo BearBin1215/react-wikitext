@@ -12,6 +12,7 @@ import { prepareWikitext, type WikitextLinkRequest } from "react-wikitext/hast";
 import { createMediaWikiConfig } from "react-wikitext/configs";
 import { WikitextView } from "react-wikitext/view";
 import { compileWikitext } from "../helpers/expand";
+import { ZH_CONFIG } from "../helpers/configs";
 import {
   MEDIAWIKI_COMPARE_OPTIONS,
   parse,
@@ -46,13 +47,13 @@ describe("internal link targets", () => {
   it("keeps site title identity separate from routing and source spelling after restore", () => {
     const source = "[[help:foo]] [[帮助:f<!--x-->oo%23X]] [[/子页]]";
     const pageName = "User:Example";
-    const { syntax } = parse(source, { pageName });
+    const { syntax } = parse(source, { pageName, config: ZH_CONFIG });
     expect(syntax!.children.filter((n) => n.type === "link").map((n) => n.props.name)).toEqual([
       "Help:Foo",
       "Help:Foo",
       "User:Example/子页",
     ]);
-    const parsed = parse(source, { pageName, retainSyntax: false });
+    const parsed = parse(source, { pageName, retainSyntax: false, config: ZH_CONFIG });
     const restored = restoreWikitextSnapshot(serializeWikitextSnapshot(parsed));
     const calls: unknown[] = [];
     prepareWikitext(restored, {

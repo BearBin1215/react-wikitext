@@ -61,4 +61,4 @@ export function Article() {
 
 ## 许可证
 
-本项目按 GPL-3.0-or-later 分发，第三方依赖的署名与许可文本见根目录的 `NOTICE` 与 `THIRD_PARTY_LICENSES`。
+本项目按 [MIT 许可证](LICENSE)分发。npm 包中的 `dist/LICENSE` 包含随包内联依赖的许可声明。

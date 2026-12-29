@@ -3,8 +3,9 @@ import { createMediaWikiConfig } from "react-wikitext/configs";
 import { flattenNodes } from "react-wikitext/ast";
 import { createWikiparser } from "react-wikitext/parse";
 import { expectSyntaxRanges, syntaxNodes } from "../helpers/syntax";
+import { ZH_CONFIG } from "../helpers/configs";
 
-const parser = createWikiparser();
+const parser = createWikiparser({ config: ZH_CONFIG });
 
 describe("nested syntax boundaries", () => {
   it("uses only own alias entries for both kinds of behavior switches", () => {

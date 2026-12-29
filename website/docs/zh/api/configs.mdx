@@ -23,6 +23,8 @@ import type { ParserConfig, ParserConfigOverrides } from "react-wikitext/configs
 
 `MEDIAWIKI_CONFIG` 及其嵌套值均为只读。请用 `createMediaWikiConfig` 创建独立的站点配置。
 
+默认配置采用通用英文命名空间、魔术字和文件参数，并启用常见的引用、图库、数学及代码展示等扩展语法。站点专属命名空间、简称、本地化别名、额外扩展与语言变体由宿主显式配置。设置 `contentLanguage` 不会自动加载对应语言的词表。
+
 `ParserConfig` 定义站点使用的命名空间与别名、HTML 与扩展标签、文件参数、协议、重定向、魔术字、行为开关和语言变体。`ParserConfigOverrides` 允许只指定需要调整的字段。
 
 ### 配置生效范围
@@ -35,7 +37,8 @@ import type { ParserConfig, ParserConfigOverrides } from "react-wikitext/configs
 - `protocol` 接受以竖线分隔的协议前缀，例如 `https://|mailto:`。方括号中的协议相对地址（如 `[//example.org 示例]`）单独识别。识别出的链接仍需通过[链接安全策略](../guide/security.mdx)。
 - `redirection` 列出文首可识别的重定向指令，如 `#REDIRECT`。
 - `parserFunction` 的前两项分别保存不区分大小写和区分大小写的别名映射。`functionHook` 与 `variable` 按规范名分别启用带冒号的函数和不带冒号的变量。识别调用不会自动求值，支持的展开范围见[模板展开](../guide/templates.mdx)。未注册的 `#` 调用按文本保留，其中的已注册调用仍可展开。
-- 配置保留 `articlePath`、`server`、`interwiki`、`redirects` 和 `conversionTable` 供宿主使用。内置解析器不会据此生成页面地址、解析跨站目标、跟随重定向或转换正文。
+
+配置工厂只保留上述解析字段，忽略额外的宿主数据。页面地址通过 [`resolveLink`](./prepare.mdx#解析回调) 提供；跨站目标、重定向数据与正文转换由宿主处理。
 
 ## 创建解析器
 

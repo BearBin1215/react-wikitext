@@ -8,6 +8,7 @@ import {
   type WikitextSyntaxRoot,
 } from "react-wikitext/parse";
 import { emptySyntax, parseError } from "../helpers/syntax";
+import { ZH_CONFIG } from "../helpers/configs";
 import { normalizeConfig } from "@/site/config";
 import { createPositionIndex } from "@/core/source/position";
 import { converter } from "@/parser/scanner/inline";
@@ -77,7 +78,7 @@ describe("parse budgets", () => {
   ])(
     "checks the budget while constructing %s before returning the parent token",
     (_, scan, source) => {
-      const config = normalizeConfig();
+      const config = normalizeConfig(scan === converter ? ZH_CONFIG : undefined);
       const context = {
         source,
         config,
@@ -109,7 +110,7 @@ describe("parse budgets", () => {
     ["-{A;;;;;;;;;;;;;;;;;;;;B}-", 6],
     ["-{R;H;|x=>zh-cn:a;zh-tw:b;}-", 24],
   ])("accepts the exact syntax budget for %s", (source, maxSyntaxNodes) => {
-    const parser = createWikiparser();
+    const parser = createWikiparser({ config: source.startsWith("-{") ? ZH_CONFIG : undefined });
     expect(parser.compile(source, { maxSyntaxNodes }).syntax.children).toHaveLength(1);
     expect(
       parseError(() => parser.compile(source, { maxSyntaxNodes: maxSyntaxNodes - 1 })).code,

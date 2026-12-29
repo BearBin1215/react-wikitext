@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createMediaWikiConfig } from "react-wikitext/configs";
-import { parseWikitext } from "react-wikitext/parse";
+import { createWikiparser, parseWikitext } from "react-wikitext/parse";
+import { ZH_CONFIG } from "../helpers/configs";
 import { pipeSeparators } from "@/parser/scanner/context";
 import { createPairs } from "@/parser/scanner/pairs";
 
@@ -87,11 +88,11 @@ describe("tag syntax", () => {
 
   it("only pairs converters in pre, including nested conversion inside literal comments", () => {
     const source = "<pre>{{T}}[[P]]-{R|[[A}-<nowiki>-{R|B}-</nowiki><!-- -{R|x-{}-y}- --></pre>";
-    const pairs = createPairs({ source, config: createMediaWikiConfig() });
+    const pairs = createPairs({ source, config: ZH_CONFIG });
     for (const marker of ["{{T", "[[P", "<nowiki>", "<!--"]) {
       expect(pairs.close(source.indexOf(marker))).toBeUndefined();
     }
-    expect(parseWikitext(source).ast.children[0]).toMatchObject({
+    expect(createWikiparser({ config: ZH_CONFIG }).parse(source).ast.children[0]).toMatchObject({
       type: "extension",
       name: "pre",
       raw: "{{T}}[[P]][[AB<!-- xy -->",

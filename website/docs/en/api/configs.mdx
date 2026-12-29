@@ -23,6 +23,8 @@ import type { ParserConfig, ParserConfigOverrides } from "react-wikitext/configs
 
 `MEDIAWIKI_CONFIG` and its nested values are read-only. Use `createMediaWikiConfig` to create a separate site configuration.
 
+The default uses generic English namespaces, magic words, and file options, with common extension syntax for references, galleries, math, and code display. Configure site-specific namespaces, shortcuts, localized aliases, additional extensions, and language variants explicitly. Setting `contentLanguage` does not load a language dictionary.
+
 `ParserConfig` describes namespaces and aliases, HTML and extension tags, file options, protocols, redirects, magic words, behavior switches, and language variants. `ParserConfigOverrides` lets you specify just the fields you want to change.
 
 ### How site settings apply
@@ -35,7 +37,8 @@ import type { ParserConfig, ParserConfigOverrides } from "react-wikitext/configs
 - `protocol` accepts literal prefixes separated by pipes, such as `https://|mailto:`. The parser recognizes bracketed protocol-relative links like `[//example.org Example]` separately. Recognized links are still subject to the [URL policy](../guide/security.mdx).
 - `redirection` lists redirect directives recognized at the start of a page, such as `#REDIRECT`.
 - The first two `parserFunction` entries map case-insensitive and case-sensitive aliases, respectively. `functionHook` enables functions with a colon, and `variable` enables variables without one. Both lists use canonical names. See [Template expansion](../guide/templates.mdx) for which calls can be evaluated. Unregistered `#` calls remain plain text. Registered calls inside them can still expand.
-- The configuration retains `articlePath`, `server`, `interwiki`, `redirects`, and `conversionTable` for the application. The built-in parser does not use them to generate page URLs, resolve interwiki targets, follow redirects, or convert text.
+
+The configuration factory retains only the parsing fields above and ignores extra application data. Provide page URLs through [`resolveLink`](./prepare.mdx#resolvers). The application handles interwiki targets, redirect data, and text conversion.
 
 ## Creating a parser
 

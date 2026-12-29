@@ -1,4 +1,4 @@
-import { readdir, rename, writeFile } from "node:fs/promises";
+import { readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { bundleAsync, Features } from "lightningcss";
 import { defineConfig } from "tsdown";
@@ -7,11 +7,11 @@ import { entries } from "./build/entries.ts";
 const cssArtifacts = entries.filter((entry) => entry.css);
 const scripts = entries.filter((entry) => !entry.css);
 
-let cssQueue = Promise.resolve();
+let assetsQueue = Promise.resolve();
 
 // 双格式构建会并发触发本钩子；串行构建并原子替换，避免交错写入。
-function buildCss(): Promise<void> {
-  const run = cssQueue
+function buildAssets(): Promise<void> {
+  const run = assetsQueue
     .then(() =>
       Promise.all(
         cssArtifacts.map(async ({ source, dist }) => {
@@ -25,8 +25,14 @@ function buildCss(): Promise<void> {
         }),
       ),
     )
-    .then(() => undefined);
-  cssQueue = run.catch(() => {});
+    .then(async () => {
+      const [license, dependencies] = await Promise.all([
+        readFile("LICENSE", "utf8"),
+        readFile("build/third-party-licenses.txt", "utf8"),
+      ]);
+      return writeFile("dist/LICENSE", `${license}\n${dependencies}`);
+    });
+  assetsQueue = run.catch(() => {});
   return run;
 }
 
@@ -75,8 +81,10 @@ export default defineConfig({
   },
   plugins: [
     {
-      name: "wikitext-css",
+      name: "wikitext-assets",
       async buildStart() {
+        this.addWatchFile(resolve("LICENSE"));
+        this.addWatchFile(resolve("build/third-party-licenses.txt"));
         for (const file of await readdir("src/styles")) {
           if (file.endsWith(".css")) this.addWatchFile(resolve("src/styles", file));
         }
@@ -84,6 +92,6 @@ export default defineConfig({
     },
   ],
   hooks: {
-    "build:done": buildCss,
+    "build:done": buildAssets,
   },
 });

@@ -35,6 +35,33 @@ describe("default config", () => {
     );
   });
 
+  it("requires explicit configuration for localized aliases and language conversion", () => {
+    const source = "[[分类:Example]] [[文件:A.png|缩略图]] [[帮助:Example]] -{zh-cn:简;zh-tw:繁;}-";
+    const defaults = createWikiparser({
+      config: createMediaWikiConfig({ contentLanguage: "zh" }),
+    }).compile(source).syntax;
+    expect(
+      defaults.children.filter((node) => node.type !== "text").map((node) => node.type),
+    ).toEqual(["link", "link", "link"]);
+    expect(defaults.children.at(-1)?.props.data).toBe(" -{zh-cn:简;zh-tw:繁;}-");
+
+    const config = createMediaWikiConfig({
+      contentLanguage: "zh",
+      nsid: { 分类: 14, 文件: 6, 帮助: 12 },
+      img: { 缩略图: "thumbnail" },
+      variants: ["zh", "zh-cn", "zh-tw"],
+    });
+    const configured = createWikiparser({ config }).compile(source).syntax;
+    const nodes = configured.children.filter((node) => node.type !== "text");
+    expect(nodes.map((node) => [node.type, node.props.name])).toEqual([
+      ["category", "Category:Example"],
+      ["file", "File:A.png"],
+      ["link", "Help:Example"],
+      ["converter", undefined],
+    ]);
+    expect(nodes[1]?.children[1]?.props.name).toBe("thumbnail");
+  });
+
   it("does not mutate the shared default config across parses", () => {
     const before = structuredClone(MEDIAWIKI_CONFIG);
     parseWikitext("__TOC__");

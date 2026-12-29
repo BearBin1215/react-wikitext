@@ -6,11 +6,11 @@ import {
   isNodeType,
   toPlainText,
 } from "react-wikitext/ast";
-import { createMediaWikiConfig } from "react-wikitext/configs";
+import { createMediaWikiConfig, type ParserConfig } from "react-wikitext/configs";
 import { parse, renderViewWithConfig } from "../helpers/parse";
 
-function fileNode(source: string) {
-  const document = parse(source);
+function fileNode(source: string, config?: ParserConfig) {
+  const document = parse(source, { config });
   const node = flattenNodes(document.ast).find((candidate) => isNodeType(candidate, "file"));
   expect(node).toBeDefined();
   return { document, file: node! };
@@ -42,7 +42,7 @@ describe("getFileParameters", () => {
     const config = createMediaWikiConfig({
       namespaces: { 6: "站点 文件", 10: "站点 模板" },
       nsid: { 附件: 6 },
-      img: { $1dots: "width", "说明 $1": "alt" },
+      img: { $1dots: "width", "说明 $1": "alt", $1页: "page" },
     });
     const source = "[[附件:a.pdf|upright 2|page 3|4页|120dots|说明 a=b|link=|thumb]]";
     const { ast } = parse(source + "{{Infobox}}", { config });
@@ -131,7 +131,8 @@ describe("getFileParameters", () => {
   });
 
   it("accepts localized px suffixes", () => {
-    const { file } = fileNode("[[File:X.png|200像素]]");
+    const config = createMediaWikiConfig({ img: { $1像素: "width" } });
+    const { file } = fileNode("[[File:X.png|200像素]]", config);
     expect(getFileParameters(file).width).toBe(200);
   });
 

@@ -223,7 +223,7 @@ describe("files and galleries", () => {
   });
 
   it("exposes only the option value through the children of a value-bearing alias", () => {
-    const config = createMediaWikiConfig({ img: { $1dots: "width" } });
+    const config = createMediaWikiConfig({ img: { $1dots: "width", $1页: "page" } });
     const source = "[[File:A.pdf|upright 2|page 3|4页|120dots|alt=x{{T}}y|link=|thumb]]";
     const file = parse(source, { config }).syntax!.children[0]!;
     expect(

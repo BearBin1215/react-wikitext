@@ -46,4 +46,4 @@ pnpm test
 
 如需评估改动对使用者加载量的影响，可在本地[测量入口体积](.agents/docs/verification.md#按需测量入口体积)。
 
-提交说明采用 Conventional Commits。影响升级的变化请注明 `BREAKING CHANGE` 并说明迁移方法。引入第三方代码或资源时，同步核对 [NOTICE](NOTICE) 与 [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES)。版本选择、打包检查与发布步骤见[构建与发布](.agents/docs/release.md)。
+提交说明采用 Conventional Commits。影响升级的变化请注明 `BREAKING CHANGE` 并说明迁移方法。引入第三方代码、资源或改变内联范围时，同步核对[依赖许可声明](build/third-party-licenses.txt)。版本选择、打包检查与发布步骤见[构建与发布](.agents/docs/release.md)。

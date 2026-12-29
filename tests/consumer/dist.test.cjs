@@ -8,7 +8,6 @@ const parseApi = require("react-wikitext/parse");
 assert.equal(typeof parseApi.parseWikitext, "function");
 assert.equal(parseApi.normalizeConfig, undefined);
 assert.equal(parseApi.collectHeadings, undefined);
-assert.equal(parseApi.createWikiparserAdapter, undefined);
 assert.equal(parseApi.normalizeSource, undefined);
 
 const expandApi = require("react-wikitext/expand");
@@ -77,7 +76,6 @@ const configs = require("react-wikitext/configs");
 assert.equal(typeof configs.MEDIAWIKI_CONFIG, "object");
 assert.equal(configs.MINIMUM_CONFIG, undefined);
 assert.equal(configs.normalizeConfig, undefined);
-assert.equal(configs.MEDIAWIKI_CONFIG_SOURCE, undefined);
 
 const dist = dirname(require.resolve("react-wikitext"));
 const cssSources = {
@@ -117,7 +115,9 @@ assert.equal(packageJson.exports["./devtools"].require.default, "./dist/devtools
 assert.equal(packageJson.exports["./devtools.css"], "./dist/devtools.css");
 
 const compiler = expandApi.createWikitextCompiler({
-  parser: parseApi.createWikiparser(),
+  parser: parseApi.createWikiparser({
+    config: configs.createMediaWikiConfig({ nsid: { 帮助: 12 } }),
+  }),
   provider: expandApi.createTemplateTableProvider({
     key: "consumer",
     revision: "v1",

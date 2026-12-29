@@ -25,7 +25,8 @@ describe("extension scopes during transclusion", () => {
     "protects both inclusion markers and calls in %s",
     async (name) => {
       const template = `a<${name}>File:X.png|<onlyinclude>{{Unused}}</onlyinclude></${name}>b`;
-      expect(await transclude(template)).toBe(template);
+      const parser = createWikiparser({ config: createMediaWikiConfig({ ext: [name] }) });
+      expect(await transclude(template, parser)).toBe(template);
     },
   );
 

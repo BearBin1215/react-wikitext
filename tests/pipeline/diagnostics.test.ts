@@ -1,16 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { getSourcePosition } from "react-wikitext/query";
 import { prepareWikitext } from "react-wikitext/hast";
+import { createMediaWikiConfig, type ParserConfig } from "react-wikitext/configs";
 import { configWithHtmlTags } from "../helpers/configs";
 import { parse } from "../helpers/parse";
 
-function codes(source: string, prepareOptions: Parameters<typeof prepareWikitext>[1] = {}) {
-  return prepareWikitext(parse(source), prepareOptions).diagnostics.map((entry) => entry.code);
+const TIMELINE_CONFIG = createMediaWikiConfig({ ext: ["timeline"] });
+
+function codes(source: string, config?: ParserConfig) {
+  return prepareWikitext(parse(source, { config })).diagnostics.map((entry) => entry.code);
 }
 
 describe("degradation diagnostics", () => {
   it("reports unsupported extensions and blocked HTML", () => {
-    expect(codes("x<timeline>y</timeline>")).toContain("EXTENSION_UNSUPPORTED");
+    expect(codes("x<timeline>y</timeline>", TIMELINE_CONFIG)).toContain("EXTENSION_UNSUPPORTED");
     const blocked = prepareWikitext(
       parse("<script>leak</script>", { config: configWithHtmlTags(["script"]) }),
     ).diagnostics;
@@ -40,7 +43,7 @@ describe("degradation diagnostics", () => {
   });
 
   it("attaches source positions to diagnostics", () => {
-    const prepared = prepareWikitext(parse("<timeline>y</timeline>"));
+    const prepared = prepareWikitext(parse("<timeline>y</timeline>", { config: TIMELINE_CONFIG }));
     const diagnostics = prepared.diagnostics;
     const entry = diagnostics.find((diagnostic) => diagnostic.code === "EXTENSION_UNSUPPORTED");
     expect(entry?.location).toMatchObject({ start: 0, end: 22 });

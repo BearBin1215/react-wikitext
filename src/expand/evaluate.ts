@@ -173,7 +173,7 @@ interface CallContext {
   readonly parentInvocationId?: string;
 }
 
-/** 参数值内部按非行首处理，保留上游对嵌套模板的隐式换行。 */
+/** 参数值内部按非行首处理，保留 MediaWiki 对嵌套模板的隐式换行。 */
 const ARGUMENT_PREVIOUS_CHAR = " ";
 const TAG_ATTRIBUTE = /^[A-Za-z][A-Za-z0-9-]*$/u;
 

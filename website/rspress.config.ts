@@ -44,7 +44,7 @@ export default defineConfig({
       { icon: "npm", mode: "link", content: "https://www.npmjs.com/package/react-wikitext" },
     ],
     editLink: { docRepoBaseUrl: `${repository}/blob/main/website/docs` },
-    footer: { message: "GPL-3.0-or-later · react-wikitext" },
+    footer: { message: "MIT · react-wikitext" },
   },
   plugins: [pluginPreview()],
   builderConfig: {

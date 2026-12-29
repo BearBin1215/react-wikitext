@@ -61,4 +61,4 @@ See the [security model](https://react-wikitext.pages.dev/guide/security) for th
 
 ## License
 
-Distributed under GPL-3.0-or-later. Third-party attributions and license texts are in `NOTICE` and `THIRD_PARTY_LICENSES` at the repository root.
+Distributed under the [MIT License](LICENSE). The npm package includes license notices for bundled dependencies in `dist/LICENSE`.
