@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.esm.json",
+  "include": ["consumer.mts", "consumer.cts", "extension.cts"]
+}

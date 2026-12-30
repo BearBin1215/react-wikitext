@@ -11,9 +11,12 @@ export const entries = Object.entries(tsconfig.compilerOptions.paths)
       throw new Error(`Expected a single exact source path for ${id}`);
     }
     const name = id === pkg.name ? "index" : id.slice(pkg.name.length + 1);
-    const css = name.endsWith(".css");
-    const dist = `./dist/${name}${css ? "" : ".js"}`;
-    return { id, name, source, dist, css };
+    const kind = name.endsWith(".css") ? "style" : name === "ast-types" ? "types" : "script";
+    const dist =
+      kind === "types"
+        ? source.replace("./src/", "./dist/types/").replace(/\.ts$/u, ".d.ts")
+        : `./dist/${name}${kind === "style" ? "" : ".js"}`;
+    return { id, name, source, dist, kind };
   });
 
 export function viteAliases(root: string, useDist = false) {

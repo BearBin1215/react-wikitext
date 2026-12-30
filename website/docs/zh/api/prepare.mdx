@@ -252,7 +252,7 @@ type WikitextHastHandlers = {
 };
 ```
 
-内建键会按 `WikitextNodeMap` 推导出具体的节点类型；自定义节点应通过模块扩展写入 `WikitextNodeMap`，即可获得同样的推导；未注册的键需要显式标注参数类型。
+内建键会按 `WikitextNodeMap` 推导出具体的节点类型；自定义节点应通过 [`/ast-types`](./ast.mdx#自定义节点扩展) 的模块扩展写入 `WikitextNodeMap`，即可获得同样的推导；未注册的键需要显式标注参数类型。
 
 `context` 提供：
 

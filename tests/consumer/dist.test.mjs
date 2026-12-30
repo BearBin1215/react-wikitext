@@ -104,6 +104,13 @@ const manifest = import.meta.resolve("react-wikitext/package.json");
 const clientEntries = new Set([".", "./view", "./preview", "./worker", "./devtools"]);
 for (const [path, entry] of Object.entries(pkg.exports)) {
   if (typeof entry === "string") continue;
+  if (entry.types) {
+    assert(existsSync(new URL(entry.types, manifest)), `Missing declaration ${entry.types}`);
+    assert.throws(() => require.resolve(pkg.name + path.slice(1)), {
+      code: "ERR_PACKAGE_PATH_NOT_EXPORTED",
+    });
+    continue;
+  }
   const specifier = pkg.name + path.slice(1);
   const esm = fileURLToPath(import.meta.resolve(specifier));
   const cjs = require.resolve(specifier);

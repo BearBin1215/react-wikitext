@@ -13,6 +13,12 @@ description: 按发布版本核对公共行为变化、缓存失效条件和迁�
 2. 将包版本纳入[缓存键](../guide/performance.mdx#缓存)。解析或展开规则变化时，从原始页面与模板源码重新生成结果。即使结构版本相同，恢复旧快照也不会重新计算内容和坐标。
 3. 重新生成受影响的渲染快照和 HTML，验证站内跳转、服务端渲染及水合。
 
+## 从 0.11.x 升级到 0.12.0
+
+`useWikitextContext()` 的返回类型不再公开 `bridgeComponents`。自定义渲染请使用 `components` 或 `semanticComponents`；在同一视图内复用已有节点请使用 `WikitextFragment`。
+
+自定义节点的模块扩展目标改为仅类型入口 `react-wikitext/ast-types`。将应用和插件中的全部 `declare module "react-wikitext/ast"` 改为 `declare module "react-wikitext/ast-types"`；混用新旧目标不能保证扩展正确合并。同一 TypeScript 项目中的 ESM 与 CommonJS 消费文件共用新入口的扩展。普通类型仍可从 `/ast` 导入，节点和快照的数据格式保持不变。
+
 ## 从 0.10.x 升级到 0.11.0
 
 默认配置使用通用英文词表，不再包含站点专属命名空间、简称、本地化别名或语言变体。若应用依赖中文命名空间，可显式传入 `createMediaWikiConfig({ nsid: { 文件: 6, 分类: 14, 帮助: 12 } })`；中文重定向指令、文件参数和语言变体也须按站点配置。额外扩展标签及函数同样由宿主注册。

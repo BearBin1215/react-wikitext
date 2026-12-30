@@ -250,7 +250,7 @@ type WikitextHastHandlers = {
 };
 ```
 
-Built-in keys infer their concrete node type from `WikitextNodeMap`; custom nodes get the same inference by augmenting `WikitextNodeMap`, while unregistered keys need explicit parameter types.
+Built-in keys infer their concrete node type from `WikitextNodeMap`; custom nodes get the same inference by augmenting `WikitextNodeMap` in [`/ast-types`](./ast.mdx#custom-nodes), while unregistered keys need explicit parameter types.
 
 `context` provides:
 

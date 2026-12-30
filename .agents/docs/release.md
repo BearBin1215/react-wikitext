@@ -4,14 +4,20 @@
 
 ## 修改包入口
 
-在 [`tsconfig.json`](../../tsconfig.json) 的 `compilerOptions.paths` 中按完整包名登记每个脚本和样式入口。每项只指向一个源文件，脚本入口集中在 [`src/entries/`](../../src/entries/)。[入口清单](../../build/entries.ts)从这些精确映射生成，供 tsdown、Vite、Vitest 和 Rspress 共用。`./package.json` 由构建工具自动导出。
+在 [`tsconfig.json`](../../tsconfig.json) 的 `compilerOptions.paths` 中按完整包名登记每个公共入口。每项只指向一个源文件，脚本入口集中在 [`src/entries/`](../../src/entries/)。[入口清单](../../build/entries.ts)从这些精确映射生成，区分脚本、样式和仅供类型使用的入口，供 tsdown、Vite、Vitest 和 Rspress 共用。`./package.json` 由构建工具自动导出。
 
 [构建配置](../../tsdown.config.ts)指定模块格式、客户端指令、外部依赖和 CSS 打包方式。[包清单](../../package.json)声明运行时依赖、兼容范围和发布文件。构建会回写 `exports` 和 `inlinedDependencies`，应修改生成依据并审阅构建结果，避免手工维护生成字段。内联依赖的精确版本可能随实际解析结果变化。
+
+[`build/declarations.ts`](../../build/declarations.ts) 使用 TypeScript 原生声明发射，保留公开声明引用可达的模块图，并按编译器解析结果规范化本地引用。`dist/types/package.json` 将共享声明图标记为 CommonJS；格式匹配的 `.d.ts`、`.d.cts` 入口直接重导出该图。脚本入口只允许具名导出。共享声明不表示两份 JavaScript 产物具有相同的运行时身份。
+
+`/ast-types` 直接指向定义 `WikitextNodeMap` 的共享声明，是自定义节点的唯一模块扩展目标。不要在两种格式的入口中复制接口，或通过新的门面转发该扩展入口。公共 Context 只暴露本库与 React/HAST 类型，渲染器桥接表保留在内部 Context 中。
+
+第三方类型引用保持外部模块身份，公开声明引用的包应列入 `dependencies` 或 `peerDependencies`，通过独立宿主验收确认可以解析。JavaScript 的内联规则独立维护，以保证 CJS 兼容性。
 
 | 改动 | 同步检查 |
 | --- | --- |
 | 新增或拆分子路径 | 核对源码导出、`import` 与 `require` 对应的声明文件。需要客户端边界的入口须显式加入 `banner` 规则。检查[入口隔离与归档验收](./verification.md#入口隔离与归档验收)。 |
-| 修改公开符号或类型 | 更新[运行时导出测试](../../tests/api/exports.test.ts)、[消费方类型用例](../../tests/consumer/types/)和双语 API 参考。测试覆盖主要运行时符号，类型兼容性还需分别验证两种模块解析配置。 |
+| 修改公开符号或类型 | 更新[运行时导出测试](../../tests/api/exports.test.ts)、[消费方类型用例](../../tests/consumer/types/)和双语 API 参考。类型检查覆盖 Node16、NodeNext 与 Bundler 解析；单侧模块扩展须同时适用于 ESM 与 CJS 的返回值及回调。 |
 | 更换第三方工具 | React 保持外部依赖。默认解析器随库交付，按入口隔离。只提供 ESM 的运行时工具需要能在 CJS 产物中使用。两种格式均按浏览器条件解析，检查 [CJS 外部引用](../../tests/consumer/check-cjs-externals.mjs)，防止引入浏览器无法加载的 Node 内置模块。 |
 | 修改样式入口 | 检查 [CSS 源码归属](./rendering.md#样式归属)、发布映射和 CSS 副作用声明。Lightning CSS 打包依赖并展开原生嵌套，产物不应残留相对导入或嵌套语法。 |
 
@@ -32,7 +38,7 @@
 
 ## 执行发布
 
-1. 确认[持续集成](../../.github/workflows/ci.yml)通过。验证任务运行 `pnpm test:package`，核对构建未改写已提交的包清单，上传通过验收的 npm 归档。Node 矩阵从该归档安装并验证解析与展开。React 18 矩阵使用匹配的类型和运行时检查源码，再安装同一归档验证导出、声明和服务端渲染。
+1. 确认[持续集成](../../.github/workflows/ci.yml)通过。验证任务运行 `pnpm test:package`，上传通过验收的 npm 归档。Node 矩阵从该归档安装并验证解析与展开。React 18 矩阵使用匹配的类型和运行时检查源码，再安装同一归档验证导出、声明和服务端渲染。
 2. 依据实际兼容影响选择版本，尤其要检查依赖升级对运行环境下限的影响。用 `pnpm release <version> --dry-run` 预览拟发布版本和说明。发布说明从 Conventional Commits 生成，破坏性变更应写明升级要求。
 3. 确认发布时，用 `pnpm release` 交互选择版本，或显式指定增量或版本号。[release-it 配置](../../.release-it.ts)负责更新版本、提交、创建并推送标签、创建 GitHub Release。GitHub Release 需要 `GH_TOKEN`。
 4. 推送版本标签会触发 [npm 发布工作流](../../.github/workflows/publish.yml)。工作流复用持续集成，等待全部矩阵通过，再在 `npm-release` 环境中下载本次验证的归档。确认归档内的版本与标签一致后，用 OIDC 直接发布该文件。正式版本使用 `latest`，预发布版本使用预发布标识的第一段。发布后分别核对 GitHub Release 和 npm 版本及分发标签。

@@ -1,4 +1,5 @@
 import { createElement } from "react";
+import type { WikitextNodeMap as RegisteredNodeMap } from "react-wikitext/ast-types";
 import { createMediaWikiConfig, type ParserConfig } from "react-wikitext/configs";
 import { createWikitextWorkerExecutor } from "react-wikitext/preview";
 import * as query from "react-wikitext/query";
@@ -22,7 +23,7 @@ import {
   Wikitext,
   WikitextFragment,
   WikitextView,
-  useWikitextContext,
+  type useWikitextContext,
   type KnownWikitextDiagnosticCode,
   type WikitextAttribute,
   type WikitextDiagnostic,
@@ -63,9 +64,18 @@ const stage: WikitextStage = "prepare";
 interface ConsumerCallout extends WikitextNodeBase<"consumerCallout"> {
   readonly tone: "info" | "warn";
 }
-declare module "react-wikitext/ast" {
+declare module "react-wikitext/ast-types" {
   interface WikitextNodeMap {
     consumerCallout: ConsumerCallout;
+  }
+}
+
+declare module "hast" {
+  interface RootData {
+    consumerLabel?: string;
+  }
+  interface ElementData {
+    consumerLabel?: string;
   }
 }
 const consumerCallout: WikitextNode = {
@@ -73,6 +83,13 @@ const consumerCallout: WikitextNode = {
   id: "callout",
   tone: "info",
 };
+const cjsCallout: RegisteredNodeMap["cjsCallout"] = {
+  type: "cjsCallout",
+  id: "cjs-callout",
+  title: "Shared with ESM",
+};
+const sharedCjsCallout: WikitextNode = cjsCallout;
+void sharedCjsCallout;
 const hastHandlers: WikitextHastHandlers = {
   template: (node) => {
     // 内建键按 WikitextNodeMap 推导节点类型。
@@ -133,6 +150,7 @@ import {
   type WikitextImageResolver,
   type WikitextLinkResolver,
   type WikitextPluginList,
+  type WikitextRenderSnapshot,
 } from "react-wikitext/hast";
 import {
   WikitextError as ExpandWikitextError,
@@ -348,6 +366,8 @@ const prepared = prepareWikitext(document, {
   policy: { allowRelativeImages: true, externalLinkTarget: "_self" },
   headingIdStrategy: "instance",
 });
+const rootLabel: string | undefined = prepared.hast.data?.consumerLabel;
+void rootLabel;
 const mapOptions: query.WikitextMapOptions = { limit: 10 };
 const mapping: query.WikitextMappingResult = query.locateRenderedNode(
   prepared,
@@ -380,7 +400,10 @@ const semanticComponents: WikitextSemanticComponents = {
 };
 const components: WikitextHtmlComponents = {
   img: ({ src, alt }) => createElement("img", { src, alt }),
-  a: ({ href, children }) => createElement("a", { href }, children),
+  a: ({ href, children, node }) => {
+    const label: string | undefined = node?.data?.consumerLabel;
+    return createElement("a", { href, title: label }, children);
+  },
 };
 
 const viewProps: WikitextViewProps = {
@@ -416,7 +439,13 @@ const wikitextContainerPropsExcludeDangerous: "dangerouslySetInnerHTML" extends 
   : true = true;
 void wikitextContainerPropsExcludeDangerous;
 
-void useWikitextContext;
+declare const viewContext: ReturnType<typeof useWikitextContext>;
+const contextSnapshot: WikitextRenderSnapshot = viewContext.snapshot;
+void contextSnapshot;
+void viewContext.sourceAttributes;
+void viewContext.components;
+// @ts-expect-error 渲染器桥接表不属于公共 Context。
+void viewContext.bridgeComponents;
 
 const processor = createWikitextProcessor({
   parser,
@@ -430,7 +459,8 @@ processor.useWikitext(() => (tree: WikitextRoot) => {
   void capitalLinks;
 });
 processor.useHast(() => (tree) => {
-  void tree;
+  const label: string | undefined = tree.data?.consumerLabel;
+  void label;
 });
 void processor.runSync("text");
 void processor.run("text");

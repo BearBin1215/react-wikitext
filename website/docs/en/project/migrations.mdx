@@ -13,6 +13,12 @@ When skipping releases, check every section between your installed and target ve
 2. Include the package version in [cache keys](../guide/performance.mdx#caching). When parsing or expansion changes, rebuild results from the original page and template sources. Restoring a snapshot with a matching schema does not recompute content or source positions.
 3. Regenerate affected render snapshots and HTML. Verify navigation, server rendering, and hydration in your application.
 
+## Upgrading from 0.11.x to 0.12.0
+
+The return type of `useWikitextContext()` no longer exposes `bridgeComponents`. Use `components` or `semanticComponents` for custom rendering, and `WikitextFragment` to reuse existing nodes within the same view.
+
+The module augmentation target for custom nodes changes to the type-only `react-wikitext/ast-types` entry. Change every `declare module "react-wikitext/ast"` in your application and plugins to `declare module "react-wikitext/ast-types"`. Mixing the old and new targets does not guarantee correct merging. ESM and CommonJS consumer files in the same TypeScript project share augmentations of the new entry. Keep importing ordinary types from `/ast`; node and snapshot data formats stay the same.
+
 ## Upgrading from 0.10.x to 0.11.0
 
 The default configuration now uses generic English dictionaries without site-specific namespaces, shortcuts, localized aliases, or language variants. Applications that need Chinese namespace aliases can pass `createMediaWikiConfig({ nsid: { 文件: 6, 分类: 14, 帮助: 12 } })`. Configure localized redirects, file options, and language variants for the site as well. Register additional extension tags and functions explicitly.

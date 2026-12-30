@@ -1,5 +1,8 @@
 import type { WikitextSourceSpan } from "../core/source/types";
 import type { WikitextAttribute } from "../core/html";
+import type { WikitextNodeMap } from "./registry";
+
+export type { WikitextNodeMap } from "./registry";
 
 /** 语义 AST 的版本号；恢复快照时用来拒绝不兼容的数据。 */
 export const AST_SCHEMA_VERSION = 4 as const;
@@ -11,13 +14,13 @@ export interface WikitextOrigin extends WikitextSourceSpan {
 
 /**
  * 语义节点的公共字段；自定义节点可以扩展它并注册到 `WikitextNodeMap`
- * （从 `react-wikitext/ast` 导出）。
+ * （通过 `react-wikitext/ast-types` 扩展）。
  * @example
  * ```ts
  * interface Callout extends WikitextNodeBase<"callout"> {
  *   readonly tone: "info" | "warn";
  * }
- * declare module "react-wikitext/ast" {
+ * declare module "react-wikitext/ast-types" {
  *   interface WikitextNodeMap {
  *     callout: Callout;
  *   }
@@ -287,46 +290,6 @@ export interface WikitextUnknown extends WikitextNodeBase<"unknown"> {
   readonly block: boolean;
   /** 明确的降级原因。 */
   readonly reason?: string;
-}
-
-/**
- * 已注册的语义节点类型与对应数据。
- * 可以通过模块扩展追加自定义节点，并在准备阶段用 handlers 注册对应的 HAST 转换。
- */
-export interface WikitextNodeMap {
-  root: WikitextRoot;
-  paragraph: WikitextParagraph;
-  text: WikitextText;
-  heading: WikitextHeading;
-  strong: WikitextStrong;
-  emphasis: WikitextEmphasis;
-  thematicBreak: WikitextThematicBreak;
-  lineBreak: WikitextLineBreak;
-  preformatted: WikitextPreformatted;
-  link: WikitextLink;
-  file: WikitextFile;
-  list: WikitextList;
-  listItem: WikitextListItem;
-  definitionList: WikitextDefinitionList;
-  definitionTerm: WikitextDefinitionTerm;
-  definitionDescription: WikitextDefinitionDescription;
-  table: WikitextTable;
-  tableCaption: WikitextTableCaption;
-  tableRow: WikitextTableRow;
-  tableCell: WikitextTableCell;
-  template: WikitextTemplate;
-  templateParameter: WikitextTemplateParameter;
-  parserFunction: WikitextParserFunction;
-  argument: WikitextArgument;
-  extension: WikitextExtension;
-  reference: WikitextReference;
-  category: WikitextCategory;
-  behaviorSwitch: WikitextBehaviorSwitch;
-  redirect: WikitextRedirect;
-  htmlElement: WikitextHtmlElement;
-  code: WikitextCode;
-  comment: WikitextComment;
-  unknown: WikitextUnknown;
 }
 
 /** 已注册的语义节点类型名。 */

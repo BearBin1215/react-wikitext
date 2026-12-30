@@ -1,4 +1,4 @@
-import type { Element } from "hast";
+import type { Element, ElementContent } from "hast";
 import type { ComponentType, HTMLAttributes, ReactNode } from "react";
 import type {
   WikitextArgument,
@@ -146,6 +146,30 @@ export interface WikitextSemanticComponents {
   unknown?: ComponentType<WikitextUnknownComponentProps>;
   /** 覆盖表格。 */
   table?: ComponentType<WikitextSemanticComponentProps<WikitextTable>>;
+}
+
+/** 视图上下文值；由 `<WikitextView>` 创建，`useWikitextContext` 读取。 */
+export interface WikitextViewContextValue {
+  /** 当前渲染的快照。 */
+  readonly snapshot: WikitextRenderSnapshot;
+  /** 语义节点 id 到节点的索引。 */
+  readonly semanticIndex: ReadonlyMap<string, WikitextNode>;
+  /** 语义节点 id 到 HAST 节点的索引。 */
+  readonly hastIndex: ReadonlyMap<string, ElementContent>;
+  /** 按标签名覆盖的 HTML 组件。 */
+  readonly components: WikitextHtmlComponents;
+  /** 按语义节点类型覆盖的组件。 */
+  readonly semanticComponents: WikitextSemanticComponents;
+  /** 源码定位属性模式。 */
+  readonly sourceAttributes: WikitextSourceAttributesMode;
+  /** 当前实例的标题 id 前缀。 */
+  readonly idPrefix: string;
+  /** 把逻辑 id 映射为当前实例的 DOM id。 */
+  readonly mapId: (id: string) => string;
+  /** 把文档内的 `#fragment` 地址映射到当前实例。 */
+  readonly mapHref: (href: string) => string;
+  /** 单个块渲染失败时的回调。 */
+  readonly onRenderError?: (error: Error, info: { node: WikitextNode }) => void;
 }
 
 /** `<WikitextView>` 的属性。 */

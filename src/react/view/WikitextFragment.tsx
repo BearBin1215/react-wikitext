@@ -1,5 +1,5 @@
 import { Fragment, type ReactElement, type ReactNode } from "react";
-import { useWikitextContext } from "./context";
+import { useWikitextInternalContext } from "./context.internal";
 import { renderHastNodes } from "./render";
 import type { WikitextFragmentProps } from "./types";
 
@@ -12,7 +12,7 @@ export function WikitextFragment({
   mode = "inline",
   className,
 }: WikitextFragmentProps): ReactElement {
-  const context = useWikitextContext();
+  const context = useWikitextInternalContext();
   const rendered: ReactNode[] = [];
   for (const node of nodes) {
     // 跨文档的同 id 节点会静默命中错误内容，因此只接受当前文档的节点对象。

@@ -1,0 +1,4 @@
+{
+  "extends": "../tsconfig.node16.json",
+  "include": ["consumer.mts", "consumer.cts", "extension.mts"]
+}

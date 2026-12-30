@@ -1,51 +1,12 @@
-import { createContext, useContext, useMemo } from "react";
+import { useMemo } from "react";
 import type { ElementContent, Root, RootContent } from "hast";
-import type { Components } from "hast-util-to-jsx-runtime";
-import type { WikitextNode } from "../../ast/model";
-import type { WikitextRenderSnapshot } from "../../snapshots/render";
 import { hastNodeId } from "../../snapshots/hast";
-import type {
-  WikitextHtmlComponents,
-  WikitextSemanticComponents,
-  WikitextSourceAttributesMode,
-} from "./types";
-
-/** 视图上下文值；由 `<WikitextView>` 创建，`useWikitextContext` 读取。 */
-export interface WikitextViewContextValue {
-  /** 当前渲染的快照。 */
-  readonly snapshot: WikitextRenderSnapshot;
-  /** 语义节点 id 到节点的索引。 */
-  readonly semanticIndex: ReadonlyMap<string, WikitextNode>;
-  /** 语义节点 id 到 HAST 节点的索引。 */
-  readonly hastIndex: ReadonlyMap<string, ElementContent>;
-  /** 按标签名覆盖的 HTML 组件。 */
-  readonly components: WikitextHtmlComponents;
-  /** 按语义节点类型覆盖的组件。 */
-  readonly semanticComponents: WikitextSemanticComponents;
-  /** 本次渲染使用的标签桥接表；`WikitextFragment` 复用同一份。 */
-  readonly bridgeComponents: Partial<Components>;
-  /** 源码定位属性模式。 */
-  readonly sourceAttributes: WikitextSourceAttributesMode;
-  /** 当前实例的标题 id 前缀。 */
-  readonly idPrefix: string;
-  /** 把逻辑 id 映射为当前实例的 DOM id。 */
-  readonly mapId: (id: string) => string;
-  /** 把文档内的 `#fragment` 地址映射到当前实例。 */
-  readonly mapHref: (href: string) => string;
-  /** 单个块渲染失败时的回调。 */
-  readonly onRenderError?: (error: Error, info: { node: WikitextNode }) => void;
-}
-
-/** 视图上下文；未包裹在 `<WikitextView>` 中时为 null。 */
-export const WikitextViewContext = createContext<WikitextViewContextValue | null>(null);
+import { useWikitextInternalContext } from "./context.internal";
+import type { WikitextViewContextValue } from "./types";
 
 /** 读取视图上下文；不在 `<WikitextView>` 内调用时会抛出异常。 */
 export function useWikitextContext(): WikitextViewContextValue {
-  const context = useContext(WikitextViewContext);
-  if (!context) {
-    throw new Error("Wikitext components must be rendered inside <WikitextView>.");
-  }
-  return context;
+  return useWikitextInternalContext();
 }
 
 /** 读取当前快照的渲染文案。 */

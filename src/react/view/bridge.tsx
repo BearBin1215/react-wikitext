@@ -4,9 +4,9 @@ import type { Components } from "hast-util-to-jsx-runtime";
 import { hastNodeId } from "../../snapshots/hast";
 import { isExternalHref } from "../../core/url";
 import { WIKITEXT_TAG_NAMES } from "../../core/html";
-import { useWikitextContext, type WikitextViewContextValue } from "./context";
+import { useWikitextContext } from "./context";
 import { sourceAttributes } from "./sourceAttributes";
-import type { WikitextHtmlComponents } from "./types";
+import type { WikitextHtmlComponents, WikitextViewContextValue } from "./types";
 
 interface BridgeProps extends Record<string, unknown> {
   node?: Element;

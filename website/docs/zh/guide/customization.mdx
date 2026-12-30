@@ -181,7 +181,7 @@ import { Wikitext } from "react-wikitext";
 
 ### 自定义语义节点
 
-新增语义节点时，扩展 `WikitextNodeMap` 并在 `prepareOptions.handlers` 注册 HAST 转换器；未注册的节点会产生诊断并降级为源码卡片。插件签名、预算和 handler 上下文见[准备 API](../api/prepare.mdx#handlers)。
+新增语义节点时，通过 [`/ast-types`](../api/ast.mdx#自定义节点扩展) 扩展 `WikitextNodeMap`，并在 `prepareOptions.handlers` 注册 HAST 转换器；未注册的节点会产生诊断并降级为源码卡片。插件签名、预算和 handler 上下文见[准备 API](../api/prepare.mdx#handlers)。
 
 ## 安全策略
 

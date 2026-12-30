@@ -36,7 +36,10 @@ interface WikitextNodeBase<TType extends string> {
 - `id` is an opaque string unique within its tree. It may change on the next parse. Traverse `children` to determine parent and child relationships.
 - `origin` identifies a text source and a `[start, end)` range. The optional `origin.syntaxId` refers to a node in the corresponding syntax tree. Use `getSourcePosition` for line and column numbers. Generated nodes omit `origin`.
 - `data` holds extension data.
-- Extend `WikitextNodeBase` and register the type in `WikitextNodeMap`. Query helpers and [`handlers`](./prepare.mdx#handlers) infer the concrete node type.
+
+## Custom nodes
+
+Extend `WikitextNodeBase` and register the type in `WikitextNodeMap` through the type-only `react-wikitext/ast-types` entry. Query helpers and [`handlers`](./prepare.mdx#handlers) infer the concrete node type. This entry exports only the `WikitextNodeMap` interface and has no runtime exports. Keep importing other node types from `/ast`.
 
 ```ts
 import type { WikitextNodeBase } from "react-wikitext/ast";
@@ -45,14 +48,14 @@ interface Callout extends WikitextNodeBase<"callout"> {
   readonly tone: "info" | "warn";
 }
 
-declare module "react-wikitext/ast" {
+declare module "react-wikitext/ast-types" {
   interface WikitextNodeMap {
     callout: Callout;
   }
 }
 ```
 
-After the augmentation, register a matching converter during preparation; otherwise the node produces a diagnostic and degrades to a source card.
+Declare the augmentation once in your TypeScript project. ESM and CommonJS entries both infer the custom type in nodes, query results, and callback parameters. Register a matching converter during preparation; otherwise the node produces a diagnostic and degrades to a source card.
 
 ## Node types
 
@@ -135,7 +138,7 @@ The optional `nameParts` field on `template-name` and `link-target` contains nor
 
 ## Queries
 
-`react-wikitext/query` exports node, source graph, and parameter queries and their option and result types without loading the parser factory or snapshot restoration code. `/ast` also exports these functions and types. Use `react-wikitext/ast` for node and snapshot types and for `WikitextNodeMap` module augmentation.
+`react-wikitext/query` exports node, source graph, and parameter queries and their option and result types without loading the parser factory or snapshot restoration code. `/ast` also exports these functions and types. Import node and snapshot types from `react-wikitext/ast`, and augment `WikitextNodeMap` in `react-wikitext/ast-types`.
 
 ```ts
 import { findNodeAtOffset, getSourceText, type SourceSnapshotLike } from "react-wikitext/query";

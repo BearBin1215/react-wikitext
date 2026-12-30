@@ -2,10 +2,11 @@ import { readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { bundleAsync, Features } from "lightningcss";
 import { defineConfig } from "tsdown";
+import { declarations } from "./build/declarations.ts";
 import { entries } from "./build/entries.ts";
 
-const cssArtifacts = entries.filter((entry) => entry.css);
-const scripts = entries.filter((entry) => !entry.css);
+const cssArtifacts = entries.filter((entry) => entry.kind === "style");
+const scripts = entries.filter((entry) => entry.kind === "script");
 
 let assetsQueue = Promise.resolve();
 
@@ -46,9 +47,7 @@ export default defineConfig({
     // 覆盖 CJS 默认的 Node 条件，避免 vfile 向浏览器产物引入 node:* 模块。
     platform: "browser",
   },
-  dts: {
-    tsconfig: "./tsconfig.build.json",
-  },
+  dts: false,
   // 标记浏览器侧 React 入口，供 React Server Components 识别客户端边界。
   banner: ({ fileName }) =>
     /^(?:index|view|preview|worker|devtools)\.(?:js|cjs)$/u.test(fileName)
@@ -64,6 +63,9 @@ export default defineConfig({
         };
       }
       for (const { name, dist } of cssArtifacts) pkg[`./${name}`] = dist;
+      for (const { name, dist } of entries.filter((entry) => entry.kind === "types")) {
+        pkg[`./${name}`] = { types: dist };
+      }
       return pkg;
     },
   },
@@ -92,6 +94,9 @@ export default defineConfig({
     },
   ],
   hooks: {
+    "build:before": ({ options, buildOptions }) => {
+      if (options.format === "es") buildOptions.plugins = [buildOptions.plugins, declarations()];
+    },
     "build:done": buildAssets,
   },
 });

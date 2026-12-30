@@ -9,20 +9,21 @@ description: 根据渲染任务选择 react-wikitext 的公共入口，并了解
 
 ## 公共子路径
 
-| 子路径                                      | 主要导出                                                                      | 加载内置解析器 | 加载 React |
-| ------------------------------------------- | ----------------------------------------------------------------------------- | -------------- | ---------- |
-| [`react-wikitext`](./react.mdx)             | `Wikitext`、视图组件、Context Hook、组件类型和精选语义类型                    | 是             | 是         |
-| [`react-wikitext/view`](./view.mdx)         | `WikitextView`、`WikitextFragment`、Context Hook 和组件类型                   | 否             | 是         |
-| [`react-wikitext/parse`](./parse.mdx)       | `createWikiparser`、`parseWikitext`、解析器类型和解析错误                     | 是             | 否         |
-| [`react-wikitext/ast`](./ast.mdx)           | AST 模型、查询、来源图、自定义解析器工厂和序列化辅助函数                      | 否             | 否         |
-| [`react-wikitext/query`](./ast.mdx#查询)    | 节点查询、模板与文件参数、来源映射及查询选项和结果类型                        | 否             | 否         |
-| [`react-wikitext/hast`](./prepare.mdx)      | `prepareWikitext`、`prepareWikitextAsync`、准备选项、清洗工具和渲染快照序列化 | 否             | 否         |
-| [`react-wikitext/expand`](./expand.mdx)     | `createWikitextCompiler`、模板提供方、编译类型和错误                          | 否，宿主注入   | 否         |
-| [`react-wikitext/unified`](./unified.mdx)   | `createWikitextProcessor` 和固定顺序的 unified 适配器                         | 否，宿主注入   | 否         |
-| [`react-wikitext/configs`](./configs.mdx)   | MediaWiki 配置常量、配置构造器和配置类型                                      | 否             | 否         |
-| [`react-wikitext/worker`](./worker.mdx)     | Worker 消息处理器和协议类型                                                   | 否，宿主注入   | 否         |
-| [`react-wikitext/preview`](./preview.mdx)   | `useWikitextPreview` 和 Worker transport                                      | 否             | 是         |
-| [`react-wikitext/devtools`](./devtools.mdx) | 语法树与语义树、节点检查器和选择恢复辅助函数                                  | 否             | 是         |
+| 子路径                                                 | 主要导出                                                                      | 加载内置解析器 | 加载 React |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------- | -------------- | ---------- |
+| [`react-wikitext`](./react.mdx)                        | `Wikitext`、视图组件、Context Hook、组件类型和精选语义类型                    | 是             | 是         |
+| [`react-wikitext/view`](./view.mdx)                    | `WikitextView`、`WikitextFragment`、Context Hook 和组件类型                   | 否             | 是         |
+| [`react-wikitext/parse`](./parse.mdx)                  | `createWikiparser`、`parseWikitext`、解析器类型和解析错误                     | 是             | 否         |
+| [`react-wikitext/ast`](./ast.mdx)                      | AST 模型、查询、来源图、自定义解析器工厂和序列化辅助函数                      | 否             | 否         |
+| [`react-wikitext/ast-types`](./ast.mdx#自定义节点扩展) | 仅类型：用于自定义节点模块扩展的 `WikitextNodeMap` 接口                       | 否             | 否         |
+| [`react-wikitext/query`](./ast.mdx#查询)               | 节点查询、模板与文件参数、来源映射及查询选项和结果类型                        | 否             | 否         |
+| [`react-wikitext/hast`](./prepare.mdx)                 | `prepareWikitext`、`prepareWikitextAsync`、准备选项、清洗工具和渲染快照序列化 | 否             | 否         |
+| [`react-wikitext/expand`](./expand.mdx)                | `createWikitextCompiler`、模板提供方、编译类型和错误                          | 否，宿主注入   | 否         |
+| [`react-wikitext/unified`](./unified.mdx)              | `createWikitextProcessor` 和固定顺序的 unified 适配器                         | 否，宿主注入   | 否         |
+| [`react-wikitext/configs`](./configs.mdx)              | MediaWiki 配置常量、配置构造器和配置类型                                      | 否             | 否         |
+| [`react-wikitext/worker`](./worker.mdx)                | Worker 消息处理器和协议类型                                                   | 否，宿主注入   | 否         |
+| [`react-wikitext/preview`](./preview.mdx)              | `useWikitextPreview` 和 Worker transport                                      | 否             | 是         |
+| [`react-wikitext/devtools`](./devtools.mdx)            | 语法树与语义树、节点检查器和选择恢复辅助函数                                  | 否             | 是         |
 
 样式通过独立子路径导入：`react-wikitext/styles.css` 提供完整主题与专有界面；`react-wikitext/components.css` 只样式化专有界面；`react-wikitext/tokens.css` 只提供主题变量；`react-wikitext/devtools.css` 为调试组件提供样式。详见[样式与组件定制](../guide/customization.mdx)。
 

@@ -36,7 +36,10 @@ interface WikitextNodeBase<TType extends string> {
 - `id` 是仅在所属树内唯一的字符串。其格式和跨解析稳定性没有保证。请遍历 `children` 判断父子关系，避免从 ID 推断路径。
 - `origin` 记录文本源和 `[start, end)` 区间。可选的 `origin.syntaxId` 指向对应语法树中的节点。需要行列坐标时用 `getSourcePosition`。生成节点会省略 `origin`。
 - `data` 用于自定义扩展数据。
-- 可扩展 `WikitextNodeBase` 并将类型注册到 `WikitextNodeMap`。查询函数与 [`handlers`](./prepare.mdx#handlers) 会据此推导具体节点类型。
+
+## 自定义节点扩展
+
+可扩展 `WikitextNodeBase`，并通过仅类型入口 `react-wikitext/ast-types` 将类型注册到 `WikitextNodeMap`。查询函数与 [`handlers`](./prepare.mdx#handlers) 会据此推导具体节点类型。该入口只导出 `WikitextNodeMap` 接口，不提供运行时导出；普通节点类型仍从 `/ast` 导入。
 
 ```ts
 import type { WikitextNodeBase } from "react-wikitext/ast";
@@ -45,14 +48,14 @@ interface Callout extends WikitextNodeBase<"callout"> {
   readonly tone: "info" | "warn";
 }
 
-declare module "react-wikitext/ast" {
+declare module "react-wikitext/ast-types" {
   interface WikitextNodeMap {
     callout: Callout;
   }
 }
 ```
 
-扩展之后，还需要在准备阶段注册对应的转换函数，否则该节点会产生诊断并降级为源码卡片。
+在 TypeScript 项目中声明一次扩展后，ESM 与 CommonJS 入口均可在节点、查询结果和回调参数中推导出自定义类型。扩展之后，还需要在准备阶段注册对应的转换函数，否则该节点会产生诊断并降级为源码卡片。
 
 ## 节点类型
 
@@ -135,7 +138,7 @@ interface WikitextSyntaxNode {
 
 ## 查询
 
-`react-wikitext/query` 提供节点、来源图和参数查询函数及对应的选项和结果类型，不加载解析器工厂或快照恢复逻辑。`/ast` 也导出这些函数和类型。请从 `react-wikitext/ast` 导入节点和快照类型，并在该模块中扩展 `WikitextNodeMap`。
+`react-wikitext/query` 提供节点、来源图和参数查询函数及对应的选项和结果类型，不加载解析器工厂或快照恢复逻辑。`/ast` 也导出这些函数和类型。请从 `react-wikitext/ast` 导入节点和快照类型，在 `react-wikitext/ast-types` 中扩展 `WikitextNodeMap`。
 
 ```ts
 import { findNodeAtOffset, getSourceText, type SourceSnapshotLike } from "react-wikitext/query";

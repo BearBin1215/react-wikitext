@@ -167,6 +167,7 @@ interface WikitextViewContextValue {
   hastIndex: ReadonlyMap<string, import("hast").ElementContent>;
   components: WikitextHtmlComponents;
   semanticComponents: WikitextSemanticComponents;
+  sourceAttributes: WikitextSourceAttributesMode;
   idPrefix: string;
   mapId: (id: string) => string;
   mapHref: (href: string) => string;

@@ -5,7 +5,6 @@ export {
   useWikitextIds,
   useWikitextLabels,
   type WikitextInstanceIds,
-  type WikitextViewContextValue,
 } from "../react/view/context";
 export { sourceAttributes } from "../react/view/sourceAttributes";
 export type { WikitextLabels } from "../snapshots/labels";
@@ -24,4 +23,5 @@ export type {
   WikitextTemplateComponentProps,
   WikitextUnknownComponentProps,
   WikitextViewProps,
+  WikitextViewContextValue,
 } from "../react/view/types";

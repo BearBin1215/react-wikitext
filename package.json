@@ -157,7 +157,10 @@
     "./styles.css": "./dist/styles.css",
     "./components.css": "./dist/components.css",
     "./tokens.css": "./dist/tokens.css",
-    "./devtools.css": "./dist/devtools.css"
+    "./devtools.css": "./dist/devtools.css",
+    "./ast-types": {
+      "types": "./dist/types/ast/registry.d.ts"
+    }
   },
   "publishConfig": {
     "access": "public"
@@ -184,7 +187,7 @@
     "test:e2e": "playwright test",
     "test:dist": "pnpm build && pnpm test:exports",
     "test:exports": "node tests/consumer/check-cjs-externals.mjs && node tests/consumer/dist.test.mjs && node tests/consumer/dist.test.cjs && node --test \"tests/consumer/isolate-*.{cjs,mjs}\"",
-    "test:types:consumer": "tsc -p tests/consumer/types/tsconfig.node16.json && tsc -p tests/consumer/types/tsconfig.bundler.json",
+    "test:types:consumer": "node tests/consumer/types/check.mjs",
     "test:vite": "vite build --config tests/consumer/vite/vite.config.mjs && node tests/consumer/vite/check.mjs",
     "test:webpack": "webpack --config tests/consumer/webpack/webpack.config.mjs && node tests/consumer/webpack/check.mjs",
     "test:view-only": "node tests/consumer/view-only/generate.mjs && vite build --config tests/consumer/view-only/vite.config.mjs && node tests/consumer/view-only/check.mjs",
@@ -199,6 +202,9 @@
     "bench": "vitest run --config vitest.bench.config.ts && node --experimental-strip-types tests/performance/validate-report.mjs",
     "oracle:mediawiki": "node --experimental-strip-types tests/fixtures/mediawiki/record.mjs"
   },
+  "dependencies": {
+    "@types/hast": "^3.0.5"
+  },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@codemirror/commands": "^6.11.2",
@@ -210,7 +216,6 @@
     "@rspress/plugin-preview": "^2.2.0",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
-    "@types/hast": "^3.0.5",
     "@types/jsdom": "^30.0.0",
     "@types/node": "^24.19.5",
     "@types/react": "^19.3.4",
@@ -224,12 +229,12 @@
     "inline-style-parser": "^0.2.9",
     "jsdom": "^30.1.3",
     "lightningcss": "^1.33.0",
-    "oxfmt": "^0.82.0",
+    "oxfmt": "^0.84.0",
     "oxlint": "^1.98.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "release-it": "^21.2.0",
-    "tsdown": "^0.23.10",
+    "tsdown": "^0.23.12",
     "typescript": "^6.0.3",
     "unified": "^11.0.5",
     "vfile": "^6.0.3",
@@ -252,11 +257,6 @@
   },
   "packageManager": "pnpm@10.34.9",
   "inlinedDependencies": {
-    "@types/estree": "1.0.11",
-    "@types/estree-jsx": "1.0.5",
-    "@types/hast": "3.0.5",
-    "@types/mdast": "4.0.4",
-    "@types/unist": "3.0.3",
     "@ungap/structured-clone": "1.4.0",
     "bail": "2.0.2",
     "comma-separated-tokens": "2.0.3",
@@ -267,12 +267,11 @@
     "hast-util-sanitize": "5.0.2",
     "hast-util-to-jsx-runtime": "2.3.7",
     "hast-util-whitespace": "3.0.0",
-    "inline-style-parser": "0.2.9",
+    "inline-style-parser": [
+      "0.2.11",
+      "0.2.9"
+    ],
     "is-plain-obj": "4.1.0",
-    "mdast-util-from-markdown": "2.1.0",
-    "mdast-util-mdx-jsx": "3.2.2",
-    "mdast-util-to-markdown": "2.2.6",
-    "micromark-util-types": "2.0.3",
     "property-information": "7.2.0",
     "space-separated-tokens": "2.0.2",
     "style-to-object": "2.0.2",

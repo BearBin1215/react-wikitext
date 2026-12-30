@@ -25,6 +25,7 @@
       "@pg/*": ["./playground/src/*"],
       "react-wikitext": ["./src/entries/index.ts"],
       "react-wikitext/ast": ["./src/entries/ast.ts"],
+      "react-wikitext/ast-types": ["./src/ast/registry.ts"],
       "react-wikitext/query": ["./src/entries/query.ts"],
       "react-wikitext/parse": ["./src/entries/parse.ts"],
       "react-wikitext/expand": ["./src/entries/expand.ts"],

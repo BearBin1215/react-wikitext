@@ -5,7 +5,8 @@ import { getNodeIndex } from "../../ast/nodeIndex";
 import { getSourceText } from "../../query/nodes";
 import { hastNodeId } from "../../snapshots/hast";
 import { createBridgeComponents } from "./bridge";
-import { createHastIndex, WikitextViewContext, type WikitextViewContextValue } from "./context";
+import { createHastIndex } from "./context";
+import { WikitextViewContext, type WikitextViewInternalContextValue } from "./context.internal";
 import { renderHastNodes } from "./render";
 import { RenderErrorBoundary } from "./RenderErrorBoundary";
 import type { WikitextViewProps } from "./types";
@@ -120,7 +121,7 @@ export function WikitextView({
     [snapshot.meta.policy.extraTags, components],
   );
 
-  const context = useMemo<WikitextViewContextValue>(
+  const context = useMemo<WikitextViewInternalContextValue>(
     () => ({
       snapshot,
       semanticIndex,

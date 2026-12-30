@@ -32,6 +32,8 @@
 
 `pnpm test:package` 生成 `test-results/npm/react-wikitext.tgz`。[独立宿主](../../tests/consumer/installed.mjs)在系统临时目录中安装归档，从包名解析入口。构建工具复用仓库锁定的版本，CSS 源码仅用于比较打包结果。复查同一份归档时执行 `node tests/consumer/installed.mjs browser`。将末尾参数改为 `node` 可分别用 ESM 和 CJS 验证解析与展开，改为 `react` 可单独检查当前 React 版本下的导出、声明和服务端渲染。
 
+`pnpm test:types:consumer` 在 Node16、NodeNext 与 Bundler 解析下检查公开声明，保持 `skipLibCheck: false`。[类型身份用例](../../tests/consumer/types/identity/)分别仅从 ESM 或 CJS 扩展一次 `/ast-types`，同时验证两种消费格式中的 AST、查询、转换器和视图回调；HAST 也只声明一次扩展，避免双侧各自扩展掩盖声明副本。同一程序从两种格式分别扩展不同节点时，还须交换文件顺序检查合并结果。
+
 ## 按需测量入口体积
 
 需要评估浏览器加载量时，在本地运行 `pnpm test:size`。命令会重新构建库，再按[导入场景](../../tests/consumer/entry-size.mjs)分别执行 Vite 生产构建。体积仅供比较，不设固定上限，也不参与常规测试、CI 或发布验收。

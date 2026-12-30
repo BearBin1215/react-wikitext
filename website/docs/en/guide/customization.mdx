@@ -181,7 +181,7 @@ Plugins do not modify the original parse snapshot; preparation reassigns node id
 
 ### Custom semantic nodes
 
-Extend `WikitextNodeMap` and register a HAST converter in `prepareOptions.handlers` for new semantic nodes. Unregistered nodes produce diagnostics and degrade to source cards. See the [prepare API](../api/prepare.mdx#handlers) for plugin signatures, budgets, and handler context.
+Extend `WikitextNodeMap` through [`/ast-types`](../api/ast.mdx#custom-nodes) and register a HAST converter in `prepareOptions.handlers` for new semantic nodes. Unregistered nodes produce diagnostics and degrade to source cards. See the [prepare API](../api/prepare.mdx#handlers) for plugin signatures, budgets, and handler context.
 
 ## Security policy
 

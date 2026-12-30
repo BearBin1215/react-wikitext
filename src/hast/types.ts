@@ -57,8 +57,8 @@ export type WikitextHastHandler<Node extends WikitextNode = WikitextNode> = (
 /**
  * 自定义语义节点的 HAST 转换函数表。
  *
- * 内建节点键按 `WikitextNodeMap`（从 `react-wikitext/ast` 导出）推导出具体的节点类型；
- * 自定义节点应通过模块扩展写入它，即可获得同样的推导。返回 `undefined` 表示继续
+ * 内建节点键按 `WikitextNodeMap` 推导出具体的节点类型；自定义节点应通过
+ * `react-wikitext/ast-types` 模块扩展写入它，即可获得同样的推导。返回 `undefined` 表示继续
  * 使用内建转换；返回 `null` 表示显式丢弃该节点。
  */
 export type WikitextHastHandlers = {

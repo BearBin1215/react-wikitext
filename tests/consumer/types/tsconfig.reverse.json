@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.node16.json",
+  "files": ["consumer.cts", "consumer.ts"],
+  "include": []
+}
