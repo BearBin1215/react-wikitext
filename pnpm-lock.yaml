@@ -4,9 +4,6 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-overrides:
-  release-it>proxy-agent: 8.0.3
-
 importers:
 
   .:
